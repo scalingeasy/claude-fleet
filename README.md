@@ -32,6 +32,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 - **A pane** (`/fleet`) listing every other session, grouped by state. A session that stopped to ask you something is listed under Needs you, with its question. Each row shows the project, how long it has been in that state, and what it is working on.
 - **Check-ins**: in the pane, press a session's number to ask it for a short status update, or `a` to ask all of them. Each reply arrives in the session you asked from.
 - **A one-click brief**: press `b` in the pane, or run `/fleet brief`, for a plain-English summary of every session: what it is about, where it stands, and what is waiting on you. It is written from each session's transcript, so no session is interrupted.
+- **A daily update in Slack**: once a day at the time you set, what got done in the last 24 hours, project by project, as a numbered list you can read out in a meeting.
 - **A toast** when a session finishes or needs you.
 - **Slack alerts** (optional) for the same two moments, so you hear about them away from the terminal.
 
@@ -41,6 +42,8 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 | --- | --- |
 | `/fleet` | Opens the pane |
 | `/fleet brief` | Writes a short plain-English brief of every other session |
+| `/fleet daily 19:00` | Sends the daily update to Slack every day at that time (your computer's time zone; add one, such as `Africa/Cairo`, to set another) |
+| `/fleet daily now` / `/fleet daily off` / `/fleet daily` | Sends it now / turns it off / shows the setting |
 | `/fleet status` | Asks every other session for a status update |
 | `/fleet tell <session> <message>` | Sends a message to one session (a name prefix is enough) |
 | `/fleet all <message>` | Sends a message to every other session |
@@ -53,8 +56,14 @@ Create an incoming webhook in Slack (api.slack.com/apps, Create New App, Incomin
 
 Fleet then posts there when a session finishes or stops on a question after at least two minutes of work, and always when it opens a question dialog or permission prompt. Each message carries the project name, the session's title and the last line it said. The address is kept in `~/.claude/fleet/slack-webhook` on your machine. Alerts only go out while your computer is awake and a session is running.
 
+## Daily update
+
+Set up Slack alerts first, then run `/fleet daily 19:00`. Each day at that time Fleet reads the last 24 hours of every open session, this one included, and posts one message to your Slack webhook: for each project, a numbered list of what got done and one line on what is next.
+
+It needs a Claude Code session open and your computer awake. If neither is true at the set time, it goes out the first moment after it that one is, until midnight. Sessions you closed earlier in the day are not included. The setting is kept in `~/.claude/fleet/daily.json`.
+
 ## Notes
 
 - Fleet reads the session files Claude Code keeps under `~/.claude` and the tail of each session's transcript. With Slack alerts off, nothing leaves your machine. With them on, only the alert text described above goes to your own Slack webhook.
-- The brief sends the recent part of each session's conversation to Claude through your own Claude Code account, as one extra model call that counts toward your usage.
+- The brief and the daily update each send the recent part of each session's conversation to Claude through your own Claude Code account, as one extra model call that counts toward your usage. The daily update's text then goes to your Slack webhook.
 - A message cannot approve a permission prompt in another session: you still answer those in that session's own terminal.

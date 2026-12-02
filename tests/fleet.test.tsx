@@ -44,12 +44,15 @@ const FILES: Record<string, string> = {
   '/cfg/projects/-work-beta/peer-b.jsonl':
     '{"type":"ai-title","aiTitle":"Fix the checkout bug","sessionId":"peer-b"}\n' +
     '{"parentUuid":"n","isSidechain":false,"type":"user","message":{"content":"<task-notification>background noise</task-notification>"}}\n' +
-    '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"Tests pass, ready for review."}]}}\n',
+    '{"parentUuid":"x","isSidechain":false,"type":"assistant","timestamp":"1970-01-01T00:00:05.000Z","message":{"content":[{"type":"text","text":"Tests pass, ready for review."}]}}\n',
+  '/cfg/fleet/slack-webhook': 'https://hooks.slack.com/services/T/B/x\n',
+  '/cfg/fleet/daily.json': JSON.stringify({ at: '00:00', zone: 'UTC', lastSent: '' }),
 }
 
 test('the pane lists live peers and checks in with one', async ($, on) => {
   const sent: { to: string; text: string }[] = []
   const asked: string[] = []
+  const posted: string[] = []
 
   on('command.register', () => ({ value: { command: 'fleet' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -83,6 +86,14 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     return { isDelivered: true }
   })
   on('ui.toast', () => ({ value: undefined }))
+  on('fs.write', (_, e: any) => {
+    FILES[e.path] = e.text ?? e.content ?? e.data ?? ''
+    return { value: undefined }
+  })
+  on('http.fetch', (_, e: any) => {
+    posted.push(String(e.body ?? e.init?.body ?? JSON.stringify(e)))
+    return { value: { ok: true, status: 200 } as any }
+  })
   on('model.complete', (_, e: any) => {
     asked.push(typeof e.prompt === 'string' ? e.prompt : JSON.stringify(e))
     return { value: { isAnswered: true, text: 'beta (ready)\n- About: the checkout fix', usage: {}, model: 'x' } as any }
@@ -113,10 +124,21 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   expect(sent.length).toBe(2)
   // The brief is written from the transcripts, check-ins left out, and asks
   // no session anything.
-  expect(asked[0]).toContain('Tests pass, ready for review.')
-  expect(asked[0]).toContain('Should I run it on staging now?')
-  expect(asked[0]).not.toContain('Fleet check-in')
-  expect(asked[0]).not.toContain('status note')
-  expect(asked[0]).not.toContain('background noise')
+  const brief = asked.find(p => p.includes('- About:')) ?? ''
+  const day = asked.find(p => p.includes('Next:')) ?? ''
+  expect(brief).toContain('Tests pass, ready for review.')
+  expect(brief).toContain('Should I run it on staging now?')
+  expect(brief).not.toContain('Fleet check-in')
+  expect(brief).not.toContain('status note')
+  expect(brief).not.toContain('background noise')
+  // The daily update is due (00:00 has passed, none sent today): it is written
+  // once from the day's rows and posted to Slack, and the day is recorded.
+  expect(asked.filter(p => p.includes('Next:')).length).toBe(1)
+  expect(day).toContain('Tests pass, ready for review.')
+  expect(day).not.toContain('Should I run it on staging now?')
+  expect(posted.length).toBe(1)
+  expect(posted[0]).toContain('Daily update')
+  expect(JSON.parse(FILES['/cfg/fleet/daily.json'] ?? '{}').lastSent).toBe('1970-01-01')
   expect(sent[0]?.text).toContain('Fleet check-in')
 })
+
