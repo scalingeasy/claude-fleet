@@ -31,7 +31,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 - **A band above the prompt** with a live count of your other sessions: how many need you, are working, or are ready.
 - **A pane** (`/fleet`) listing every other session, grouped by state. A session that stopped to ask you something is listed under Needs you, with its question. Each row shows the project, how long it has been in that state, and what it is working on.
 - **Start a session from here**: press `n` in the pane, or run `/fleet new <project> <what to do>`, and a new session starts on that task in the background and shows up in the pane.
-- **Answer from here**: press the number of a session under Needs you, type your answer, and press Enter. It is sent to that session without leaving this terminal.
+- **Answer from here**: press the number of a session under Needs you, type your answer, and press Enter. It is sent to that session without leaving this terminal. When the session has answered, its reply is written into this terminal as a dim line starting `Fleet ·`, so you do not have to switch to read it. The same goes for `/fleet tell` and `/fleet all`.
 - **A quiet warning**: a session that has been working for 20 minutes with nothing new written is marked `quiet`, with a toast and a Slack alert, since it may be stuck.
 - **Check-ins**: in the pane, press the number of any other session to ask it for a short status update, or `a` to ask all of them. Each reply arrives in the session you asked from.
 - **A one-click brief**: press `b` in the pane, or run `/fleet brief`, for a plain-English summary of every session: what it is about, where it stands, and what is waiting on you. It is written from each session's transcript, so no session is interrupted.

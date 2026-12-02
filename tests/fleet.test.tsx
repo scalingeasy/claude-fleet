@@ -64,6 +64,7 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   const asked: string[] = []
   const posted: string[] = []
   const filled: string[] = []
+  const logged: string[] = []
   const ran: { argv: string[]; cwd?: string }[] = []
 
   on('command.register', () => ({ value: { command: 'fleet' } }))
@@ -96,6 +97,10 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
       : e.argv[0] === 'claude' ? 'backgrounded · abc123 · fix-the-invite\n'
       : 'main\n'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('ui.log', (_, e: any) => {
+    logged.push(e.text)
+    return { value: undefined }
   })
   on('env.get', (_, e: any) => ({ value: e.name === 'HOME' ? '/home' : 'tester' }))
   on('prompt.fill', (_, e: any) => {
@@ -172,6 +177,17 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   expect(start?.argv).toEqual(['claude', '--bg', 'fix the invite email'])
   expect(start?.cwd).toBe('/work/beta')
   expect((made as any).text).toContain('started "fix-the-invite"')
+  // A message sent from here: the session's own reply is shown here once it
+  // has answered, and only once.
+  await $.command.run({ command: 'fleet', args: 'tell delta the slug is aa' })
+  expect(sent[2]?.text).toBe('the slug is aa')
+  expect(logged.length).toBe(0)
+  FILES['/cfg/projects/-work-delta/peer-d.jsonl'] +=
+    '{"parentUuid":"t1","isSidechain":false,"type":"user","timestamp":"1970-01-01T00:33:20.000Z","origin":{"kind":"peer","plugin":"fleet","body":"the slug is aa"},"message":{"content":"Another Claude session sent a message: the slug is aa"}}\n' +
+    '{"parentUuid":"t2","isSidechain":false,"type":"assistant","timestamp":"1970-01-01T00:33:25.000Z","message":{"content":[{"type":"text","text":"Slug saved."}]}}\n'
+  await $.command.run({ command: 'fleet', args: 'daily' })
+  await $.command.run({ command: 'fleet', args: 'daily' })
+  expect(logged).toEqual(['Fleet · delta replied: Slug saved.'])
   expect(filled).toEqual(['/fleet tell delta-4 ', '/fleet tell delta-4 '])
   expect(JSON.parse(FILES['/cfg/fleet/daily.json'] ?? '{}').lastSent).toBe('1970-01-01')
   expect(sent[0]?.text).toContain('Fleet check-in')

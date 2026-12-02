@@ -20,6 +20,7 @@ const DAILY_CHARS = 14000
 const DAILY_RETRY_MS = 600000
 const DAILY_MAX_CLOSED = 12
 const QUIET_MS = 1200000
+const REPLY_WAIT_MS = 1800000
 const NO_BRIEF: FleetBrief = { text: '', at: 0, isBusy: false }
 
 // Change the tag when FleetView's fields change: it declines what an earlier
@@ -866,6 +867,69 @@ const maybeDaily = async ($: EngineInterface, seen: FleetView): Promise<void> =>
   }
 }
 
+// Sessions a message went to and whose answer has not been shown here yet.
+const awaited = new Map<string, number>()
+
+// What a session said last after a message from another session reached it
+// at or after `sentAt`, or '' while it has not answered.
+const replyAfter = (text: string, isCut: boolean, sentAt: number): string => {
+  const lines = text.split('\n')
+  let isAsked = false
+  let reply = ''
+
+  for (let i = isCut ? 1 : 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? ''
+    if (!line.startsWith('{"parentUuid"')) continue
+
+    try {
+      const row = JSON.parse(line)
+      if (row.isSidechain === true) continue
+      if (row.type === 'user' && row.origin?.kind === 'peer' && Date.parse(row.timestamp) >= sentAt - 5000) {
+        isAsked = true
+        reply = ''
+      } else if (isAsked && row.type === 'assistant') {
+        const blocks = Array.isArray(row.message?.content) ? row.message.content : []
+        const said = blocks.find((b: any) => b?.type === 'text' && b.text?.trim())
+        if (said) reply = said.text
+      }
+    } catch {
+      // A line cut by the range, or one being written: the next one.
+    }
+  }
+
+  return reply
+}
+
+// A message sent from here is answered in the other session's own terminal.
+// Once that session has stopped, its answer is written into this transcript,
+// so the person reads it where they asked.
+const collectReplies = async ($: EngineInterface, seen: FleetView): Promise<void> => {
+  if (awaited.size === 0) return
+  const root = await configRoot($)
+
+  for (const [id, sentAt] of [...awaited]) {
+    const s = seen.sessions.find(x => x.id === id)
+    if (!s || seen.now - sentAt > REPLY_WAIT_MS) {
+      awaited.delete(id)
+      continue
+    }
+    if (s.tone === 'working' || s.tone === 'shell') continue
+
+    try {
+      const path = `${root}/projects/${s.cwd.replace(/[^A-Za-z0-9]/g, '-')}/${id}.jsonl`
+      const { size } = await $.fs.stat(path)
+      const length = Math.min(size, TAIL_BYTES)
+      const reply = replyAfter(await $.fs.read(path, { offset: size - length, length }), length < size, sentAt)
+      if (reply === '') continue
+      awaited.delete(id)
+      $.ui.log(`Fleet · ${s.project} replied: ${clip(reply, 1800)}`)
+      $.ui.toast(`${s.project} replied`)
+    } catch {
+      // Unreadable just now: looked at again at the next scan.
+    }
+  }
+}
+
 const refresh = async ($: EngineInterface): Promise<void> => {
   if (isScanning) return
   isScanning = true
@@ -877,6 +941,7 @@ const refresh = async ($: EngineInterface): Promise<void> => {
     // Not waited for: writing the update takes a model call, and the pane
     // keeps its beat meanwhile.
     void maybeDaily($, next)
+    await collectReplies($, next)
   } catch {
     // The sessions folder is missing or unreadable: keep the last view.
   } finally {
@@ -884,9 +949,18 @@ const refresh = async ($: EngineInterface): Promise<void> => {
   }
 }
 
-const sendTo = async ($: EngineInterface, target: FleetSession, text: string): Promise<boolean> => {
+// `isWatched`: the answer is the session's own reply in its transcript, to be
+// shown here. A check-in is not watched: its status note is sent back.
+const sendTo = async (
+  $: EngineInterface,
+  target: FleetSession,
+  text: string,
+  isWatched = false,
+): Promise<boolean> => {
   try {
+    const sentAt = await $.clock.now()
     const sent = await $.session.send({ to: { sessionId: target.id }, text })
+    if (sent.isDelivered && isWatched) awaited.set(target.id, sentAt)
 
     return sent.isDelivered
   } catch {
@@ -1123,10 +1197,10 @@ export const register: Register = on => {
       const text = rest.join(' ')
       if (text === '') return { text: 'Fleet: usage: /fleet all <message>', isTextDisplayOnly: true }
       const done: string[] = []
-      for (const peer of peers) if (await sendTo($, peer, text)) done.push(peer.name)
+      for (const peer of peers) if (await sendTo($, peer, text, true)) done.push(peer.name)
 
       return {
-        text: `Fleet: sent to ${done.length} of ${peers.length} sessions${done.length > 0 ? ` (${done.join(', ')})` : ''}.`,
+        text: `Fleet: sent to ${done.length} of ${peers.length} sessions${done.length > 0 ? ` (${done.join(', ')}). Replies will show here as each answers` : ''}.`,
         isTextDisplayOnly: true,
       }
     }
@@ -1142,10 +1216,10 @@ export const register: Register = on => {
           isTextDisplayOnly: true,
         }
       }
-      const ok = await sendTo($, target, text)
+      const ok = await sendTo($, target, text, true)
 
       return {
-        text: ok ? `Fleet: sent to ${target.name}.` : `Fleet: could not reach ${target.name}.`,
+        text: ok ? `Fleet: sent to ${target.name}. Its reply will show here when it has answered.` : `Fleet: could not reach ${target.name}.`,
         isTextDisplayOnly: true,
       }
     }
