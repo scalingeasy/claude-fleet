@@ -91,6 +91,23 @@ const closingQuestion = (text: string): string => {
   return close.includes('?') ? close : ''
 }
 
+// A check-in from Fleet, as the asked session's transcript records it.
+const isCheckIn = (row: any): boolean => {
+  if (row.type !== 'user') return false
+  const body = row.origin?.body ?? row.message?.content
+
+  return typeof body === 'string' && body.includes('Fleet check-in. ')
+}
+
+// A row that opens a turn: something typed or sent to the session, not the
+// result of a tool it ran.
+const isPrompt = (row: any): boolean => {
+  if (row.type !== 'user') return false
+  const content = row.message?.content
+
+  return !Array.isArray(content) || !content.some((b: any) => b?.type === 'tool_result')
+}
+
 // The newest title, the newest thing the session's model said or ran, and
 // whether its newest turn ends by asking the person something, read from the
 // tail of its transcript.
@@ -102,43 +119,53 @@ const parseTail = (
   let title = ''
   let last = ''
   let asks: Asks = ''
-  let isNewest = true
+  const turns: any[] = []
+  let isInCheckIn = false
 
-  for (let i = lines.length - 1; i >= (isCut ? 1 : 0); i -= 1) {
+  for (let i = isCut ? 1 : 0; i < lines.length; i += 1) {
     const line = lines[i] ?? ''
     const isTitle = line.startsWith('{"type":"ai-title"')
     if (!isTitle && !line.startsWith('{"parentUuid"')) continue
 
     try {
       const row = JSON.parse(line)
-      if (isTitle && title === '' && typeof row.aiTitle === 'string') {
-        title = oneLine(row.aiTitle, 80)
+      if (isTitle) {
+        if (typeof row.aiTitle === 'string') title = oneLine(row.aiTitle, 80)
+        continue
       }
-      const isTurn = (row.type === 'assistant' || row.type === 'user') && row.isSidechain !== true
-      if (last === '' && row.type === 'assistant' && row.isSidechain !== true) {
-        const blocks = Array.isArray(row.message?.content) ? row.message.content : []
-        const said = blocks.find((b: any) => b?.type === 'text' && b.text?.trim())
-        const ran = blocks.find((b: any) => b?.type === 'tool_use')
-        const dialog = blocks.find((b: any) => b?.type === 'tool_use' && b.name === 'AskUserQuestion')
-        // Only the newest turn says what the session waits for: an answer
-        // that came after a question has closed it.
-        if (isNewest && dialog) {
-          asks = 'dialog'
-          last = oneLine(dialog.input?.questions?.[0]?.question ?? 'Asked you a question', 160)
-        } else if (said) {
-          const question = isNewest ? closingQuestion(said.text) : ''
-          if (question !== '') asks = 'text'
-          last = oneLine(question || said.text, 160)
-        } else if (ran) {
-          const what = ran.input?.description ?? ran.input?.file_path ?? ''
-          last = oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160)
-        }
-      }
-      if (isTurn) isNewest = false
+      if ((row.type !== 'assistant' && row.type !== 'user') || row.isSidechain === true) continue
+      // A check-in and the status note that answers it are Fleet talking to
+      // the session, not the session's work: a question it had asked the
+      // person is still open after them.
+      if (isCheckIn(row)) isInCheckIn = true
+      else if (isPrompt(row)) isInCheckIn = false
+      if (!isInCheckIn) turns.push(row)
     } catch {
-      // A line cut by the range, or one being written: the next one up.
+      // A line cut by the range, or one being written: the next one.
     }
-    if (title !== '' && last !== '') break
+  }
+
+  for (let i = turns.length - 1; i >= 0 && last === ''; i -= 1) {
+    const row = turns[i]
+    const isNewest = i === turns.length - 1
+    if (row.type !== 'assistant') continue
+    const blocks = Array.isArray(row.message?.content) ? row.message.content : []
+    const said = blocks.find((b: any) => b?.type === 'text' && b.text?.trim())
+    const ran = blocks.find((b: any) => b?.type === 'tool_use')
+    const dialog = blocks.find((b: any) => b?.type === 'tool_use' && b.name === 'AskUserQuestion')
+    // Only the newest turn says what the session waits for: an answer that
+    // came after a question has closed it.
+    if (isNewest && dialog) {
+      asks = 'dialog'
+      last = oneLine(dialog.input?.questions?.[0]?.question ?? 'Asked you a question', 160)
+    } else if (said) {
+      const question = isNewest ? closingQuestion(said.text) : ''
+      if (question !== '') asks = 'text'
+      last = oneLine(question || said.text, 160)
+    } else if (ran) {
+      const what = ran.input?.description ?? ran.input?.file_path ?? ''
+      last = oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160)
+    }
   }
 
   return { title, last, asks }

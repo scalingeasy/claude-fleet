@@ -31,7 +31,12 @@ const FILES: Record<string, string> = {
     pid: 5, sessionId: 'peer-e', cwd: '/work/echo', name: 'echo-5', status: 'busy', startedAt: 2000, statusUpdatedAt: 7000,
   }),
   '/cfg/projects/-work-delta/peer-d.jsonl':
-    '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"The migration is written.\\n\\nShould I run it on staging now?"}]}}\n',
+    '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"The migration is written.\\n\\nShould I run it on staging now?"}]}}\n' +
+    // A check-in and its status note leave the question open.
+    '{"parentUuid":"c1","isSidechain":false,"type":"user","origin":{"kind":"peer","plugin":"fleet","body":"Fleet check-in. Reply to this message"},"message":{"content":"Another Claude session sent a message: Fleet check-in. Reply to this message"}}\n' +
+    '{"parentUuid":"c2","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","name":"SendMessage","input":{"to":"x"}}]}}\n' +
+    '{"parentUuid":"c3","isSidechain":false,"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}\n' +
+    '{"parentUuid":"c4","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"I replied with a status note."}]}}\n',
   '/cfg/projects/-work-echo/peer-e.jsonl':
     '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"Which one?"}]}}\n' +
     '{"parentUuid":"y","isSidechain":false,"type":"user","message":{"content":"the first"}}\n' +
