@@ -875,6 +875,7 @@ const awaited = new Map<string, number>()
 const replyAfter = (text: string, isCut: boolean, sentAt: number): string => {
   const lines = text.split('\n')
   let isAsked = false
+  let isFirst = true
   let reply = ''
 
   for (let i = isCut ? 1 : 0; i < lines.length; i += 1) {
@@ -884,6 +885,10 @@ const replyAfter = (text: string, isCut: boolean, sentAt: number): string => {
     try {
       const row = JSON.parse(line)
       if (row.isSidechain === true) continue
+      // A long answer pushes the message itself out of the part read: when
+      // everything read was written after the send, it was asked before it.
+      if (isFirst && isCut && Date.parse(row.timestamp) >= sentAt) isAsked = true
+      isFirst = false
       if (row.type === 'user' && row.origin?.kind === 'peer' && Date.parse(row.timestamp) >= sentAt - 5000) {
         isAsked = true
         reply = ''
@@ -1220,7 +1225,7 @@ export const register: Register = on => {
         isTextDisplayOnly: true,
       }
     }
-    if (verb === 'tell') {
+    if (verb === 'tell' || verb === 'ask') {
       const [word = '', ...words] = rest
       const target = matchSession(sessions, word)
       const text = words.join(' ')
@@ -1241,7 +1246,7 @@ export const register: Register = on => {
     }
 
     return {
-      text: 'Fleet: /fleet opens the pane; /fleet new <project> <task> starts a session; /fleet brief sums up every session; /fleet daily <HH:MM> sends a daily update to Slack; /fleet status asks every session for an update; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.',
+      text: `Fleet: "${verb}" is not a Fleet command, so nothing was sent. /fleet opens the pane; /fleet new <project> <task> starts a session; /fleet brief sums up every session; /fleet daily <HH:MM> sends a daily update to Slack; /fleet status asks every session for an update; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.`,
       isTextDisplayOnly: true,
     }
   })

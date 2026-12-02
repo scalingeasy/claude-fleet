@@ -190,6 +190,19 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   await $.command.run({ command: 'fleet', args: 'daily' })
   await $.command.run({ command: 'fleet', args: 'daily' })
   expect(logged).toEqual(['Fleet · delta replied: Slug saved.'])
+  // "ask" sends as "tell" does. A long answer pushes the message out of the
+  // part of the transcript that is read: the reply is still found.
+  await $.command.run({ command: 'fleet', args: 'ask beta how is it going' })
+  expect(sent[3]?.text).toContain('how is it going')
+  FILES['/cfg/projects/-work-beta/peer-b.jsonl'] =
+    `${'x'.repeat(300000)}\n` +
+    '{"parentUuid":"b9","isSidechain":false,"type":"assistant","timestamp":"1970-01-01T00:33:30.000Z","message":{"content":[{"type":"text","text":"Done with the long job."}]}}\n'
+  await $.command.run({ command: 'fleet', args: 'daily' })
+  expect(logged[1]).toBe('Fleet · beta replied: Done with the long job.')
+  // A word that is no command says so, and sends nothing.
+  const odd = await $.command.run({ command: 'fleet', args: 'frobnicate beta' })
+  expect((odd as any).text).toContain('"frobnicate" is not a Fleet command')
+  expect(sent.length).toBe(4)
   expect(filled).toEqual(['/fleet tell delta-4 ', '/fleet tell delta-4 '])
   expect(JSON.parse(FILES['/cfg/fleet/daily.json'] ?? '{}').lastSent).toBe('1970-01-01')
   expect(sent[0]?.text).toContain('Fleet check-in')

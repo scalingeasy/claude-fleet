@@ -50,7 +50,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 | `/fleet daily now` / `/fleet daily off` / `/fleet daily` | Sends it now / turns it off / shows the setting |
 | `/fleet daily team <webhook address>` / `/fleet daily team off` | Also posts your daily update to a team channel, under your name / stops that |
 | `/fleet status` | Asks every other session for a status update |
-| `/fleet tell <session> <message>` | Sends a message to one session (a name prefix is enough) |
+| `/fleet tell <session> <message>` | Sends a message to one session (a name prefix is enough). `/fleet ask` does the same |
 | `/fleet all <message>` | Sends a message to every other session |
 | `/fleet slack <webhook address>` | Turns on Slack alerts and sends a test message |
 | `/fleet slack test` / `/fleet slack off` | Sends a test alert / turns alerts off |
