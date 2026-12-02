@@ -29,7 +29,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 ## What you get
 
 - **A band above the prompt** with a live count of your other sessions: how many need you, are working, or are ready.
-- **A pane** (`/fleet`) listing every other session, grouped by state. Each row shows the project, how long it has been in that state, and what it is working on.
+- **A pane** (`/fleet`) listing every other session, grouped by state. A session that stopped to ask you something is listed under Needs you, with its question. Each row shows the project, how long it has been in that state, and what it is working on.
 - **Check-ins**: in the pane, press a session's number to ask it for a short status update, or `a` to ask all of them. Each reply arrives in the session you asked from.
 - **A toast** when a session finishes or needs you.
 - **Slack alerts** (optional) for the same two moments, so you hear about them away from the terminal.
@@ -49,7 +49,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 
 Create an incoming webhook in Slack (api.slack.com/apps, Create New App, Incoming Webhooks, Add New Webhook, pick yourself or a private channel) and run `/fleet slack <webhook address>` once.
 
-Fleet then posts there when a session needs you, or finishes after at least two minutes of work. Each message carries the project name, the session's title and the last line it said. The address is kept in `~/.claude/fleet/slack-webhook` on your machine. Alerts only go out while your computer is awake and a session is running.
+Fleet then posts there when a session finishes or stops on a question after at least two minutes of work, and always when it opens a question dialog or permission prompt. Each message carries the project name, the session's title and the last line it said. The address is kept in `~/.claude/fleet/slack-webhook` on your machine. Alerts only go out while your computer is awake and a session is running.
 
 ## Notes
 

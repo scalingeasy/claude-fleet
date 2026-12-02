@@ -50,12 +50,19 @@ type RawSession = {
   statusUpdatedAt?: number
   updatedAt?: number
 }
-type Peek = { size: number; title: string; last: string }
+// How the session's newest turn ends: with a question dialog left open, with a
+// question in its closing words, or with neither.
+type Asks = 'dialog' | 'text' | ''
+type Peek = { size: number; title: string; last: string; asks: Asks }
 type Branch = { at: number; name: string }
 
-const toneOf = (status: string): Tone => {
+// A session with a question dialog open needs the person whatever its status
+// says. One that stopped on a question in its reply needs them too: it is
+// idle, and would otherwise read as finished.
+const toneOf = (status: string, asks: Asks = ''): Tone => {
+  if (asks === 'dialog') return 'attention'
   if (status === 'busy') return 'working'
-  if (status === 'idle') return 'ready'
+  if (status === 'idle') return asks === 'text' ? 'attention' : 'ready'
   if (status === 'shell') return 'shell'
   if (/wait|input|permission|block|ask|approv/i.test(status)) return 'attention'
 
@@ -77,12 +84,25 @@ const ago = (ms: number): string => {
   return `${Math.floor(s / 86400)}d`
 }
 
-// The newest title and the newest thing the session's model said or ran,
-// read from the tail of its transcript.
-const parseTail = (text: string, isCut: boolean): { title: string; last: string } => {
+// The closing paragraph of a reply, when it holds a question.
+const closingQuestion = (text: string): string => {
+  const close = text.trim().split(/\n\s*\n/).pop() ?? ''
+
+  return close.includes('?') ? close : ''
+}
+
+// The newest title, the newest thing the session's model said or ran, and
+// whether its newest turn ends by asking the person something, read from the
+// tail of its transcript.
+const parseTail = (
+  text: string,
+  isCut: boolean,
+): { title: string; last: string; asks: Asks } => {
   const lines = text.split('\n')
   let title = ''
   let last = ''
+  let asks: Asks = ''
+  let isNewest = true
 
   for (let i = lines.length - 1; i >= (isCut ? 1 : 0); i -= 1) {
     const line = lines[i] ?? ''
@@ -94,23 +114,34 @@ const parseTail = (text: string, isCut: boolean): { title: string; last: string 
       if (isTitle && title === '' && typeof row.aiTitle === 'string') {
         title = oneLine(row.aiTitle, 80)
       }
+      const isTurn = (row.type === 'assistant' || row.type === 'user') && row.isSidechain !== true
       if (last === '' && row.type === 'assistant' && row.isSidechain !== true) {
         const blocks = Array.isArray(row.message?.content) ? row.message.content : []
         const said = blocks.find((b: any) => b?.type === 'text' && b.text?.trim())
         const ran = blocks.find((b: any) => b?.type === 'tool_use')
-        if (said) last = oneLine(said.text, 160)
-        else if (ran) {
+        const dialog = blocks.find((b: any) => b?.type === 'tool_use' && b.name === 'AskUserQuestion')
+        // Only the newest turn says what the session waits for: an answer
+        // that came after a question has closed it.
+        if (isNewest && dialog) {
+          asks = 'dialog'
+          last = oneLine(dialog.input?.questions?.[0]?.question ?? 'Asked you a question', 160)
+        } else if (said) {
+          const question = isNewest ? closingQuestion(said.text) : ''
+          if (question !== '') asks = 'text'
+          last = oneLine(question || said.text, 160)
+        } else if (ran) {
           const what = ran.input?.description ?? ran.input?.file_path ?? ''
           last = oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160)
         }
       }
+      if (isTurn) isNewest = false
     } catch {
       // A line cut by the range, or one being written: the next one up.
     }
     if (title !== '' && last !== '') break
   }
 
-  return { title, last }
+  return { title, last, asks }
 }
 
 const matchSession = (list: FleetSession[], word: string): FleetSession | undefined => {
@@ -133,7 +164,7 @@ let hasScanned = false
 let tick = 0
 
 const peek = async ($: EngineInterface, root: string, id: string, cwd: string): Promise<Peek> => {
-  const had = peeks.get(id) ?? { size: -1, title: '', last: '' }
+  const had: Peek = peeks.get(id) ?? { size: -1, title: '', last: '', asks: '' }
   const path = `${root}/projects/${cwd.replace(/[^A-Za-z0-9]/g, '-')}/${id}.jsonl`
 
   try {
@@ -142,7 +173,12 @@ const peek = async ($: EngineInterface, root: string, id: string, cwd: string): 
     const length = Math.min(size, TAIL_BYTES)
     const text = await $.fs.read(path, { offset: size - length, length })
     const found = parseTail(text, length < size)
-    const now = { size, title: found.title || had.title, last: found.last || had.last }
+    const now: Peek = {
+      size,
+      title: found.title || had.title,
+      last: found.last || had.last,
+      asks: found.asks,
+    }
     peeks.set(id, now)
 
     return now
@@ -296,7 +332,7 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
       cwd,
       project: cwd.split('/').filter(Boolean).pop() ?? cwd,
       status,
-      tone: toneOf(status),
+      tone: toneOf(status, seen.asks),
       since: raw.statusUpdatedAt ?? raw.updatedAt ?? raw.startedAt ?? now,
       startedAt: raw.startedAt ?? now,
       isSelf: id === selfId,
@@ -320,7 +356,7 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
 const busySince = new Map<string, number>()
 
 const announce = async ($: EngineInterface, seen: FleetView): Promise<void> => {
-  const events: { s: FleetSession; kind: 'needs you' | 'finished'; workedMs: number }[] = []
+  const events: { s: FleetSession; kind: 'needs you' | 'finished'; workedMs: number; isQuick: boolean }[] = []
 
   for (const s of seen.sessions) {
     const was = tones.get(s.id)
@@ -328,8 +364,14 @@ const announce = async ($: EngineInterface, seen: FleetView): Promise<void> => {
     if (s.tone === 'working' && was !== 'working') busySince.set(s.id, s.since)
     if (!hasScanned || was === undefined || was === s.tone) continue
     const workedMs = seen.now - (busySince.get(s.id) ?? seen.now)
-    if (s.tone === 'attention') events.push({ s, kind: 'needs you', workedMs })
-    else if (s.tone === 'ready' && was === 'working') events.push({ s, kind: 'finished', workedMs })
+    const isQuick = workedMs < SLACK_MIN_WORK_MS
+    if (s.tone === 'attention') {
+      // A reply that ends on a question is held to the same stretch of work
+      // as a finish: the person who just typed is still at the keyboard.
+      events.push({ s, kind: 'needs you', workedMs, isQuick: isQuick && s.status === 'idle' })
+    } else if (s.tone === 'ready' && was === 'working') {
+      events.push({ s, kind: 'finished', workedMs, isQuick })
+    }
   }
   hasScanned = true
   if (events.length === 0) return
@@ -337,9 +379,10 @@ const announce = async ($: EngineInterface, seen: FleetView): Promise<void> => {
   for (const { s, kind } of events) {
     if (!s.isSelf) $.ui.toast(`${kind === 'finished' ? '✓' : '▲'} ${s.project} ${kind}`)
   }
-  // A quick reply is not news on a phone: Slack hears of a finish only after
-  // a real stretch of work. A session that needs the person is always sent.
-  const worth = events.filter(ev => ev.kind === 'needs you' || ev.workedMs >= SLACK_MIN_WORK_MS)
+  // A quick reply is not news on a phone: Slack hears of a finish, or of a
+  // reply that ends on a question, only after a real stretch of work. An open
+  // question dialog or permission prompt is always sent.
+  const worth = events.filter(ev => !ev.isQuick)
   if (!seen.hasSlack || worth.length === 0) return
   const root = await configRoot($)
   const selfId = seen.sessions.find(s => s.isSelf)?.id ?? ''

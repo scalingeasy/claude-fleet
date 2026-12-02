@@ -24,6 +24,18 @@ const FILES: Record<string, string> = {
   '/cfg/sessions/3.json': JSON.stringify({
     pid: 3, sessionId: 'gone', cwd: '/work/gamma', name: 'gamma-3', status: 'busy', startedAt: 2000,
   }),
+  '/cfg/sessions/4.json': JSON.stringify({
+    pid: 4, sessionId: 'peer-d', cwd: '/work/delta', name: 'delta-4', status: 'idle', startedAt: 2000, statusUpdatedAt: 7000,
+  }),
+  '/cfg/sessions/5.json': JSON.stringify({
+    pid: 5, sessionId: 'peer-e', cwd: '/work/echo', name: 'echo-5', status: 'busy', startedAt: 2000, statusUpdatedAt: 7000,
+  }),
+  '/cfg/projects/-work-delta/peer-d.jsonl':
+    '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"The migration is written.\\n\\nShould I run it on staging now?"}]}}\n',
+  '/cfg/projects/-work-echo/peer-e.jsonl':
+    '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"Which one?"}]}}\n' +
+    '{"parentUuid":"y","isSidechain":false,"type":"user","message":{"content":"the first"}}\n' +
+    '{"parentUuid":"z","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","name":"AskUserQuestion","input":{"questions":[{"question":"Public or private repository?"}]}}]}}\n',
   '/cfg/projects/-work-beta/peer-b.jsonl':
     '{"type":"ai-title","aiTitle":"Fix the checkout bug","sessionId":"peer-b"}\n' +
     '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"Tests pass, ready for review."}]}}\n',
@@ -40,7 +52,7 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   on('clock.now', () => ({ value: 10000 }))
   on('clock.every', () => ({ value: undefined }))
   on('fs.list', () => ({
-    value: ['1.json', '2.json', '3.json', '2.abc.key'].map(name => ({
+    value: ['1.json', '2.json', '3.json', '4.json', '5.json', '2.abc.key'].map(name => ({
       name, kind: 'file', size: 1, mtimeMs: 0, isLink: false,
     })),
   }))
@@ -56,7 +68,7 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   })
   on('process.run', (_, e: any) => ({
     value: e.argv[0] === 'ps'
-      ? { exitCode: 0, stdout: '  1\n  2\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+      ? { exitCode: 0, stdout: '  1\n  2\n  4\n  5\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
       : { exitCode: 0, stdout: 'main\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
   on('session.send', (_, e: any) => {
@@ -73,6 +85,13 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     expect((await ui.find({ type: 'Text', text: /^beta$/ }))?.text).toBe('beta')
     expect(await ui.find({ type: 'Text', text: /gamma-3/ })).toBeUndefined()
     expect((await ui.find({ type: 'Text', text: /checkout/ }))?.text).toBe('Fix the checkout bug')
+    // A reply that ends on a question, and an open question dialog, both
+    // count as needing the person; a plain finish stays ready.
+    expect(await ui.find({ type: 'Text', text: /NEEDS YOU/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /2 need you/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 ready/ })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /staging/ }))?.text).toBe('Should I run it on staging now?')
+    expect((await ui.find({ type: 'Text', text: /Public or private/ }))?.text).toBe('Public or private repository?')
     await ui.press({ key: 'check-peer-b' })
     await ui.unmount()
   }
