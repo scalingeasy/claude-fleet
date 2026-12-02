@@ -23,8 +23,14 @@ export type FleetView = {
   hasSlack: boolean
 }
 
+export type FleetBrief = {
+  text: string
+  at: number
+  isBusy: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    fleet: { view: Shaped<FleetView> }
+    fleet: { view: Shaped<FleetView>; brief: Shaped<FleetBrief> }
   }
 }

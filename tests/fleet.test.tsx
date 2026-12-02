@@ -43,11 +43,13 @@ const FILES: Record<string, string> = {
     '{"parentUuid":"z","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","name":"AskUserQuestion","input":{"questions":[{"question":"Public or private repository?"}]}}]}}\n',
   '/cfg/projects/-work-beta/peer-b.jsonl':
     '{"type":"ai-title","aiTitle":"Fix the checkout bug","sessionId":"peer-b"}\n' +
+    '{"parentUuid":"n","isSidechain":false,"type":"user","message":{"content":"<task-notification>background noise</task-notification>"}}\n' +
     '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"Tests pass, ready for review."}]}}\n',
 }
 
 test('the pane lists live peers and checks in with one', async ($, on) => {
   const sent: { to: string; text: string }[] = []
+  const asked: string[] = []
 
   on('command.register', () => ({ value: { command: 'fleet' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -81,6 +83,10 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     return { isDelivered: true }
   })
   on('ui.toast', () => ({ value: undefined }))
+  on('model.complete', (_, e: any) => {
+    asked.push(typeof e.prompt === 'string' ? e.prompt : JSON.stringify(e))
+    return { value: { isAnswered: true, text: 'beta (ready)\n- About: the checkout fix', usage: {}, model: 'x' } as any }
+  })
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
@@ -98,9 +104,19 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     expect((await ui.find({ type: 'Text', text: /staging/ }))?.text).toBe('Should I run it on staging now?')
     expect((await ui.find({ type: 'Text', text: /Public or private/ }))?.text).toBe('Public or private repository?')
     await ui.press({ key: 'check-peer-b' })
+    // One press writes a brief of every session and shows it in the pane.
+    await ui.press({ key: 'brief' })
+    expect(await ui.find({ type: 'Text', text: /About: the checkout fix/ })).toBeDefined()
     await ui.unmount()
   }
 
   expect(sent.length).toBe(2)
+  // The brief is written from the transcripts, check-ins left out, and asks
+  // no session anything.
+  expect(asked[0]).toContain('Tests pass, ready for review.')
+  expect(asked[0]).toContain('Should I run it on staging now?')
+  expect(asked[0]).not.toContain('Fleet check-in')
+  expect(asked[0]).not.toContain('status note')
+  expect(asked[0]).not.toContain('background noise')
   expect(sent[0]?.text).toContain('Fleet check-in')
 })

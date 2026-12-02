@@ -31,6 +31,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 - **A band above the prompt** with a live count of your other sessions: how many need you, are working, or are ready.
 - **A pane** (`/fleet`) listing every other session, grouped by state. A session that stopped to ask you something is listed under Needs you, with its question. Each row shows the project, how long it has been in that state, and what it is working on.
 - **Check-ins**: in the pane, press a session's number to ask it for a short status update, or `a` to ask all of them. Each reply arrives in the session you asked from.
+- **A one-click brief**: press `b` in the pane, or run `/fleet brief`, for a plain-English summary of every session: what it is about, where it stands, and what is waiting on you. It is written from each session's transcript, so no session is interrupted.
 - **A toast** when a session finishes or needs you.
 - **Slack alerts** (optional) for the same two moments, so you hear about them away from the terminal.
 
@@ -39,6 +40,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 | Command | What it does |
 | --- | --- |
 | `/fleet` | Opens the pane |
+| `/fleet brief` | Writes a short plain-English brief of every other session |
 | `/fleet status` | Asks every other session for a status update |
 | `/fleet tell <session> <message>` | Sends a message to one session (a name prefix is enough) |
 | `/fleet all <message>` | Sends a message to every other session |
@@ -54,4 +56,5 @@ Fleet then posts there when a session finishes or stops on a question after at l
 ## Notes
 
 - Fleet reads the session files Claude Code keeps under `~/.claude` and the tail of each session's transcript. With Slack alerts off, nothing leaves your machine. With them on, only the alert text described above goes to your own Slack webhook.
+- The brief sends the recent part of each session's conversation to Claude through your own Claude Code account, as one extra model call that counts toward your usage.
 - A message cannot approve a permission prompt in another session: you still answer those in that session's own terminal.
