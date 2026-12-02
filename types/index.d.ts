@@ -9,6 +9,7 @@ export type FleetSession = {
   status: string
   tone: Tone
   since: number
+  quietMs: number
   startedAt: number
   isSelf: boolean
   branch: string

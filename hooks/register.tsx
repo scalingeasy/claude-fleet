@@ -18,12 +18,14 @@ const CHUNK_BYTES = 3145728
 const DAILY_MAX_CHUNKS = 8
 const DAILY_CHARS = 14000
 const DAILY_RETRY_MS = 600000
+const DAILY_MAX_CLOSED = 12
+const QUIET_MS = 1200000
 const NO_BRIEF: FleetBrief = { text: '', at: 0, isBusy: false }
 
 // Change the tag when FleetView's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'fleet', key: 'view' } as const, EMPTY, {
-  shape: 'fleet-view-2',
+  shape: 'fleet-view-3',
 })
 
 const brief = atom({ plugin: 'fleet', key: 'brief' } as const, NO_BRIEF, {
@@ -56,6 +58,7 @@ const DAILY_ASK =
   '2. <the next thing>\n' +
   'Next: <what is left, or who it is waiting on, in one line>\n' +
   'Number at most 6 things per project, the most important first, merging small ones. ' +
+  'Sessions with the same project name are one project: merge them into one list. ' +
   'Leave out a session with no real work. Write nothing before or after the projects, and no markdown but the *bold* project name.'
 
 const CHECK_IN =
@@ -94,7 +97,7 @@ type RawSession = {
 // How the session's newest turn ends: with a question dialog left open, with a
 // question in its closing words, or with neither.
 type Asks = 'dialog' | 'text' | ''
-type Peek = { size: number; title: string; last: string; asks: Asks }
+type Peek = { size: number; mtimeMs: number; title: string; last: string; asks: Asks }
 type Branch = { at: number; name: string }
 
 // A session with a question dialog open needs the person whatever its status
@@ -396,17 +399,18 @@ let hasScanned = false
 let tick = 0
 
 const peek = async ($: EngineInterface, root: string, id: string, cwd: string): Promise<Peek> => {
-  const had: Peek = peeks.get(id) ?? { size: -1, title: '', last: '', asks: '' }
+  const had: Peek = peeks.get(id) ?? { size: -1, mtimeMs: 0, title: '', last: '', asks: '' }
   const path = `${root}/projects/${cwd.replace(/[^A-Za-z0-9]/g, '-')}/${id}.jsonl`
 
   try {
-    const { size } = await $.fs.stat(path)
+    const { size, mtimeMs } = await $.fs.stat(path)
     if (size === had.size) return had
     const length = Math.min(size, TAIL_BYTES)
     const text = await $.fs.read(path, { offset: size - length, length })
     const found = parseTail(text, length < size)
     const now: Peek = {
       size,
+      mtimeMs,
       title: found.title || had.title,
       last: found.last || had.last,
       asks: found.asks,
@@ -523,6 +527,39 @@ const isSender = async (
   }
 }
 
+const subagentSeen = new Map<string, { at: number; mtimeMs: number }>()
+
+// How long a working session has written nothing, or 0 while that is under
+// the wait. Its subagents write to files of their own, so the newest of those
+// counts as the session's output too.
+const quietFor = async (
+  $: EngineInterface,
+  root: string,
+  id: string,
+  cwd: string,
+  mtimeMs: number,
+  now: number,
+): Promise<number> => {
+  if (mtimeMs <= 0 || now - mtimeMs < QUIET_MS) return 0
+  let had = subagentSeen.get(id)
+
+  if (!had || now - had.at > 60000) {
+    let newest = 0
+
+    try {
+      const dir = `${root}/projects/${cwd.replace(/[^A-Za-z0-9]/g, '-')}/${id}/subagents`
+      for (const f of await $.fs.list(dir)) newest = Math.max(newest, f.mtimeMs)
+    } catch {
+      // No subagents: the session's own transcript is all there is.
+    }
+    had = { at: now, mtimeMs: newest }
+    subagentSeen.set(id, had)
+  }
+  const quiet = now - Math.max(mtimeMs, had.mtimeMs)
+
+  return quiet >= QUIET_MS ? quiet : 0
+}
+
 const configRoot = async ($: EngineInterface): Promise<string> => {
   const info = await $.session.info()
 
@@ -556,6 +593,7 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
     const cwd = raw.cwd ?? ''
     const status = raw.status ?? 'unknown'
     const seen = await peek($, root, id, cwd)
+    const tone = toneOf(status, seen.asks)
 
     sessions.push({
       id,
@@ -564,7 +602,8 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
       cwd,
       project: cwd.split('/').filter(Boolean).pop() ?? cwd,
       status,
-      tone: toneOf(status, seen.asks),
+      tone,
+      quietMs: tone === 'working' && id !== selfId ? await quietFor($, root, id, cwd, seen.mtimeMs, now) : 0,
       since: raw.statusUpdatedAt ?? raw.updatedAt ?? raw.startedAt ?? now,
       startedAt: raw.startedAt ?? now,
       isSelf: id === selfId,
@@ -586,6 +625,7 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
 }
 
 const busySince = new Map<string, number>()
+const quietTold = new Set<string>()
 
 const announce = async ($: EngineInterface, seen: FleetView): Promise<void> => {
   const events: { s: FleetSession; kind: 'needs you' | 'finished'; workedMs: number; isQuick: boolean }[] = []
@@ -606,6 +646,27 @@ const announce = async ($: EngineInterface, seen: FleetView): Promise<void> => {
     }
   }
   hasScanned = true
+  // Said once per stretch: a session that has been working a long while with
+  // nothing new written may be stuck, or just on a long wait.
+  const quiet = seen.sessions.filter(s => s.quietMs > 0 && !quietTold.has(s.id))
+  for (const s of seen.sessions) if (s.quietMs === 0) quietTold.delete(s.id)
+  for (const s of quiet) {
+    quietTold.add(s.id)
+    $.ui.toast(`… ${s.project} has been quiet for ${ago(s.quietMs)}`)
+  }
+  if (quiet.length > 0 && seen.hasSlack) {
+    const root = await configRoot($)
+    const selfId = seen.sessions.find(s => s.isSelf)?.id ?? ''
+    if (await isSender($, root, selfId, seen.now, new Set(seen.sessions.map(s => s.id)))) {
+      for (const s of quiet) {
+        await postSlack(
+          $,
+          webhook,
+          `:hourglass_flowing_sand: *${s.project}* has been working for ${ago(s.quietMs)} with nothing new written. It may be stuck.  (${s.name})`,
+        )
+      }
+    }
+  }
   if (events.length === 0) return
 
   for (const { s, kind } of events) {
@@ -683,6 +744,35 @@ const writeDaily = async ($: EngineInterface, sessions: FleetSession[], now: num
       // No transcript to read: nothing to report for it.
     }
   }
+
+  // Sessions closed since: their transcripts were written to in the window
+  // and no open session owns them.
+  let closed: string[] = []
+
+  try {
+    const found = await $.process.run(
+      ['find', `${root}/projects`, '-maxdepth', '2', '-name', '*.jsonl', '-mmin', `-${DAY_MS / 60000}`],
+      { timeoutMs: 10000 },
+    )
+    const open = new Set(sessions.map(s => s.id))
+    closed = found.stdout
+      .split('\n')
+      .filter(path => path.endsWith('.jsonl') && !open.has(path.slice(path.lastIndexOf('/') + 1, -6)))
+      .slice(0, DAILY_MAX_CLOSED)
+  } catch {
+    // No `find` here: the open sessions are the report.
+  }
+  for (const path of closed) {
+    try {
+      const text = await readSince($, path, now - DAY_MS)
+      const digest = dayDigestOf(text, now - DAY_MS)
+      const cwd = /"cwd":"([^"]+)"/.exec(text)?.[1] ?? ''
+      const project = cwd.split('/').filter(Boolean).pop() ?? 'another project'
+      if (digest !== '') parts.push(`<session project="${project}" closed="yes">\n${digest}\n</session>`)
+    } catch {
+      // Gone or unreadable since it was listed.
+    }
+  }
   if (parts.length === 0) return ''
 
   try {
@@ -701,13 +791,46 @@ const writeDaily = async ($: EngineInterface, sessions: FleetSession[], now: num
 
 // Writes the update and posts it to Slack; resolves what it wrote, and
 // whether Slack took it.
-const sendDaily = async ($: EngineInterface, seen: FleetView, zone: string): Promise<{ text: string; isSent: boolean }> => {
-  const text = await writeDaily($, seen.sessions, seen.now)
-  if (text === '') return { text, isSent: false }
-  const url = await loadWebhook($, await configRoot($), -1)
-  const head = `:spiral_calendar_pad: *Daily update · ${clockIn(seen.now, zone).label}*`
+const loadTeam = async ($: EngineInterface, root: string): Promise<string> => {
+  try {
+    const text = (await $.fs.read(`${fleetDir(root)}/team-webhook`)).trim()
 
-  return { text, isSent: url !== '' && (await postSlack($, url, `${head}\n\n${text}`)) }
+    return text.startsWith(SLACK_PREFIX) ? text : ''
+  } catch {
+    return ''
+  }
+}
+
+const whoAmI = async ($: EngineInterface): Promise<string> => {
+  try {
+    const ran = await $.process.run(['git', 'config', '--global', 'user.name'], { timeoutMs: 2000 })
+    if (ran.exitCode === 0 && ran.stdout.trim() !== '') return ran.stdout.trim()
+  } catch {
+    // No git, or no name set: the account name.
+  }
+
+  return (await $.env.get('USER')) ?? 'someone'
+}
+
+const sendDaily = async (
+  $: EngineInterface,
+  seen: FleetView,
+  zone: string,
+): Promise<{ text: string; isSent: boolean; isShared: boolean }> => {
+  const text = await writeDaily($, seen.sessions, seen.now)
+  if (text === '') return { text, isSent: false, isShared: false }
+  const root = await configRoot($)
+  const url = await loadWebhook($, root, -1)
+  const day = clockIn(seen.now, zone).label
+  const isSent = url !== '' && (await postSlack($, url, `:spiral_calendar_pad: *Daily update · ${day}*\n\n${text}`))
+  // The same update for the team's channel, where one is set, under the
+  // person's name so several people's updates read apart.
+  const team = await loadTeam($, root)
+  const isShared =
+    team !== '' &&
+    (await postSlack($, team, `:spiral_calendar_pad: *Daily update · ${await whoAmI($)} · ${day}*\n\n${text}`))
+
+  return { text, isSent: isSent || isShared, isShared }
 }
 
 // Once a day, at the set time or the first moment after it that a session is
@@ -831,6 +954,42 @@ const makeBrief = async ($: EngineInterface): Promise<string> => {
   return text
 }
 
+// Where a new session starts: a path as typed, the folder of a session that is
+// running, or a folder of that name in the home folder.
+const folderFor = async ($: EngineInterface, word: string, sessions: FleetSession[]): Promise<string> => {
+  const home = (await $.env.get('HOME')) ?? ''
+  if (word.startsWith('/')) return word
+  if (word.startsWith('~/')) return `${home}/${word.slice(2)}`
+  const want = word.toLowerCase()
+  const known =
+    sessions.find(s => s.project.toLowerCase() === want) ??
+    sessions.find(s => s.project.toLowerCase().startsWith(want))
+  if (known) return known.cwd
+  const guess = `${home}/${word}`
+
+  try {
+    return (await $.fs.exists(guess)) ? guess : ''
+  } catch {
+    return ''
+  }
+}
+
+// Starts a session in the background on a task; it then shows in the pane as
+// any other does.
+const startSession = async ($: EngineInterface, cwd: string, task: string): Promise<string> => {
+  try {
+    const ran = await $.process.run(['claude', '--bg', task], { cwd, timeoutMs: 60000 })
+    const out = `${ran.stdout}\n${ran.stderr}`
+    const made = /backgrounded · (\S+) · (.+)/.exec(out)
+    if (made) return `started "${made[2]?.trim()}" in ${cwd}. It shows in the pane in a few seconds; open it in a terminal with: claude attach ${made[1]}`
+    if (/not trusted/i.test(out)) return `${cwd} is not a trusted folder yet. Open Claude Code in it once and accept the prompt, then try again.`
+
+    return `could not start a session in ${cwd}: ${oneLine(out, 200) || `exit ${ran.exitCode}`}`
+  } catch {
+    return `could not start a session in ${cwd}: the claude command did not run.`
+  }
+}
+
 const checkIn = async ($: EngineInterface, targets: FleetSession[]): Promise<string> => {
   if (targets.length === 0) return 'Fleet: no other sessions are running on this machine.'
   const done: string[] = []
@@ -852,7 +1011,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'fleet',
       description: 'Master view of every Claude Code session on this machine',
-      argumentHint: '[brief | daily | status | all <message> | tell <session> <message> | slack <webhook>]',
+      argumentHint: '[new <project> <task> | brief | daily | status | all <message> | tell <session> <message> | slack <webhook>]',
     })
     await refresh($)
     $.clock.every(POLL_MS, () => refresh($))
@@ -904,6 +1063,16 @@ export const register: Register = on => {
     if (verb === 'brief') {
       return { text: `SME Fleet brief\n\n${await makeBrief($)}`, isTextDisplayOnly: true }
     }
+    if (verb === 'new') {
+      const [word = '', ...words] = rest
+      const task = words.join(' ')
+      const say = (text: string) => ({ text: `Fleet: ${text}`, isTextDisplayOnly: true as const })
+      if (word === '' || task === '') return say('usage: /fleet new <project or folder> <what to do>. Example: /fleet new my-app fix the invite email.')
+      const cwd = await folderFor($, word, sessions)
+      if (cwd === '') return say(`no folder found for "${word}". Use a project that has a session running, a folder in your home folder, or a full path.`)
+
+      return say(await startSession($, cwd, task))
+    }
     if (verb === 'daily') {
       const root = await configRoot($)
       const seen = await read($, view)
@@ -914,9 +1083,20 @@ export const register: Register = on => {
       if (word === 'now') {
         const made = await sendDaily($, seen, set.zone)
         if (made.text === '') return say('nothing to report: no session worked in the last 24 hours, or the model call failed.')
-        const where = made.isSent ? 'Sent to Slack.' : seen.hasSlack ? 'Slack did not accept it.' : 'Not sent: Slack is not set up (/fleet slack <webhook address>).'
+        const where = made.isSent ? `Sent to Slack${made.isShared ? ', and to the team channel' : ''}.` : seen.hasSlack ? 'Slack did not accept it.' : 'Not sent: Slack is not set up (/fleet slack <webhook address>).'
 
         return { text: `SME Fleet daily update\n\n${made.text}\n\n${where}`, isTextDisplayOnly: true }
+      }
+      if (word === 'team') {
+        const to = rest[1] ?? ''
+        if (to !== 'off' && !to.startsWith(SLACK_PREFIX)) {
+          return say('usage: /fleet daily team <webhook address> | off. The update then also goes to that channel, under your name.')
+        }
+        await $.process.run(['mkdir', '-p', fleetDir(root)])
+        await $.fs.write(`${fleetDir(root)}/team-webhook`, to === 'off' ? '' : `${to}\n`)
+        await $.process.run(['chmod', '600', `${fleetDir(root)}/team-webhook`])
+
+        return say(to === 'off' ? 'the daily update no longer goes to the team channel.' : 'the daily update now also goes to the team channel, under your name.')
       }
       if (word === 'off') {
         await saveDaily($, root, { at: '', zone: set.zone, lastSent: set.lastSent })
@@ -934,7 +1114,7 @@ export const register: Register = on => {
       }
       const state = set.at === '' ? 'off' : `on, every day at ${set.at} (${set.zone})`
 
-      return say(`the daily update is ${state}; it is ${clockIn(seen.now, set.zone).time} there now${set.lastSent === '' ? '' : `; last sent ${set.lastSent}`}. /fleet daily <HH:MM> [time zone] | now | off.`)
+      return say(`the daily update is ${state}; it is ${clockIn(seen.now, set.zone).time} there now${set.lastSent === '' ? '' : `; last sent ${set.lastSent}`}. /fleet daily <HH:MM> [time zone] | now | off | team <webhook address>.`)
     }
     if (verb === 'status') {
       return { text: await checkIn($, peers), isTextDisplayOnly: true }
@@ -971,7 +1151,7 @@ export const register: Register = on => {
     }
 
     return {
-      text: 'Fleet: /fleet opens the pane; /fleet brief sums up every session; /fleet daily <HH:MM> sends a daily update to Slack; /fleet status asks every session for an update; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.',
+      text: 'Fleet: /fleet opens the pane; /fleet new <project> <task> starts a session; /fleet brief sums up every session; /fleet daily <HH:MM> sends a daily update to Slack; /fleet status asks every session for an update; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.',
       isTextDisplayOnly: true,
     }
   })
@@ -1090,7 +1270,12 @@ export const register: Register = on => {
                       plain
                       {...(n > 0 && n < 10 ? { hotkey: String(n) } : {})}
                       onPress={async () => {
-                        $.ui.toast(await checkIn($, [s]))
+                        // A session that waits on the person gets their
+                        // answer; any other is asked how it is going.
+                        if (s.tone === 'attention') {
+                          await $.prompt.fill({ text: `/fleet tell ${s.name} ` })
+                          $.ui.toast(`Type your answer to ${s.project} and press Enter`)
+                        } else $.ui.toast(await checkIn($, [s]))
                       }}
                     >
                       <Text color={LOOK[s.tone].color}>
@@ -1099,7 +1284,11 @@ export const register: Register = on => {
                       <Text bold>{s.project}</Text>
                       {isRepeated(s) ? <Text dimColor> {s.name}</Text> : ''}
                     </Button>
-                    <Text dimColor>{ago(now - s.since)}</Text>
+                    {s.quietMs > 0 ? (
+                      <Text color="warning">quiet {ago(s.quietMs)}</Text>
+                    ) : (
+                      <Text dimColor>{ago(now - s.since)}</Text>
+                    )}
                   </Box>
                   {!isTight && note !== '' && (
                     <Box paddingLeft={5}>
@@ -1114,9 +1303,27 @@ export const register: Register = on => {
           </Box>
         ))}
 
+        <Box flexDirection="column" marginTop={1}>
+          <Text dimColor>{rule}</Text>
+          <Box>
+            <Button
+              key="new"
+              plain
+              hotkey="n"
+              onPress={async () => {
+                await $.prompt.fill({ text: '/fleet new ' })
+                $.ui.toast('Type a project, then what to do, and press Enter')
+              }}
+            >
+              <Text color={BRAND} bold>
+                New session
+              </Text>
+            </Button>
+          </Box>
+        </Box>
+
         {peers.length > 0 && (
-          <Box flexDirection="column" marginTop={1}>
-            <Text dimColor>{rule}</Text>
+          <Box flexDirection="column">
             <Box>
               <Button
                 key="check-all"
@@ -1148,7 +1355,7 @@ export const register: Register = on => {
               </Button>
             </Box>
             <Text dimColor wrap="truncate-end">
-              Press a number to ask one session
+              Press a number to ask a session, or to answer one that needs you
             </Text>
             <Text dimColor wrap="truncate-end">
               Slack alerts: {hasSlack ? 'on' : 'off · /fleet slack <webhook>'}

@@ -30,6 +30,12 @@ const FILES: Record<string, string> = {
   '/cfg/sessions/5.json': JSON.stringify({
     pid: 5, sessionId: 'peer-e', cwd: '/work/echo', name: 'echo-5', status: 'busy', startedAt: 2000, statusUpdatedAt: 7000,
   }),
+  // Busy, with a transcript last written 33 minutes before the clock: quiet.
+  '/cfg/sessions/6.json': JSON.stringify({
+    pid: 6, sessionId: 'peer-f', cwd: '/work/foxtrot', name: 'foxtrot-6', status: 'busy', startedAt: 2000, statusUpdatedAt: 7000,
+  }),
+  '/cfg/projects/-work-foxtrot/peer-f.jsonl':
+    '{"parentUuid":"f","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"Run the long job"}}]}}\n',
   '/cfg/projects/-work-delta/peer-d.jsonl':
     '{"parentUuid":"x","isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"The migration is written.\\n\\nShould I run it on staging now?"}]}}\n' +
     // A check-in and its status note leave the question open.
@@ -45,6 +51,10 @@ const FILES: Record<string, string> = {
     '{"type":"ai-title","aiTitle":"Fix the checkout bug","sessionId":"peer-b"}\n' +
     '{"parentUuid":"n","isSidechain":false,"type":"user","message":{"content":"<task-notification>background noise</task-notification>"}}\n' +
     '{"parentUuid":"x","isSidechain":false,"type":"assistant","timestamp":"1970-01-01T00:00:05.000Z","message":{"content":[{"type":"text","text":"Tests pass, ready for review."}]}}\n',
+  // A session closed earlier in the day: no session file, a transcript only.
+  '/cfg/projects/-work-old/old-1.jsonl':
+    '{"parentUuid":"o","isSidechain":false,"type":"assistant","cwd":"/work/old","timestamp":"1970-01-01T00:00:03.000Z","message":{"content":[{"type":"text","text":"The export is finished."}]}}\n',
+  '/cfg/fleet/team-webhook': 'https://hooks.slack.com/services/T/B/team\n',
   '/cfg/fleet/slack-webhook': 'https://hooks.slack.com/services/T/B/x\n',
   '/cfg/fleet/daily.json': JSON.stringify({ at: '00:00', zone: 'UTC', lastSent: '' }),
 }
@@ -53,16 +63,18 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   const sent: { to: string; text: string }[] = []
   const asked: string[] = []
   const posted: string[] = []
+  const filled: string[] = []
+  const ran: { argv: string[]; cwd?: string }[] = []
 
   on('command.register', () => ({ value: { command: 'fleet' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'self' }))
   on('session.info', () => ({ value: { transcriptPath: '/t', configRoot: '/cfg' } }))
-  on('clock.now', () => ({ value: 10000 }))
+  on('clock.now', () => ({ value: 2000000 }))
   on('clock.every', () => ({ value: undefined }))
   on('fs.list', () => ({
-    value: ['1.json', '2.json', '3.json', '4.json', '5.json', '2.abc.key'].map(name => ({
+    value: ['1.json', '2.json', '3.json', '4.json', '5.json', '6.json', '2.abc.key'].map(name => ({
       name, kind: 'file', size: 1, mtimeMs: 0, isLink: false,
     })),
   }))
@@ -74,13 +86,22 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   on('fs.stat', (_, e: any) => {
     const text = FILES[e.path]
     if (text === undefined) throw new Error('missing')
-    return { value: { size: text.length, mtimeMs: 0, kind: 'file' as const, isLink: false } }
+    return { value: { size: text.length, mtimeMs: 1, kind: 'file' as const, isLink: false } }
   })
-  on('process.run', (_, e: any) => ({
-    value: e.argv[0] === 'ps'
-      ? { exitCode: 0, stdout: '  1\n  2\n  4\n  5\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
-      : { exitCode: 0, stdout: 'main\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
+  on('process.run', (_, e: any) => {
+    ran.push({ argv: e.argv, cwd: e.cwd ?? e.init?.cwd })
+    const stdout =
+      e.argv[0] === 'ps' ? '  1\n  2\n  4\n  5\n  6\n'
+      : e.argv[0] === 'find' ? '/cfg/projects/-work-beta/peer-b.jsonl\n/cfg/projects/-work-old/old-1.jsonl\n'
+      : e.argv[0] === 'claude' ? 'backgrounded · abc123 · fix-the-invite\n'
+      : 'main\n'
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('env.get', (_, e: any) => ({ value: e.name === 'HOME' ? '/home' : 'tester' }))
+  on('prompt.fill', (_, e: any) => {
+    filled.push(e.text)
+    return { isFilled: true } as any
+  })
   on('session.send', (_, e: any) => {
     sent.push({ to: e.to, text: e.text })
     return { isDelivered: true }
@@ -114,7 +135,10 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     expect(await ui.find({ type: 'Text', text: /1 ready/ })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /staging/ }))?.text).toBe('Should I run it on staging now?')
     expect((await ui.find({ type: 'Text', text: /Public or private/ }))?.text).toBe('Public or private repository?')
+    expect(await ui.find({ type: 'Text', text: /quiet 33m/ })).toBeDefined()
     await ui.press({ key: 'check-peer-b' })
+    // The number of a session that needs the person readies an answer to it.
+    await ui.press({ key: 'check-peer-d' })
     // One press writes a brief of every session and shows it in the pane.
     await ui.press({ key: 'brief' })
     expect(await ui.find({ type: 'Text', text: /About: the checkout fix/ })).toBeDefined()
@@ -136,8 +160,19 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   expect(asked.filter(p => p.includes('Next:')).length).toBe(1)
   expect(day).toContain('Tests pass, ready for review.')
   expect(day).not.toContain('Should I run it on staging now?')
-  expect(posted.length).toBe(1)
-  expect(posted[0]).toContain('Daily update')
+  // It also covers the session closed earlier, and goes to the team channel too.
+  expect(day).toContain('The export is finished.')
+  expect(day).toContain('project="old"')
+  expect(posted.filter(p => p.includes('Daily update')).length).toBe(2)
+  // The quiet session is flagged in Slack once, however many scans see it.
+  expect(posted.filter(p => p.includes('nothing new written')).length).toBe(1)
+  // A new session starts in the folder of the project named, on the task given.
+  const made = await $.command.run({ command: 'fleet', args: 'new beta fix the invite email' })
+  const start = ran.find(r => r.argv[0] === 'claude')
+  expect(start?.argv).toEqual(['claude', '--bg', 'fix the invite email'])
+  expect(start?.cwd).toBe('/work/beta')
+  expect((made as any).text).toContain('started "fix-the-invite"')
+  expect(filled).toEqual(['/fleet tell delta-4 ', '/fleet tell delta-4 '])
   expect(JSON.parse(FILES['/cfg/fleet/daily.json'] ?? '{}').lastSent).toBe('1970-01-01')
   expect(sent[0]?.text).toContain('Fleet check-in')
 })
