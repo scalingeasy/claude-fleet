@@ -1,0 +1,5 @@
+{
+  "name": "fleet-local",
+  "owner": { "name": "fleet" },
+  "plugins": [{ "name": "fleet", "source": "./" }]
+}

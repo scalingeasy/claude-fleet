@@ -1,0 +1,661 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { FleetSession, FleetView, Tone } from '../types'
+
+const PANE = 'fleet'
+const POLL_MS = 3000
+const TAIL_BYTES = 262144
+const EMPTY: FleetView = { sessions: [], tick: 0, now: 0, hasSlack: false }
+const BRAND = '#FF4801'
+const SLACK_MIN_WORK_MS = 120000
+const SLACK_PREFIX = 'https://hooks.slack.com/'
+
+// Change the tag when FleetView's fields change: it declines what an earlier
+// version stored, which outlives a reload.
+const view = atom({ plugin: 'fleet', key: 'view' } as const, EMPTY, {
+  shape: 'fleet-view-2',
+})
+
+const CHECK_IN =
+  'Reply to this message with a status update in at most 4 short lines: ' +
+  '1) what you are working on, 2) state: done, in progress or blocked, ' +
+  '3) anything waiting on the user. Do not start, stop or change any work ' +
+  'because of this message.'
+
+const LOOK: Record<Tone, { color: string; label: string; glyph: string }> = {
+  working: { color: BRAND, label: 'working', glyph: '●' },
+  attention: { color: 'warning', label: 'needs you', glyph: '▲' },
+  ready: { color: 'success', label: 'ready', glyph: '✓' },
+  shell: { color: 'suggestion', label: 'shell running', glyph: '▸' },
+  unknown: { color: 'inactive', label: 'unknown', glyph: '○' },
+}
+const GROUPS: { tone: Tone; title: string; short: string; hint: string }[] = [
+  { tone: 'attention', title: 'NEEDS YOU', short: 'need you', hint: 'waiting for your answer' },
+  { tone: 'working', title: 'WORKING', short: 'working', hint: 'busy right now' },
+  { tone: 'ready', title: 'READY', short: 'ready', hint: 'finished, waiting for your next message' },
+  { tone: 'shell', title: 'IN SHELL', short: 'in shell', hint: 'running a shell command' },
+  { tone: 'unknown', title: 'OTHER', short: 'other', hint: '' },
+]
+const SPIN = ['◐', '◓', '◑', '◒']
+const ORDER: Tone[] = ['attention', 'working', 'shell', 'ready', 'unknown']
+
+type RawSession = {
+  pid?: number
+  sessionId?: string
+  cwd?: string
+  name?: string
+  status?: string
+  startedAt?: number
+  statusUpdatedAt?: number
+  updatedAt?: number
+}
+type Peek = { size: number; title: string; last: string }
+type Branch = { at: number; name: string }
+
+const toneOf = (status: string): Tone => {
+  if (status === 'busy') return 'working'
+  if (status === 'idle') return 'ready'
+  if (status === 'shell') return 'shell'
+  if (/wait|input|permission|block|ask|approv/i.test(status)) return 'attention'
+
+  return 'unknown'
+}
+
+const oneLine = (text: string, max: number): string => {
+  const flat = text.replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim()
+
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+}
+
+const ago = (ms: number): string => {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+
+  return `${Math.floor(s / 86400)}d`
+}
+
+// The newest title and the newest thing the session's model said or ran,
+// read from the tail of its transcript.
+const parseTail = (text: string, isCut: boolean): { title: string; last: string } => {
+  const lines = text.split('\n')
+  let title = ''
+  let last = ''
+
+  for (let i = lines.length - 1; i >= (isCut ? 1 : 0); i -= 1) {
+    const line = lines[i] ?? ''
+    const isTitle = line.startsWith('{"type":"ai-title"')
+    if (!isTitle && !line.startsWith('{"parentUuid"')) continue
+
+    try {
+      const row = JSON.parse(line)
+      if (isTitle && title === '' && typeof row.aiTitle === 'string') {
+        title = oneLine(row.aiTitle, 80)
+      }
+      if (last === '' && row.type === 'assistant' && row.isSidechain !== true) {
+        const blocks = Array.isArray(row.message?.content) ? row.message.content : []
+        const said = blocks.find((b: any) => b?.type === 'text' && b.text?.trim())
+        const ran = blocks.find((b: any) => b?.type === 'tool_use')
+        if (said) last = oneLine(said.text, 160)
+        else if (ran) {
+          const what = ran.input?.description ?? ran.input?.file_path ?? ''
+          last = oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160)
+        }
+      }
+    } catch {
+      // A line cut by the range, or one being written: the next one up.
+    }
+    if (title !== '' && last !== '') break
+  }
+
+  return { title, last }
+}
+
+const matchSession = (list: FleetSession[], word: string): FleetSession | undefined => {
+  const want = word.toLowerCase().replace(/^@/, '')
+  const peers = list.filter(s => !s.isSelf)
+
+  return (
+    peers.find(s => s.name.toLowerCase() === want) ??
+    peers.find(s => s.name.toLowerCase().startsWith(want)) ??
+    peers.find(s => s.project.toLowerCase().startsWith(want)) ??
+    peers.find(s => s.name.toLowerCase().includes(want))
+  )
+}
+
+const peeks = new Map<string, Peek>()
+const branches = new Map<string, Branch>()
+const tones = new Map<string, Tone>()
+let isScanning = false
+let hasScanned = false
+let tick = 0
+
+const peek = async ($: EngineInterface, root: string, id: string, cwd: string): Promise<Peek> => {
+  const had = peeks.get(id) ?? { size: -1, title: '', last: '' }
+  const path = `${root}/projects/${cwd.replace(/[^A-Za-z0-9]/g, '-')}/${id}.jsonl`
+
+  try {
+    const { size } = await $.fs.stat(path)
+    if (size === had.size) return had
+    const length = Math.min(size, TAIL_BYTES)
+    const text = await $.fs.read(path, { offset: size - length, length })
+    const found = parseTail(text, length < size)
+    const now = { size, title: found.title || had.title, last: found.last || had.last }
+    peeks.set(id, now)
+
+    return now
+  } catch {
+    return had
+  }
+}
+
+const branchOf = async ($: EngineInterface, cwd: string, now: number): Promise<string> => {
+  const had = branches.get(cwd)
+  if (had && now - had.at < 30000) return had.name
+  let name = ''
+
+  try {
+    const ran = await $.process.run(['git', '-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+      timeoutMs: 2000,
+    })
+    if (ran.exitCode === 0) name = ran.stdout.trim()
+  } catch {
+    // Not a repository, or no git: no branch to show.
+  }
+  branches.set(cwd, { at: now, name })
+
+  return name
+}
+
+const alivePids = async ($: EngineInterface, pids: number[]): Promise<Set<number> | null> => {
+  if (pids.length === 0) return new Set()
+
+  try {
+    const ran = await $.process.run(['ps', '-o', 'pid=', '-p', pids.join(',')], {
+      timeoutMs: 2000,
+    })
+
+    return new Set(ran.stdout.split(/\s+/).filter(Boolean).map(Number))
+  } catch {
+    // No `ps` here: trust the session files.
+    return null
+  }
+}
+
+
+let webhook = ''
+let webhookReadAt = -1
+
+const fleetDir = (root: string): string => `${root}/fleet`
+
+const loadWebhook = async ($: EngineInterface, root: string, now: number): Promise<string> => {
+  if (webhookReadAt >= 0 && now - webhookReadAt < 20000) return webhook
+  webhookReadAt = now
+
+  try {
+    const text = (await $.fs.read(`${fleetDir(root)}/slack-webhook`)).trim()
+    webhook = text.startsWith(SLACK_PREFIX) ? text : ''
+  } catch {
+    webhook = ''
+  }
+
+  return webhook
+}
+
+const saveWebhook = async ($: EngineInterface, root: string, url: string): Promise<void> => {
+  await $.process.run(['mkdir', '-p', fleetDir(root)])
+  await $.fs.write(`${fleetDir(root)}/slack-webhook`, `${url}\n`)
+  await $.process.run(['chmod', '600', `${fleetDir(root)}/slack-webhook`])
+  webhook = url
+  webhookReadAt = -1
+}
+
+const postSlack = async ($: EngineInterface, url: string, text: string): Promise<boolean> => {
+  if (!url.startsWith(SLACK_PREFIX)) return false
+
+  try {
+    const sent = await $.http.fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+
+    return sent.ok
+  } catch {
+    return false
+  }
+}
+
+// Every session runs Fleet, so one of them is the sender: the one whose id is
+// in the lock file, replaced when that session is gone or stops refreshing it.
+const isSender = async (
+  $: EngineInterface,
+  root: string,
+  selfId: string,
+  now: number,
+  live: Set<string>,
+): Promise<boolean> => {
+  const path = `${fleetDir(root)}/sender.json`
+
+  try {
+    const had = JSON.parse(await $.fs.read(path))
+    if (had.id !== selfId && live.has(had.id) && now - had.at < 15000) return false
+  } catch {
+    // No lock yet, or one half written: take it.
+  }
+
+  try {
+    await $.fs.write(path, JSON.stringify({ id: selfId, at: now }))
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+const configRoot = async ($: EngineInterface): Promise<string> => {
+  const info = await $.session.info()
+
+  return info.configRoot ?? `${(await $.env.get('HOME')) ?? ''}/.claude`
+}
+
+const scan = async ($: EngineInterface): Promise<FleetView> => {
+  const now = await $.clock.now()
+  const selfId = await $.session.id()
+  const root = await configRoot($)
+  const dir = `${root}/sessions`
+  const files = (await $.fs.list(dir)).filter(f => f.kind === 'file' && /^\d+\.json$/.test(f.name))
+  const raws: RawSession[] = []
+
+  for (const file of files) {
+    try {
+      raws.push(JSON.parse(await $.fs.read(`${dir}/${file.name}`)))
+    } catch {
+      // A file being rewritten: it is back at the next scan.
+    }
+  }
+
+  const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string')
+  const alive = await alivePids($, valid.map(r => r.pid as number))
+  const sessions: FleetSession[] = []
+
+  for (const raw of valid) {
+    const id = raw.sessionId as string
+    const pid = raw.pid as number
+    if (alive !== null && !alive.has(pid) && id !== selfId) continue
+    const cwd = raw.cwd ?? ''
+    const status = raw.status ?? 'unknown'
+    const seen = await peek($, root, id, cwd)
+
+    sessions.push({
+      id,
+      pid,
+      name: raw.name ?? id.slice(0, 8),
+      cwd,
+      project: cwd.split('/').filter(Boolean).pop() ?? cwd,
+      status,
+      tone: toneOf(status),
+      since: raw.statusUpdatedAt ?? raw.updatedAt ?? raw.startedAt ?? now,
+      startedAt: raw.startedAt ?? now,
+      isSelf: id === selfId,
+      branch: cwd === '' ? '' : await branchOf($, cwd, now),
+      title: seen.title,
+      last: seen.last,
+    })
+  }
+
+  sessions.sort(
+    (a, b) =>
+      Number(a.isSelf) - Number(b.isSelf) ||
+      ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone) ||
+      a.name.localeCompare(b.name),
+  )
+  tick += 1
+
+  return { sessions, tick, now, hasSlack: (await loadWebhook($, root, now)) !== '' }
+}
+
+const busySince = new Map<string, number>()
+
+const announce = async ($: EngineInterface, seen: FleetView): Promise<void> => {
+  const events: { s: FleetSession; kind: 'needs you' | 'finished'; workedMs: number }[] = []
+
+  for (const s of seen.sessions) {
+    const was = tones.get(s.id)
+    tones.set(s.id, s.tone)
+    if (s.tone === 'working' && was !== 'working') busySince.set(s.id, s.since)
+    if (!hasScanned || was === undefined || was === s.tone) continue
+    const workedMs = seen.now - (busySince.get(s.id) ?? seen.now)
+    if (s.tone === 'attention') events.push({ s, kind: 'needs you', workedMs })
+    else if (s.tone === 'ready' && was === 'working') events.push({ s, kind: 'finished', workedMs })
+  }
+  hasScanned = true
+  if (events.length === 0) return
+
+  for (const { s, kind } of events) {
+    if (!s.isSelf) $.ui.toast(`${kind === 'finished' ? '✓' : '▲'} ${s.project} ${kind}`)
+  }
+  // A quick reply is not news on a phone: Slack hears of a finish only after
+  // a real stretch of work. A session that needs the person is always sent.
+  const worth = events.filter(ev => ev.kind === 'needs you' || ev.workedMs >= SLACK_MIN_WORK_MS)
+  if (!seen.hasSlack || worth.length === 0) return
+  const root = await configRoot($)
+  const selfId = seen.sessions.find(s => s.isSelf)?.id ?? ''
+  const live = new Set(seen.sessions.map(s => s.id))
+  if (!(await isSender($, root, selfId, seen.now, live))) return
+
+  for (const { s, kind, workedMs } of worth) {
+    const head =
+      kind === 'finished'
+        ? `:white_check_mark: *${s.project}* finished after ${ago(workedMs)}`
+        : `:warning: *${s.project}* needs you`
+    const lines = [`${head}  (${s.name})`]
+    if (s.title !== '') lines.push(s.title)
+    if (s.last !== '') lines.push(`> ${s.last}`)
+    await postSlack($, webhook, lines.join('\n'))
+  }
+}
+
+const refresh = async ($: EngineInterface): Promise<void> => {
+  if (isScanning) return
+  isScanning = true
+
+  try {
+    const next = await scan($)
+    await announce($, next)
+    await update($, view, () => next)
+  } catch {
+    // The sessions folder is missing or unreadable: keep the last view.
+  } finally {
+    isScanning = false
+  }
+}
+
+const sendTo = async ($: EngineInterface, target: FleetSession, text: string): Promise<boolean> => {
+  try {
+    const sent = await $.session.send({ to: { sessionId: target.id }, text })
+
+    return sent.isDelivered
+  } catch {
+    return false
+  }
+}
+
+const checkIn = async ($: EngineInterface, targets: FleetSession[]): Promise<string> => {
+  if (targets.length === 0) return 'Fleet: no other sessions are running on this machine.'
+  const done: string[] = []
+  const missed: string[] = []
+
+  for (const target of targets) {
+    const ok = await sendTo($, target, `Fleet check-in. ${CHECK_IN}`)
+    ;(ok ? done : missed).push(target.name)
+  }
+  const parts = []
+  if (done.length > 0) parts.push(`asked ${done.join(', ')}`)
+  if (missed.length > 0) parts.push(`could not reach ${missed.join(', ')}`)
+
+  return `Fleet: ${parts.join('; ')}. Replies arrive here as each session answers.`
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'fleet',
+      description: 'Master view of every Claude Code session on this machine',
+      argumentHint: '[status | all <message> | tell <session> <message> | slack <webhook>]',
+    })
+    await refresh($)
+    $.clock.every(POLL_MS, () => refresh($))
+
+    return next(e)
+  })
+
+  on('command.run', { command: 'fleet' }, async ($, e) => {
+    await refresh($)
+    const { sessions } = await read($, view)
+    const peers = sessions.filter(s => !s.isSelf)
+    const [verb = '', ...rest] = e.args.trim().split(/\s+/)
+
+    if (verb === '' || verb === 'open') {
+      const opened = await $.ui.open({ id: PANE, title: 'SME Fleet' })
+      const names = peers.map(s => `${LOOK[s.tone].glyph} ${s.name} (${LOOK[s.tone].label})`)
+      const where = opened.isPlaced ? 'Fleet pane opened' : 'Fleet'
+
+      return {
+        text: `${where}: ${peers.length} other session${peers.length === 1 ? '' : 's'}${names.length > 0 ? `: ${names.join(', ')}` : ''}.`,
+        isTextDisplayOnly: true,
+      }
+    }
+    if (verb === 'slack') {
+      const root = await configRoot($)
+      const word = rest[0] ?? ''
+      const say = (text: string) => ({ text: `Fleet: ${text}`, isTextDisplayOnly: true as const })
+
+      if (word.startsWith(SLACK_PREFIX)) {
+        await saveWebhook($, root, word)
+        const ok = await postSlack($, word, ':large_orange_circle: *SME Fleet* is connected. You will get a message here when a session finishes or needs you.')
+
+        return say(ok ? 'Slack alerts are on. A test message was sent.' : 'saved, but Slack did not accept the test message. Check the webhook address.')
+      }
+      if (word === 'test') {
+        const url = await loadWebhook($, root, -1)
+        if (url === '') return say('Slack is not set up yet. Run /fleet slack <webhook address>.')
+
+        return say((await postSlack($, url, ':large_orange_circle: *SME Fleet* test message.')) ? 'test message sent.' : 'Slack did not accept the message.')
+      }
+      if (word === 'off') {
+        await saveWebhook($, root, '')
+
+        return say('Slack alerts are off.')
+      }
+
+      return say('usage: /fleet slack <webhook address> | test | off. The address starts with https://hooks.slack.com/')
+    }
+    if (verb === 'status') {
+      return { text: await checkIn($, peers), isTextDisplayOnly: true }
+    }
+    if (verb === 'all') {
+      const text = rest.join(' ')
+      if (text === '') return { text: 'Fleet: usage: /fleet all <message>', isTextDisplayOnly: true }
+      const done: string[] = []
+      for (const peer of peers) if (await sendTo($, peer, text)) done.push(peer.name)
+
+      return {
+        text: `Fleet: sent to ${done.length} of ${peers.length} sessions${done.length > 0 ? ` (${done.join(', ')})` : ''}.`,
+        isTextDisplayOnly: true,
+      }
+    }
+    if (verb === 'tell') {
+      const [word = '', ...words] = rest
+      const target = matchSession(sessions, word)
+      const text = words.join(' ')
+      if (!target || text === '') {
+        const names = peers.map(s => s.name).join(', ') || 'none running'
+
+        return {
+          text: `Fleet: usage: /fleet tell <session> <message>. Sessions: ${names}.`,
+          isTextDisplayOnly: true,
+        }
+      }
+      const ok = await sendTo($, target, text)
+
+      return {
+        text: ok ? `Fleet: sent to ${target.name}.` : `Fleet: could not reach ${target.name}.`,
+        isTextDisplayOnly: true,
+      }
+    }
+
+    return {
+      text: 'Fleet: /fleet opens the pane; /fleet status asks every session for an update; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.',
+      isTextDisplayOnly: true,
+    }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const { sessions, tick: beat } = await read($, view)
+    const peers = sessions.filter(s => !s.isSelf)
+    if (e.props.hasSurvey || peers.length === 0) return next(e)
+
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const count = (tone: Tone): number => peers.filter(s => s.tone === tone).length
+
+    return (
+      <Box columnGap={2}>
+        <Box>
+          <Text backgroundColor={BRAND} color="#FFFFFF" bold>
+            {' SME '}
+          </Text>
+          <Text bold> FLEET</Text>
+        </Box>
+        {count('attention') > 0 && (
+          <Text color="warning" bold>
+            ▲ {count('attention')} need you
+          </Text>
+        )}
+        <Text color={BRAND} dimColor={count('working') === 0}>
+          {count('working') > 0 ? SPIN[beat % SPIN.length] : '●'} {count('working')} working
+        </Text>
+        <Text color="success" dimColor={count('ready') === 0}>
+          ✓ {count('ready')} ready
+        </Text>
+        <Button key="fleet-open" label="open" onPress={() => $.ui.open({ id: PANE, title: 'SME Fleet' })} />
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const { sessions, tick: beat, now, hasSlack } = await read($, view)
+    const peers = sessions.filter(s => !s.isSelf)
+    const count = (tone: Tone): number => peers.filter(s => s.tone === tone).length
+    const groups = GROUPS.map(g => ({ ...g, list: peers.filter(s => s.tone === g.tone) })).filter(
+      g => g.list.length > 0,
+    )
+    const numbers = new Map(groups.flatMap(g => g.list).map((s, i) => [s.id, i + 1]))
+    const isRepeated = (s: FleetSession): boolean => peers.filter(p => p.project === s.project).length > 1
+    const columns = Math.max(20, e.props.bodyColumns - 2)
+    const rule = '─'.repeat(columns)
+    const brand = (
+      <Box>
+        <Text backgroundColor={BRAND} color="#FFFFFF" bold>
+          {' SME '}
+        </Text>
+        <Text bold> FLEET</Text>
+      </Box>
+    )
+    const tally = (
+      <Box columnGap={2}>
+        <Text color="warning" bold={count('attention') > 0} dimColor={count('attention') === 0}>
+          ▲ {count('attention')} need you
+        </Text>
+        <Text color={BRAND} dimColor={count('working') === 0}>
+          ● {count('working')} working
+        </Text>
+        <Text color="success" dimColor={count('ready') === 0}>
+          ✓ {count('ready')} ready
+        </Text>
+      </Box>
+    )
+
+    if (e.props.placement === 'widget') {
+      return (
+        <Box flexDirection="column" paddingX={1}>
+          {brand}
+          {tally}
+        </Box>
+      )
+    }
+
+    // Two rows a session while they fit the pane, one when they would not.
+    const wanted = 7 + groups.length * 2 + peers.length * 2
+    const isTight = wanted > (e.props.scroll?.bodyRows ?? 24)
+
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Box justifyContent="space-between">
+          {brand}
+          <Text dimColor>
+            {peers.length} session{peers.length === 1 ? '' : 's'}
+          </Text>
+        </Box>
+        {tally}
+        <Text dimColor>{rule}</Text>
+
+        {peers.length === 0 && (
+          <Text dimColor wrap="wrap">
+            No other sessions are running. Start Claude Code in another project and it shows up here by itself.
+          </Text>
+        )}
+
+        {groups.map(g => (
+          <Box flexDirection="column" marginTop={1}>
+            <Text color={LOOK[g.tone].color} bold inverse={g.tone === 'attention'}>
+              {g.tone === 'attention' ? ` ${g.title} ` : g.title}
+            </Text>
+            {g.list.map(s => {
+              const n = numbers.get(s.id) ?? 0
+              const note = g.tone === 'attention' && s.last !== '' ? s.last : s.title
+
+              return (
+                <Box flexDirection="column">
+                  <Box justifyContent="space-between" columnGap={1}>
+                    <Button
+                      key={`check-${s.id}`}
+                      plain
+                      {...(n > 0 && n < 10 ? { hotkey: String(n) } : {})}
+                      onPress={async () => {
+                        $.ui.toast(await checkIn($, [s]))
+                      }}
+                    >
+                      <Text color={LOOK[s.tone].color}>
+                        {s.tone === 'working' ? SPIN[beat % SPIN.length] : LOOK[s.tone].glyph}{' '}
+                      </Text>
+                      <Text bold>{s.project}</Text>
+                      {isRepeated(s) ? <Text dimColor> {s.name}</Text> : ''}
+                    </Button>
+                    <Text dimColor>{ago(now - s.since)}</Text>
+                  </Box>
+                  {!isTight && note !== '' && (
+                    <Box paddingLeft={5}>
+                      <Text dimColor wrap="truncate-end">
+                        {note}
+                      </Text>
+                    </Box>
+                  )}
+                </Box>
+              )
+            })}
+          </Box>
+        ))}
+
+        {peers.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text dimColor>{rule}</Text>
+            <Box>
+              <Button
+                key="check-all"
+                plain
+                hotkey="a"
+                onPress={async () => {
+                  $.ui.toast(await checkIn($, peers))
+                }}
+              >
+                <Text color={BRAND} bold>
+                  Ask everyone for an update
+                </Text>
+              </Button>
+            </Box>
+            <Text dimColor wrap="truncate-end">
+              Press a number to ask one session
+            </Text>
+            <Text dimColor wrap="truncate-end">
+              Slack alerts: {hasSlack ? 'on' : 'off · /fleet slack <webhook>'}
+            </Text>
+          </Box>
+        )}
+      </Box>
+    )
+  })
+}

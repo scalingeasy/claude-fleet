@@ -1,0 +1,57 @@
+# SME Fleet
+
+One master view of every Claude Code session running on your machine.
+
+Fleet finds your other sessions by itself: start Claude Code in another project and it appears. It only sees sessions on your own machine and account, never anyone else's.
+
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install fleet --marketplace scalingeasy/claude-fleet
+```
+
+Answer `y` to add the marketplace, then press Enter to install for your user. Fleet is active straight away and in every session you start after.
+
+From a shell instead:
+
+```
+claude plugin install fleet --marketplace scalingeasy/claude-fleet
+```
+
+In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `scalingeasy/claude-fleet`, then Add plugin.
+
+The repository is private. Your machine needs GitHub access to it already set up (`gh auth login`, then `gh auth setup-git`, or an SSH key): the install never asks for a password.
+
+Needs Claude Code 2.1.224 or newer (`claude --version`).
+
+## What you get
+
+- **A band above the prompt** with a live count of your other sessions: how many need you, are working, or are ready.
+- **A pane** (`/fleet`) listing every other session, grouped by state. Each row shows the project, how long it has been in that state, and what it is working on.
+- **Check-ins**: in the pane, press a session's number to ask it for a short status update, or `a` to ask all of them. Each reply arrives in the session you asked from.
+- **A toast** when a session finishes or needs you.
+- **Slack alerts** (optional) for the same two moments, so you hear about them away from the terminal.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/fleet` | Opens the pane |
+| `/fleet status` | Asks every other session for a status update |
+| `/fleet tell <session> <message>` | Sends a message to one session (a name prefix is enough) |
+| `/fleet all <message>` | Sends a message to every other session |
+| `/fleet slack <webhook address>` | Turns on Slack alerts and sends a test message |
+| `/fleet slack test` / `/fleet slack off` | Sends a test alert / turns alerts off |
+
+## Slack alerts
+
+Create an incoming webhook in Slack (api.slack.com/apps, Create New App, Incoming Webhooks, Add New Webhook, pick yourself or a private channel) and run `/fleet slack <webhook address>` once.
+
+Fleet then posts there when a session needs you, or finishes after at least two minutes of work. Each message carries the project name, the session's title and the last line it said. The address is kept in `~/.claude/fleet/slack-webhook` on your machine. Alerts only go out while your computer is awake and a session is running.
+
+## Notes
+
+- Fleet reads the session files Claude Code keeps under `~/.claude` and the tail of each session's transcript. With Slack alerts off, nothing leaves your machine. With them on, only the alert text described above goes to your own Slack webhook.
+- A message cannot approve a permission prompt in another session: you still answer those in that session's own terminal.
