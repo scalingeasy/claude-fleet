@@ -180,7 +180,9 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   // A message sent from here: the session's own reply is shown here once it
   // has answered, and only once.
   await $.command.run({ command: 'fleet', args: 'tell delta the slug is aa' })
-  expect(sent[2]?.text).toBe('the slug is aa')
+  // A command no person typed says so in what it sends.
+  expect(sent[2]?.text).toContain('the slug is aa')
+  expect(sent[2]?.text).toContain('The person did not type this.')
   expect(logged.length).toBe(0)
   FILES['/cfg/projects/-work-delta/peer-d.jsonl'] +=
     '{"parentUuid":"t1","isSidechain":false,"type":"user","timestamp":"1970-01-01T00:33:20.000Z","origin":{"kind":"peer","plugin":"fleet","body":"the slug is aa"},"message":{"content":"Another Claude session sent a message: the slug is aa"}}\n' +

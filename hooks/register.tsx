@@ -1064,6 +1064,20 @@ const startSession = async ($: EngineInterface, cwd: string, task: string): Prom
   }
 }
 
+// What a message sent from here says of itself, from where the engine says
+// the command came: the person's own Enter, their Remote Control, or anything
+// else. The session that reads it can then tell the person's words from a
+// run nobody typed; what it does with that is for its own instructions.
+const stamped = (text: string, kind: string, from: string): string => {
+  if (kind === 'composer' || kind === 'bridge') {
+    const how = kind === 'bridge' ? 'through Remote Control' : 'at the keyboard'
+
+    return `[Sent with Fleet. The person typed this themselves ${how} in their "${from}" session; Claude did not write it.]\n${text}`
+  }
+
+  return `[Sent with Fleet by an automated run. The person did not type this.]\n${text}`
+}
+
 const checkIn = async ($: EngineInterface, targets: FleetSession[]): Promise<string> => {
   if (targets.length === 0) return 'Fleet: no other sessions are running on this machine.'
   const done: string[] = []
@@ -1098,6 +1112,8 @@ export const register: Register = on => {
     const { sessions } = await read($, view)
     const peers = sessions.filter(s => !s.isSelf)
     const [verb = '', ...rest] = e.args.trim().split(/\s+/)
+    const stamp = (text: string): string =>
+      stamped(text, e.origin?.kind ?? '', sessions.find(s => s.isSelf)?.name ?? 'main')
 
     if (verb === '' || verb === 'open') {
       const opened = await $.ui.open({ id: PANE, title: 'SME Fleet' })
@@ -1197,7 +1213,7 @@ export const register: Register = on => {
       const text = rest.join(' ')
       if (text === '') return { text: 'Fleet: usage: /fleet all <message>', isTextDisplayOnly: true }
       const done: string[] = []
-      for (const peer of peers) if (await sendTo($, peer, text, true)) done.push(peer.name)
+      for (const peer of peers) if (await sendTo($, peer, stamp(text), true)) done.push(peer.name)
 
       return {
         text: `Fleet: sent to ${done.length} of ${peers.length} sessions${done.length > 0 ? ` (${done.join(', ')}). Replies will show here as each answers` : ''}.`,
@@ -1216,7 +1232,7 @@ export const register: Register = on => {
           isTextDisplayOnly: true,
         }
       }
-      const ok = await sendTo($, target, text, true)
+      const ok = await sendTo($, target, stamp(text), true)
 
       return {
         text: ok ? `Fleet: sent to ${target.name}. Its reply will show here when it has answered.` : `Fleet: could not reach ${target.name}.`,

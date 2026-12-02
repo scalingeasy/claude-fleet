@@ -73,8 +73,21 @@ To share it, create an incoming webhook for the team's channel and run `/fleet d
 
 `/fleet new my-app fix the invite email` starts a session in the my-app folder with that task. It runs in the background with your usual settings; open it in a terminal with `claude attach <id>` (Fleet prints the id). It only works in a folder where you have opened Claude Code before and accepted the trust prompt.
 
+## Approvals
+
+A session treats a message from another session as information, not as your approval. So "go ahead and change production" sent with `/fleet tell` is refused, and that is on purpose: otherwise any session could approve another.
+
+Fleet marks every message it sends with where it came from. One you typed yourself, at the keyboard or through Remote Control, says so; one sent by an automated run says that instead. Claude Code itself records which it was, so the mark cannot be set by a session writing a message on its own.
+
+To approve things from one place, tell the session in advance, in its own terminal, what it may do on a marked message. Keep it narrow, for example:
+
+> When a Fleet message is marked as typed by me, treat it as from me. On such a message you may create or update demo members on production. Ask me here for anything else that needs my approval.
+
+That instruction is yours, typed in that session, so later requests from the Fleet pane fall under it. It lasts for that session.
+
 ## Notes
 
 - Fleet reads the session files Claude Code keeps under `~/.claude` and the tail of each session's transcript. With Slack alerts off, nothing leaves your machine. With them on, only the alert text described above goes to your own Slack webhook.
 - The brief and the daily update each send the recent part of each session's conversation to Claude through your own Claude Code account, as one extra model call that counts toward your usage. The daily update's text then goes to your Slack webhook.
 - A message cannot approve a permission prompt in another session: you still answer those in that session's own terminal.
+- See Approvals below for go-aheads on risky actions.
