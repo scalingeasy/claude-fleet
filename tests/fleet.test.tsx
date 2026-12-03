@@ -203,6 +203,11 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   const odd = await $.command.run({ command: 'fleet', args: 'frobnicate beta' })
   expect((odd as any).text).toContain('"frobnicate" is not a Fleet command')
   expect(sent.length).toBe(4)
+  // Extra words around "daily now" are ignored: the update is written again.
+  const before = asked.filter(p => p.includes('Next:')).length
+  const again = await $.command.run({ command: 'fleet', args: 'give me the daily update now please' })
+  expect((again as any).text).toContain('SME Fleet daily update')
+  expect(asked.filter(p => p.includes('Next:')).length).toBe(before + 1)
   expect(filled).toEqual(['/fleet tell delta-4 ', '/fleet tell delta-4 '])
   expect(JSON.parse(FILES['/cfg/fleet/daily.json'] ?? '{}').lastSent).toBe('1970-01-01')
   expect(sent[0]?.text).toContain('Fleet check-in')

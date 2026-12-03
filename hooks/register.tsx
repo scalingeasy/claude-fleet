@@ -10,6 +10,8 @@ const EMPTY: FleetView = { sessions: [], tick: 0, now: 0, hasSlack: false }
 const BRAND = '#FF4801'
 const SLACK_MIN_WORK_MS = 120000
 const SLACK_PREFIX = 'https://hooks.slack.com/'
+const LEAD_IN = new Set(['give', 'me', 'the', 'send', 'show', 'get', 'please', 'my', 'a'])
+const DAILY_FILLER = new Set(['update', 'updates', 'please', 'the', 'it', 'me', 'send', 'right', 'again'])
 const BRIEF_TAIL_BYTES = 1048576
 const BRIEF_CHARS = 7000
 const BRIEF_MODEL = 'sonnet'
@@ -1116,7 +1118,11 @@ export const register: Register = on => {
     await refresh($)
     const { sessions } = await read($, view)
     const peers = sessions.filter(s => !s.isSelf)
-    const [verb = '', ...rest] = e.args.trim().split(/\s+/)
+    // "give me the daily update now please" is read as "daily now": words that
+    // carry no command are dropped before the verb, and after "daily".
+    const said = e.args.trim().split(/\s+/)
+    while (said.length > 1 && LEAD_IN.has((said[0] ?? '').toLowerCase())) said.shift()
+    const [verb = '', ...rest] = said
     const stamp = (text: string): string =>
       stamped(text, e.origin?.kind ?? '', sessions.find(s => s.isSelf)?.name ?? 'main')
 
@@ -1171,6 +1177,7 @@ export const register: Register = on => {
     if (verb === 'daily') {
       const root = await configRoot($)
       const seen = await read($, view)
+      while (rest.length > 0 && DAILY_FILLER.has((rest[0] ?? '').toLowerCase())) rest.shift()
       const word = rest[0] ?? ''
       const say = (text: string) => ({ text: `Fleet: ${text}`, isTextDisplayOnly: true as const })
       const set = await loadDaily($, root, seen.now, 0)
