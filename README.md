@@ -22,8 +22,6 @@ claude plugin install fleet --marketplace scalingeasy/claude-fleet
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `scalingeasy/claude-fleet`, then Add plugin.
 
-The repository is private. Your machine needs GitHub access to it already set up (`gh auth login`, then `gh auth setup-git`, or an SSH key): the install never asks for a password.
-
 Needs Claude Code 2.1.224 or newer (`claude --version`).
 
 ## What you get
