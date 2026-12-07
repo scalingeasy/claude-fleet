@@ -135,5 +135,9 @@ contextBridge.exposeInMainWorld('claude', {
   use: async name => (name === 'desktop' ? desktop : name === 'sample' ? ask : null),
 })
 
-// Only the standalone app has this: the system's own folder picker.
-contextBridge.exposeInMainWorld('fleetNative', { pickFolder: () => ipcRenderer.invoke('pick-folder') })
+// Only the standalone app has these: the system's own folder picker, and fetching a newer index.html.
+contextBridge.exposeInMainWorld('fleetNative', {
+  pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  checkUpdate: () => ipcRenderer.invoke('update-check'),
+  applyUpdate: () => ipcRenderer.invoke('update-apply'),
+})

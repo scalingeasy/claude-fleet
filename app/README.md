@@ -16,6 +16,14 @@ The builds are not signed with a paid Apple or Microsoft certificate, so each sy
 - **Mac**: open the `.dmg`, drag Claude Fleet to Applications, then right-click the app and choose Open. If macOS still refuses, go to System Settings, Privacy & Security, and click Open Anyway.
 - **Windows**: run the `.exe`. On the blue SmartScreen box click More info, then Run anyway.
 
+## Updating
+
+The app checks the repository for a newer `index.html` when it opens and every half hour. When there is one, an **Update to …** button shows at the top right; pressing it fetches the new page and reloads, with nothing to reinstall. The page is fetched only from `app/index.html` on the `desktop-app` branch of this repository (change `UPDATE_URL` in `main.js` when the app moves to `main`), so whoever can push there decides what the app runs.
+
+A change to `main.js` or `preload.js` still needs a new installer. Raise `NEEDS_SHELL` in `index.html` and `SHELL` in `main.js` together when the page starts to depend on such a change; older installs then say a new install is needed instead of updating.
+
+To release a page-only change: raise `APP_VERSION` in `index.html`, and push.
+
 ## Run it from source
 
 ```

@@ -81,6 +81,7 @@ button, textarea { font: inherit; color: inherit; }
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; -webkit-app-region: drag; app-region: drag; animation: fade 1.2s var(--ease) both; }
 .mac .top { padding-left: 92px; }
 .top button, .top .seg { -webkit-app-region: no-drag; app-region: no-drag; }
+#update { padding: 4px 13px; font-size: 13px; }
 .lead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
 .brand b { width: 18px; height: 18px; border-radius: 6px; background: var(--sun); box-shadow: inset 0 0 0 5px var(--sun), inset 0 0 0 9px var(--on-sun); }
@@ -361,6 +362,7 @@ button, textarea { font: inherit; color: inherit; }
     <span id="src-tag" class="tag sample">Sample data</span>
     <span id="src-note">Install the app to see your own sessions.</span>
     <button id="install" class="btn" type="button" hidden>Install as app</button>
+    <button id="update" class="btn" type="button" hidden></button>
   </div>
 </header>
 
@@ -512,7 +514,9 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.5'
+const APP_VERSION = '0.1.6'
+// The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
+const NEEDS_SHELL = 1
 const RECENT_MIN = 120
 const SLACK_PREFIX = 'https://hooks.slack.com/'
 const BRIEF_SYSTEM =
@@ -2339,6 +2343,32 @@ document.addEventListener('keydown', e => {
 $('brand').title = `Claude Fleet ${APP_VERSION}`
 render()
 setInterval(() => { if (state.mode === 'sample' && !document.hidden) render() }, 5000)
+
+// ---------- updates: the standalone app can take a newer copy of this page without a reinstall ----------
+
+const watchForUpdate = () => {
+  const native = window.fleetNative
+  if (!native?.checkUpdate) return
+  const btn = $('update')
+  const look = async () => {
+    try {
+      const found = await native.checkUpdate()
+      btn.hidden = !found.hasUpdate
+      if (!found.hasUpdate) return
+      btn.textContent = found.needsInstall ? `${found.latest} needs a new install` : `Update to ${found.latest}`
+      btn.disabled = found.needsInstall
+      btn.title = found.needsInstall ? 'This version changes more than the page. Download the new installer.' : `You have ${found.current}. This fetches the new version and reloads; nothing is reinstalled.`
+    } catch { /* offline, or the address is unreachable: ask again later */ }
+  }
+  btn.addEventListener('click', async () => {
+    btn.disabled = true
+    btn.textContent = 'Updating…'
+    if (!(await native.applyUpdate().catch(() => false))) look()
+  })
+  look()
+  setInterval(look, 1800000)
+}
+watchForUpdate()
 
 // ---------- start: the desktop app reads real sessions, any other view shows the sample ----------
 
