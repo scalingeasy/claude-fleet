@@ -474,7 +474,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.2'
+const APP_VERSION = '0.1.3'
 const RECENT_MIN = 120
 const SLACK_PREFIX = 'https://hooks.slack.com/'
 const BRIEF_SYSTEM =
@@ -649,7 +649,8 @@ const parseTail = (text, isCut) => {
     state = /^\[Request interrupted/.test(wordsOf(newest)) ? 'idle' : 'busy'
   }
   const cwd = [...turns].reverse().find(row => typeof row.cwd === 'string' && row.cwd !== '')?.cwd ?? ''
-  return { title, last, asks, state, cwd, feed: feed.slice(-4) }
+  const entrypoint = turns.find(row => typeof row.entrypoint === 'string')?.entrypoint ?? ''
+  return { title, last, asks, state, cwd, entrypoint, feed: feed.slice(-4) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -698,7 +699,7 @@ const makeLive = async desktop => {
 
   // Runs a program with no shell and resolves what it printed, or null when it could not run.
   const run = (cmd, args, opts = {}) => new Promise(resolve => {
-    const { ms = 4000, cwd, input, withErr = false } = typeof opts === 'number' ? { ms: opts } : opts
+    const { ms = 4000, cwd, input, withErr = false, onExit } = typeof opts === 'number' ? { ms: opts } : opts
     let out = ''
     let isDone = false
     let timer = 0
@@ -715,7 +716,7 @@ const makeLive = async desktop => {
       if (withErr) child.stderr.on('data', chunk => { out += chunk })
       if (input !== undefined) child.stdin.write(input).then(() => child.stdin.end()).catch(() => {})
       child.on('error', () => finish(null))
-      child.on('close', () => finish(out))
+      child.on('close', code => { onExit?.(code); finish(out) })
     } catch { finish(null) }
   })
 
@@ -754,7 +755,7 @@ const makeLive = async desktop => {
   }
 
   const peek = async (id, cwd) => {
-    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', feed: [] }
+    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', entrypoint: '', feed: [] }
     const path = pathOf(id, cwd)
     try {
       const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
@@ -768,6 +769,7 @@ const makeLive = async desktop => {
         birthtimeMs,
         state: found.state,
         cwd: found.cwd || had.cwd,
+        entrypoint: found.entrypoint || had.entrypoint,
         title: found.title || had.title,
         last: found.last || had.last,
         asks: found.asks,
@@ -857,6 +859,16 @@ const makeLive = async desktop => {
     if (made) return { ok: true, text: `Started "${made[2].trim()}". It shows here in a few seconds. To open it in a terminal: claude attach ${made[1]}` }
     if (/not trusted/i.test(out)) return { ok: false, text: `${cwd} is not a trusted folder yet. Open Claude Code in it once and accept the prompt, then try again.` }
     return { ok: false, text: `Could not start a session: ${oneLine(out, 200) || 'the command printed nothing'}` }
+  }
+
+  // Sends a message to a session by running one more turn of it: `claude -p --resume <id>` in its folder.
+  // Claude Code adds the message and the reply to that session's own transcript, which is where this app reads them.
+  const sendTo = async (s, text) => {
+    if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
+    let code = null
+    const out = await run(await claudePath(), ['-p', '--resume', s.id], { cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c } })
+    if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than 30 minutes.' }
+    return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
   }
 
   const branchOf = async (cwd, now) => {
@@ -998,7 +1010,7 @@ const makeLive = async desktop => {
         name: id.slice(0, 8),
         cwd,
         project: cwd.split('/').filter(Boolean).pop() ?? (cwd || 'unknown folder'),
-        app: isEditor ? 'editor' : '',
+        app: appOf(seen.entrypoint) || (isEditor ? 'editor' : ''),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
@@ -1062,7 +1074,7 @@ const makeLive = async desktop => {
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, doctor } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, doctor } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -1136,7 +1148,7 @@ const sampleSessions = () => {
 
 const CYCLE_MS = 6500
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null }
+const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set() }
 const cols = new Map()
 const isles = new Map()
 const promptBox = $('prompt')
@@ -1479,9 +1491,12 @@ const render = () => {
     $('target-name').classList.add('swap')
   }
   promptBox.placeholder = target ? `Write to ${target.project}` : 'Click a session, then write to it'
-  $('send').disabled = !(state.mode === 'sample' && Boolean(target))
+  const isBusy = Boolean(target) && (target.tone === 'working' || target.tone === 'shell')
+  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy)
   $('bar-note').textContent = state.note || (state.mode === 'live'
-    ? 'Sending to a running session is not connected yet. It needs a small addition to the Fleet plugin, which is the part that can reach a session.'
+    ? !target ? ''
+      : isBusy ? `${target.project} is working. You can write to it when it has finished.`
+      : 'Your message runs as one more turn of that session, with the permissions saved for its project. The reply shows here; the session\'s own window shows it only after it is reopened.'
     : state.mode === 'sample' ? 'Sample data: a message you send here goes nowhere.' : '')
 }
 
@@ -1800,7 +1815,29 @@ $('bar').addEventListener('submit', e => {
   e.preventDefault()
   const text = promptBox.value.trim()
   const target = state.sessions.find(s => s.id === state.selected)
-  if (state.mode !== 'sample' || !target || text === '') return
+  if (!target || text === '' || $('send').disabled) return
+  if (state.mode === 'live') {
+    const { id, project } = target
+    state.sending.add(id)
+    target.tone = 'working'
+    target.feed = [...target.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
+    state.note = `Sent to ${project}. Its reply will show on its card.`
+    promptBox.value = ''
+    promptBox.style.height = 'auto'
+    $('send').classList.remove('fire')
+    void $('send').offsetWidth
+    $('send').classList.add('fire')
+    render()
+    state.ops.sendTo(target, text).then(
+      sent => { state.note = sent.ok ? `${project} replied.` : `${project} could not take the message: ${sent.text}` },
+      error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
+    ).finally(() => {
+      state.sending.delete(id)
+      render()
+      state.rescan?.()
+    })
+    return
+  }
   target.feed = [...target.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
   target.thread = [...(target.thread ?? []), { who: 'you', text }]
   state.note = `Shown on the ${target.project} card only. Sample data: nothing was sent.`
@@ -2009,6 +2046,7 @@ const startLive = async desktop => {
     isScanning = true
     try {
       state.sessions = await scan()
+      for (const s of state.sessions) if (state.sending.has(s.id)) s.tone = 'working'
       announce(state.sessions)
       if (state.open) await loadThread(state.open, true)
       $('src-note').textContent = `Reading ~/.claude · every ${POLL_MS / 1000}s`

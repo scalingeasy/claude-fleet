@@ -47,11 +47,12 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Toast when a session finishes or needs you | Yes, as desktop notifications |
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
-| Answer a session, `/fleet tell`, `/fleet all` | Not yet |
+| Answer a session, `/fleet tell` | Yes, from the bar at the bottom, to a session that is not working. It runs one more turn of that session with `claude -p --resume`; the reply shows in the app, and the session's own window shows it only after it is reopened |
+| One message to several sessions, `/fleet all` | Not yet |
 | Check-ins (`/fleet status`) | Not yet |
 | Send the daily update now | Not yet |
 
-The three "not yet" rows about messages wait on one thing: only the plugin can deliver a message into a running session, so the plugin needs a way to pick up messages the app writes.
+A session is found in two ways: from Claude Code's session register, as the plugin does, and, on Mac and Linux, from running `claude` processes and the transcripts written to in the last two hours. The second way is what shows sessions opened in VS Code, which leave the register empty.
 
 ## Dot colours
 
@@ -64,11 +65,11 @@ The three "not yet" rows about messages wait on one thing: only the plugin can d
 
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
-- Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, and `claude --bg` to start a session.
+- Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude --bg` to start a session, and `claude -p --resume` to send a message to one.
 - Writing the brief runs `claude -p` once, which sends the recent part of each conversation to Claude through your Claude Code account.
 
 ## Tested
 
 On Linux, against real session files with running processes: the session list, states, quiet warning, branch, where each session runs, the full conversation, the doctor, and saving the daily update time. A session whose process had ended was left out.
 
-Not yet run on a real Mac or Windows machine, and not yet tried at all: starting a session, the Slack calls, and the brief written by Claude.
+Not yet run on a real Mac or Windows machine, and not yet tried with a signed-in Claude Code: starting a session, the Slack calls, the brief written by Claude, and the reply to a sent message. Sending was checked as far as the message landing in the session's transcript.
