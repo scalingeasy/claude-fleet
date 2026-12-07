@@ -81,6 +81,10 @@ To share it, create an incoming webhook for the team's channel and run `/fleet d
 
 `/fleet new my-app fix the invite email` starts a session in the my-app folder with that task. It runs in the background with your usual settings; open it in a terminal with `claude attach <id>` (Fleet prints the id). It only works in a folder where you have opened Claude Code before and accepted the trust prompt.
 
+## Desktop app
+
+Claude Fleet also comes as a desktop app for Mac and Windows: one window with every session as a card, a summary that moves from session to session, and a bar to write to the one you pick. It reads the same files as the plugin and shares its Slack and daily-update settings. It lives in [`app/`](app/README.md), which lists what it covers and what it does not yet.
+
 ## Approvals
 
 A session treats a message from another session as information, not as your approval. So "go ahead and change production" sent with `/fleet tell` is refused, and that is on purpose: otherwise any session could approve another.
