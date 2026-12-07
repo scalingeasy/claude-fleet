@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { FleetBrief, FleetSession, FleetView, Tone } from '../types'
+import type { App, FleetBrief, FleetSession, FleetView, Tone } from '../types'
 
 const PANE = 'fleet'
 const POLL_MS = 3000
@@ -23,12 +23,14 @@ const DAILY_RETRY_MS = 600000
 const DAILY_MAX_CLOSED = 12
 const QUIET_MS = 1200000
 const REPLY_WAIT_MS = 1800000
+const REPLY_CHARS = 6000
+const JOINERS = new Set(['and', '&', '+', ','])
 const NO_BRIEF: FleetBrief = { text: '', at: 0, isBusy: false }
 
 // Change the tag when FleetView's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'fleet', key: 'view' } as const, EMPTY, {
-  shape: 'fleet-view-3',
+  shape: 'fleet-view-4',
 })
 
 const brief = atom({ plugin: 'fleet', key: 'brief' } as const, NO_BRIEF, {
@@ -96,6 +98,9 @@ type RawSession = {
   startedAt?: number
   statusUpdatedAt?: number
   updatedAt?: number
+  entrypoint?: string
+  pidDomain?: string
+  version?: string
 }
 // How the session's newest turn ends: with a question dialog left open, with a
 // question in its closing words, or with neither.
@@ -444,18 +449,47 @@ const branchOf = async ($: EngineInterface, cwd: string, now: number): Promise<s
   return name
 }
 
-const alivePids = async ($: EngineInterface, pids: number[]): Promise<Set<number> | null> => {
+// Which of the pids still run, or null where that cannot be told and the
+// session files are trusted as they stand. `known` is a pid that does run,
+// this session's own: a `ps` that leaves it out is one that does not take
+// these options (Git Bash's on Windows, BusyBox's) or sees other processes
+// than the sessions' (a container, WSL beside Windows), and its answer would
+// hide every session.
+const alivePids = async ($: EngineInterface, pids: number[], known = 0): Promise<Set<number> | null> => {
   if (pids.length === 0) return new Set()
 
   try {
     const ran = await $.process.run(['ps', '-o', 'pid=', '-p', pids.join(',')], {
       timeoutMs: 2000,
     })
+    const alive = new Set(ran.stdout.split(/\s+/).filter(w => /^\d+$/.test(w)).map(Number))
+    if (known > 0 ? !alive.has(known) : alive.size === 0 && ran.stderr.trim() !== '') return null
 
-    return new Set(ran.stdout.split(/\s+/).filter(Boolean).map(Number))
+    return alive
   } catch {
     // No `ps` here: trust the session files.
     return null
+  }
+}
+
+// Where a session runs, from what started it.
+const appOf = (entrypoint: string): App =>
+  entrypoint === 'cli' ? 'terminal'
+  : entrypoint === 'claude-desktop' ? 'desktop'
+  : /vscode|jetbrains|ide|editor/.test(entrypoint) ? 'editor'
+  : ''
+
+// The desktop app starts a session in a dated scratch folder and names it
+// "New session": the row says `desktop`, and the name has no space, so it can
+// be typed after /fleet tell.
+const labelOf = (raw: RawSession, id: string, app: App): { name: string; project: string } => {
+  const cwd = raw.cwd ?? ''
+  const folder = cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
+  const given = raw.name ?? id.slice(0, 8)
+
+  return {
+    name: /\s/.test(given) ? `${given.trim().toLowerCase().replace(/\s+/g, '-')}-${id.slice(0, 2)}` : given,
+    project: app === 'desktop' && /^scratch-\d{4}-\d\d-\d\d/.test(folder) ? 'desktop' : folder,
   }
 }
 
@@ -586,14 +620,19 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
   }
 
   const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string')
-  const alive = await alivePids($, valid.map(r => r.pid as number))
+  // Only pids counted where this session's own is can be looked up from here.
+  const own = valid.find(r => r.sessionId === selfId)
+  const isLocal = (r: RawSession): boolean => (r.pidDomain ?? '') === (own?.pidDomain ?? r.pidDomain ?? '')
+  const alive = await alivePids($, valid.filter(isLocal).map(r => r.pid as number), own?.pid ?? 0)
   const sessions: FleetSession[] = []
 
   for (const raw of valid) {
     const id = raw.sessionId as string
     const pid = raw.pid as number
-    if (alive !== null && !alive.has(pid) && id !== selfId) continue
+    if (alive !== null && isLocal(raw) && !alive.has(pid) && id !== selfId) continue
     const cwd = raw.cwd ?? ''
+    const app = appOf(raw.entrypoint ?? '')
+    const label = labelOf(raw, id, app)
     const status = raw.status ?? 'unknown'
     const seen = await peek($, root, id, cwd)
     const tone = toneOf(status, seen.asks)
@@ -601,9 +640,10 @@ const scan = async ($: EngineInterface): Promise<FleetView> => {
     sessions.push({
       id,
       pid,
-      name: raw.name ?? id.slice(0, 8),
+      name: label.name,
       cwd,
-      project: cwd.split('/').filter(Boolean).pop() ?? cwd,
+      project: label.project,
+      app,
       status,
       tone,
       quietMs: tone === 'working' && id !== selfId ? await quietFor($, root, id, cwd, seen.mtimeMs, now) : 0,
@@ -907,6 +947,87 @@ const replyAfter = (text: string, isCut: boolean, sentAt: number): string => {
   return reply
 }
 
+// A long reply ends at a line's end, so a table or a list is not cut mid-row.
+const cutReply = (text: string): string => {
+  const whole = text.trim()
+  if (whole.length <= REPLY_CHARS) return whole
+  const part = whole.slice(0, REPLY_CHARS)
+  const end = part.lastIndexOf('\n')
+
+  return `${part.slice(0, end > REPLY_CHARS / 2 ? end : REPLY_CHARS).trimEnd()}\n\n… cut here; the rest is in that session.`
+}
+
+// The reply as a row of its own in this transcript, which the `reply` site
+// below draws as a card with the session's markdown kept: its tables, lists
+// and bold. The model never reads the row. Where the row is refused, the
+// reply is one dim line, as before.
+const showReply = async ($: EngineInterface, s: FleetSession, reply: string): Promise<void> => {
+  try {
+    const made = await $.session.append({
+      message: {
+        type: 'system',
+        name: 'fleet.reply',
+        content: [{ type: 'text', text: `${s.project} replied\n\n${cutReply(reply)}` }],
+        data: { project: s.project, session: s.name },
+      },
+    })
+    if (!('deny' in made)) return
+  } catch {
+    // No row could be added here: the line below says it instead.
+  }
+  $.ui.log(`Fleet · ${s.project} replied: ${clip(reply, 1800)}`)
+}
+
+// Whether a word after "and" names a session and is not just the message's
+// next word: a whole name, or the first three letters or more of one.
+const isNamed = (list: FleetSession[], word: string): boolean => {
+  const want = word.toLowerCase().replace(/^@/, '')
+
+  return list.some(
+    s =>
+      !s.isSelf &&
+      (s.name.toLowerCase() === want ||
+        (want.length >= 3 && (s.name.toLowerCase().startsWith(want) || s.project.toLowerCase().startsWith(want)))),
+  )
+}
+
+// The sessions a message is for, and the message: "web and api update the
+// board", "web, api update the board" and "web+api update the board" all
+// name two. After "and", a word that names no session starts the message, so
+// "web and then deploy" goes to one; after a comma or a plus it is a mistake.
+const splitTargets = (
+  list: FleetSession[],
+  words: string[],
+): { targets: FleetSession[]; text: string; unknown: string } => {
+  const parts = words.flatMap(w => w.split(/([,+&])/).filter(p => p !== ''))
+  const targets: FleetSession[] = []
+  let i = 0
+  let unknown = ''
+
+  while (i < parts.length) {
+    const found = matchSession(list, parts[i] ?? '')
+    if (!found) {
+      unknown = parts[i] ?? ''
+      break
+    }
+    if (!targets.some(t => t.id === found.id)) targets.push(found)
+    i += 1
+    const joiner = (parts[i] ?? '').toLowerCase()
+    if (!JOINERS.has(joiner)) break
+    if (joiner === 'and' && !isNamed(list, parts[i + 1] ?? '')) break
+    i += 1
+  }
+  // The message is read from the words as typed, so its own commas stay.
+  let used = 0
+  let at = 0
+  while (at < words.length && used < i) {
+    used += (words[at] ?? '').split(/([,+&])/).filter(p => p !== '').length
+    at += 1
+  }
+
+  return { targets, text: words.slice(at).join(' '), unknown: targets.length === 0 || i < parts.length ? unknown : '' }
+}
+
 // A message sent from here is answered in the other session's own terminal.
 // Once that session has stopped, its answer is written into this transcript,
 // so the person reads it where they asked.
@@ -929,7 +1050,7 @@ const collectReplies = async ($: EngineInterface, seen: FleetView): Promise<void
       const reply = replyAfter(await $.fs.read(path, { offset: size - length, length }), length < size, sentAt)
       if (reply === '') continue
       awaited.delete(id)
-      $.ui.log(`Fleet · ${s.project} replied: ${clip(reply, 1800)}`)
+      await showReply($, s, reply)
       $.ui.toast(`${s.project} replied`)
     } catch {
       // Unreadable just now: looked at again at the next scan.
@@ -1101,12 +1222,80 @@ const checkIn = async ($: EngineInterface, targets: FleetSession[]): Promise<str
   return `Fleet: ${parts.join('; ')}. Replies arrive here as each session answers.`
 }
 
+// Each step Fleet takes to find sessions, tried again one at a time with what
+// came of it, for when the pane is empty and should not be. No session id,
+// folder or message is in it: it is safe to paste to someone else.
+const diagnose = async ($: EngineInterface): Promise<string> => {
+  const lines: string[] = ['Fleet doctor']
+  const why = (err: unknown): string => oneLine(err instanceof Error ? err.message : String(err), 140)
+  let root = ''
+  let selfId = ''
+
+  try {
+    const { version } = await $.session.version()
+    lines.push(`- Claude Code: ${version} (Fleet needs 2.1.224 or newer)`)
+  } catch (err) {
+    lines.push(`- Claude Code version: could not be read (${why(err)})`)
+  }
+  try {
+    selfId = await $.session.id()
+    root = await configRoot($)
+    lines.push(`- Settings folder: ${root}`)
+  } catch (err) {
+    lines.push(`- Settings folder: could not be found (${why(err)}). Nothing else can work.`)
+
+    return lines.join('\n')
+  }
+  let names: string[] = []
+  try {
+    const all = await $.fs.list(`${root}/sessions`)
+    names = all.filter(f => f.kind === 'file' && /^\d+\.json$/.test(f.name)).map(f => f.name)
+    lines.push(`- Session register (${root}/sessions): ${all.length} entries, ${names.length} session files`)
+  } catch (err) {
+    lines.push(`- Session register (${root}/sessions): could not be read (${why(err)}). This is why no session shows. Update Claude Code, and check that Fleet may read that folder.`)
+
+    return lines.join('\n')
+  }
+  const raws: RawSession[] = []
+  let unread = 0
+  let firstError = ''
+  for (const name of names) {
+    try {
+      raws.push(JSON.parse(await $.fs.read(`${root}/sessions/${name}`)))
+    } catch (err) {
+      unread += 1
+      if (firstError === '') firstError = why(err)
+    }
+  }
+  const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string')
+  lines.push(`- Session files read: ${raws.length} of ${names.length}; ${valid.length} hold a session${unread > 0 ? `; first error: ${firstError}` : ''}`)
+  const own = valid.find(r => r.sessionId === selfId)
+  lines.push(`- This session in the register: ${own ? `yes (${appOf(own.entrypoint ?? '') || own.entrypoint || 'unknown app'}, pids counted on ${own.pidDomain ?? 'unknown'})` : 'no'}`)
+  const kinds = new Map<string, number>()
+  for (const r of valid) kinds.set(r.entrypoint ?? 'unknown', (kinds.get(r.entrypoint ?? 'unknown') ?? 0) + 1)
+  lines.push(`- Started from: ${[...kinds].map(([k, n]) => `${k} ×${n}`).join(', ') || 'nothing'}`)
+  try {
+    const ran = await $.process.run(['ps', '-o', 'pid=', '-p', valid.map(r => r.pid).join(',') || '1'], { timeoutMs: 2000 })
+    const alive = new Set(ran.stdout.split(/\s+/).filter(w => /^\d+$/.test(w)).map(Number))
+    const isTrusted = own ? alive.has(own.pid as number) : alive.size > 0 || ran.stderr.trim() === ''
+    lines.push(`- Running check (ps): exit ${ran.exitCode}, ${alive.size} of ${valid.length} running${isTrusted ? '' : '; it does not see this session, so it is ignored and every session file is listed'}${ran.stderr.trim() === '' ? '' : `; said: ${oneLine(ran.stderr, 100)}`}`)
+  } catch (err) {
+    lines.push(`- Running check (ps): not available (${why(err)}), so every session file is listed`)
+  }
+  await refresh($)
+  const { sessions } = await read($, view)
+  const others = sessions.filter(s => !s.isSelf)
+  lines.push(`- Listed in the pane: ${others.length} other session${others.length === 1 ? '' : 's'}${others.length === 0 && valid.length <= 1 ? '. This is the only session open: Fleet lists the others, so open Claude Code in a second window or project and it appears within a few seconds' : ''}`)
+
+  return lines.join('\n')
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'fleet',
       description: 'Master view of every Claude Code session on this machine',
-      argumentHint: '[new <project> <task> | brief | daily | status | all <message> | tell <session> <message> | slack <webhook>]',
+      argumentHint: '[new <project> <task> | brief | daily | status | doctor | all <message> | tell <session> [and <session>] <message> | slack <webhook>]',
     })
     await refresh($)
     $.clock.every(POLL_MS, () => refresh($))
@@ -1128,7 +1317,7 @@ export const register: Register = on => {
 
     if (verb === '' || verb === 'open') {
       const opened = await $.ui.open({ id: PANE, title: 'SME Fleet' })
-      const names = peers.map(s => `${LOOK[s.tone].glyph} ${s.name} (${LOOK[s.tone].label})`)
+      const names = peers.map(s => `${LOOK[s.tone].glyph} ${s.name} (${LOOK[s.tone].label}${s.app === '' ? '' : `, ${s.app}`})`)
       const where = opened.isPlaced ? 'Fleet pane opened' : 'Fleet'
 
       return {
@@ -1221,6 +1410,9 @@ export const register: Register = on => {
     if (verb === 'status') {
       return { text: await checkIn($, peers), isTextDisplayOnly: true }
     }
+    if (verb === 'doctor') {
+      return { text: await diagnose($), isTextDisplayOnly: true }
+    }
     if (verb === 'all') {
       const text = rest.join(' ')
       if (text === '') return { text: 'Fleet: usage: /fleet all <message>', isTextDisplayOnly: true }
@@ -1233,29 +1425,58 @@ export const register: Register = on => {
       }
     }
     if (verb === 'tell' || verb === 'ask') {
-      const [word = '', ...words] = rest
-      const target = matchSession(sessions, word)
-      const text = words.join(' ')
-      if (!target || text === '') {
-        const names = peers.map(s => s.name).join(', ') || 'none running'
-
+      const { targets, text, unknown } = splitTargets(sessions, rest)
+      const names = peers.map(s => s.name).join(', ') || 'none running'
+      if (unknown !== '' && targets.length > 0) {
+        return { text: `Fleet: no session matches "${unknown}", so nothing was sent. Sessions: ${names}.`, isTextDisplayOnly: true }
+      }
+      if (targets.length === 0 || text === '') {
         return {
-          text: `Fleet: usage: /fleet tell <session> <message>. Sessions: ${names}.`,
+          text: `Fleet: usage: /fleet tell <session> [and <session> ...] <message>. Sessions: ${names}.`,
           isTextDisplayOnly: true,
         }
       }
-      const ok = await sendTo($, target, stamp(text), true)
-
-      return {
-        text: ok ? `Fleet: sent to ${target.name}. Its reply will show here when it has answered.` : `Fleet: could not reach ${target.name}.`,
-        isTextDisplayOnly: true,
+      const done: string[] = []
+      const missed: string[] = []
+      for (const target of targets) ((await sendTo($, target, stamp(text), true)) ? done : missed).push(target.name)
+      const parts: string[] = []
+      if (done.length > 0) {
+        parts.push(`sent to ${done.join(' and ')}. ${done.length === 1 ? 'Its reply' : 'Each reply'} will show here when it has answered.`)
       }
+      if (missed.length > 0) parts.push(`could not reach ${missed.join(' and ')}.`)
+
+      return { text: `Fleet: ${parts.join(' ')}`, isTextDisplayOnly: true }
     }
 
     return {
-      text: `Fleet: "${verb}" is not a Fleet command, so nothing was sent. /fleet opens the pane; /fleet new <project> <task> starts a session; /fleet brief sums up every session; /fleet daily <HH:MM> sends a daily update to Slack; /fleet status asks every session for an update; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.`,
+      text: `Fleet: "${verb}" is not a Fleet command, so nothing was sent. /fleet opens the pane; /fleet new <project> <task> starts a session; /fleet brief sums up every session; /fleet daily <HH:MM> sends a daily update to Slack; /fleet status asks every session for an update; /fleet doctor says why a session is missing; /fleet all <message>; /fleet tell <session> <message>; /fleet slack <webhook address>.`,
       isTextDisplayOnly: true,
     }
+  })
+
+  // A session's reply, drawn where it was appended: a headed card, with the
+  // reply's own markdown. Where the surface has no room for a card the engine
+  // draws the row's first line.
+  on('ui.render', { plugin: 'fleet', component: 'reply' }, async ($, e) => {
+    const { Box, Markdown, Text } = $.ui.resolve(e)
+    const text = typeof e.props.text === 'string' ? e.props.text : ''
+    const data = (e.props.data ?? {}) as { project?: string; session?: string }
+    const at = text.indexOf('\n\n')
+    const body = at < 0 ? text : text.slice(at + 2)
+    const project = data.project ?? (at < 0 ? 'A session' : text.slice(0, at).replace(/ replied$/, ''))
+
+    return (
+      <Box flexDirection="column" borderStyle="round" borderColor={BRAND} paddingX={1}>
+        <Box>
+          <Text backgroundColor={BRAND} color="#FFFFFF" bold>
+            {' FLEET '}
+          </Text>
+          <Text bold> {project} replied</Text>
+          {data.session === undefined ? null : <Text dimColor> · {data.session}</Text>}
+        </Box>
+        <Markdown text={body} />
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -1384,6 +1605,7 @@ export const register: Register = on => {
                         {s.tone === 'working' ? SPIN[beat % SPIN.length] : LOOK[s.tone].glyph}{' '}
                       </Text>
                       <Text bold>{s.project}</Text>
+                      {s.app === '' ? '' : <Text dimColor> [{s.app}]</Text>}
                       {isRepeated(s) ? <Text dimColor> {s.name}</Text> : ''}
                     </Button>
                     {s.quietMs > 0 ? (

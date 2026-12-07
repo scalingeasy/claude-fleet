@@ -1,11 +1,15 @@
 export type Tone = 'working' | 'attention' | 'ready' | 'shell' | 'unknown'
 
+// Where a session runs: a terminal, the desktop app, an editor's extension.
+export type App = 'terminal' | 'desktop' | 'editor' | ''
+
 export type FleetSession = {
   id: string
   pid: number
   name: string
   cwd: string
   project: string
+  app: App
   status: string
   tone: Tone
   since: number

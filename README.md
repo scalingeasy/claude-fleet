@@ -29,7 +29,7 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 - **A band above the prompt** with a live count of your other sessions: how many need you, are working, or are ready.
 - **A pane** (`/fleet`) listing every other session, grouped by state. A session that stopped to ask you something is listed under Needs you, with its question. Each row shows the project, how long it has been in that state, and what it is working on.
 - **Start a session from here**: press `n` in the pane, or run `/fleet new <project> <what to do>`, and a new session starts on that task in the background and shows up in the pane.
-- **Answer from here**: press the number of a session under Needs you, type your answer, and press Enter. It is sent to that session without leaving this terminal. When the session has answered, its reply is written into this terminal as a dim line starting `Fleet ·`, so you do not have to switch to read it. The same goes for `/fleet tell` and `/fleet all`.
+- **Answer from here**: press the number of a session under Needs you, type your answer, and press Enter. It is sent to that session without leaving this terminal. When the session has answered, its reply is written into this terminal as a card headed `FLEET <project> replied`, with its tables, lists and bold drawn as that session wrote them, so you do not have to switch to read it. The same goes for `/fleet tell` and `/fleet all`.
 - **A quiet warning**: a session that has been working for 20 minutes with nothing new written is marked `quiet`, with a toast and a Slack alert, since it may be stuck.
 - **Check-ins**: in the pane, press the number of any other session to ask it for a short status update, or `a` to ask all of them. Each reply arrives in the session you asked from.
 - **A one-click brief**: press `b` in the pane, or run `/fleet brief`, for a plain-English summary of every session: what it is about, where it stands, and what is waiting on you. It is written from each session's transcript, so no session is interrupted.
@@ -49,7 +49,9 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 | `/fleet daily team <webhook address>` / `/fleet daily team off` | Also posts your daily update to a team channel, under your name / stops that |
 | `/fleet status` | Asks every other session for a status update |
 | `/fleet tell <session> <message>` | Sends a message to one session (a name prefix is enough). `/fleet ask` does the same |
+| `/fleet tell <session> and <session> <message>` | Sends one message to several sessions. A comma or a plus works as `and` does: `/fleet tell web, api update the board` |
 | `/fleet all <message>` | Sends a message to every other session |
+| `/fleet doctor` | Says what Fleet found at each step of looking for sessions, for when one is missing. Holds no session content, so it is safe to paste to someone |
 | `/fleet slack <webhook address>` | Turns on Slack alerts and sends a test message |
 | `/fleet slack test` / `/fleet slack off` | Sends a test alert / turns alerts off |
 
@@ -58,6 +60,14 @@ Needs Claude Code 2.1.224 or newer (`claude --version`).
 Create an incoming webhook in Slack (api.slack.com/apps, Create New App, Incoming Webhooks, Add New Webhook, pick yourself or a private channel) and run `/fleet slack <webhook address>` once.
 
 Fleet then posts there when a session finishes or stops on a question after at least two minutes of work, and always when it opens a question dialog or permission prompt. Each message carries the project name, the session's title and the last line it said. The address is kept in `~/.claude/fleet/slack-webhook` on your machine. Alerts only go out while your computer is awake and a session is running.
+
+## Which sessions it sees
+
+Every Claude Code session open on this machine under your account, wherever it was started: a terminal, the desktop app, or the extension in VS Code and editors built on it. Each row carries a small tag saying which: `[terminal]`, `[desktop]` or `[editor]`.
+
+Fleet lists your *other* sessions, so with one session open the pane is empty. Open a second one and it appears within a few seconds.
+
+If a session you expect is missing, run `/fleet doctor` in the session where Fleet is installed. It names the step that failed: the session register could not be read, the session is not in it (an older Claude Code), or it is the only one open.
 
 ## Daily update
 

@@ -19,7 +19,7 @@ const FILES: Record<string, string> = {
     pid: 1, sessionId: 'self', cwd: '/work/alpha', name: 'alpha-1', status: 'busy', startedAt: 1000, statusUpdatedAt: 5000,
   }),
   '/cfg/sessions/2.json': JSON.stringify({
-    pid: 2, sessionId: 'peer-b', cwd: '/work/beta', name: 'beta-2', status: 'idle', startedAt: 2000, statusUpdatedAt: 6000,
+    pid: 2, sessionId: 'peer-b', cwd: '/work/beta', name: 'beta-2', status: 'idle', startedAt: 2000, statusUpdatedAt: 6000, entrypoint: 'claude-vscode',
   }),
   '/cfg/sessions/3.json': JSON.stringify({
     pid: 3, sessionId: 'gone', cwd: '/work/gamma', name: 'gamma-3', status: 'busy', startedAt: 2000,
@@ -65,6 +65,7 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   const posted: string[] = []
   const filled: string[] = []
   const logged: string[] = []
+  const rows: { name?: string; text: string }[] = []
   const ran: { argv: string[]; cwd?: string }[] = []
 
   on('command.register', () => ({ value: { command: 'fleet' } }))
@@ -101,6 +102,10 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   on('ui.log', (_, e: any) => {
     logged.push(e.text)
     return { value: undefined }
+  })
+  on('session.append', (_, e: any, next: any) => {
+    if (e.message?.name === 'fleet.reply') rows.push({ name: e.message.name, text: e.message.content?.[0]?.text ?? '' })
+    return next(e)
   })
   on('env.get', (_, e: any) => ({ value: e.name === 'HOME' ? '/home' : 'tester' }))
   on('prompt.fill', (_, e: any) => {
@@ -189,7 +194,21 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     '{"parentUuid":"t2","isSidechain":false,"type":"assistant","timestamp":"1970-01-01T00:33:25.000Z","message":{"content":[{"type":"text","text":"Slug saved."}]}}\n'
   await $.command.run({ command: 'fleet', args: 'daily' })
   await $.command.run({ command: 'fleet', args: 'daily' })
-  expect(logged).toEqual(['Fleet · delta replied: Slug saved.'])
+  // The reply is a row of its own, with the session's markdown kept, and the
+  // reply site draws it as a card.
+  expect(logged.length).toBe(0)
+  expect(rows.length).toBe(1)
+  expect(rows[0]?.name).toBe('fleet.reply')
+  expect(rows[0]?.text).toBe('delta replied\n\nSlug saved.')
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const card = await $.ui.render({
+      plugin: 'fleet', surface, component: 'reply', requestId: 'row:r1',
+      props: { text: 'delta replied\n\n| Card | Now |\n|---|---|\n| T-9 | QA |', data: { project: 'delta', session: 'delta-4' } },
+    } as any)
+    expect(JSON.stringify(card)).toContain('| T-9 | QA |')
+    expect(JSON.stringify(card)).toContain('"delta"," replied"')
+    expect(JSON.stringify(card)).toContain('"type":"Markdown"')
+  }
   // "ask" sends as "tell" does. A long answer pushes the message out of the
   // part of the transcript that is read: the reply is still found.
   await $.command.run({ command: 'fleet', args: 'ask beta how is it going' })
@@ -198,11 +217,39 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
     `${'x'.repeat(300000)}\n` +
     '{"parentUuid":"b9","isSidechain":false,"type":"assistant","timestamp":"1970-01-01T00:33:30.000Z","message":{"content":[{"type":"text","text":"Done with the long job."}]}}\n'
   await $.command.run({ command: 'fleet', args: 'daily' })
-  expect(logged[1]).toBe('Fleet · beta replied: Done with the long job.')
+  expect(rows[1]?.text).toBe('beta replied\n\nDone with the long job.')
+  // One message to several sessions: "and", a comma or a plus between names.
+  const both = await $.command.run({ command: 'fleet', args: 'tell beta and delta update the board, please' })
+  const idOf = (m: { to: any }): string => m.to?.sessionId ?? m.to
+  expect(sent.slice(4).map(idOf)).toEqual(['peer-b', 'peer-d'])
+  expect(sent[5]?.text).toContain('update the board, please')
+  expect(sent[5]?.text).not.toContain('delta update')
+  expect((both as any).text).toContain('sent to beta-2 and delta-4. Each reply')
+  await $.command.run({ command: 'fleet', args: 'tell beta, delta+echo ship it' })
+  expect(sent.slice(6).map(idOf)).toEqual(['peer-b', 'peer-d', 'peer-e'])
+  // After "and", a word that names no session is the message's own.
+  await $.command.run({ command: 'fleet', args: 'tell beta and then deploy' })
+  expect(sent.length).toBe(10)
+  expect(sent[9]?.text).toContain('and then deploy')
+  // After a comma it is a mistake, and nothing is sent.
+  const typo = await $.command.run({ command: 'fleet', args: 'tell beta, nosuch ship it' })
+  expect((typo as any).text).toContain('no session matches "nosuch"')
+  expect(sent.length).toBe(10)
+  // Where each session runs is on the session, and the doctor says what each
+  // step found.
+  const opened = await $.command.run({ command: 'fleet', args: '' })
+  expect((opened as any).text).toContain('beta-2 (ready, editor)')
+  const drawn = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await drawn.find({ type: 'Text', text: /\[editor\]/ })).toBeDefined()
+  await drawn.unmount()
+  const doctor = await $.command.run({ command: 'fleet', args: 'doctor' })
+  expect((doctor as any).text).toContain('Session files read: 6 of 6; 6 hold a session')
+  expect((doctor as any).text).toContain('claude-vscode ×1')
+  expect((doctor as any).text).toContain('Listed in the pane: 4 other sessions')
   // A word that is no command says so, and sends nothing.
   const odd = await $.command.run({ command: 'fleet', args: 'frobnicate beta' })
   expect((odd as any).text).toContain('"frobnicate" is not a Fleet command')
-  expect(sent.length).toBe(4)
+  expect(sent.length).toBe(10)
   // Extra words around "daily now" are ignored: the update is written again.
   const before = asked.filter(p => p.includes('Next:')).length
   const again = await $.command.run({ command: 'fleet', args: 'give me the daily update now please' })
@@ -213,3 +260,45 @@ test('the pane lists live peers and checks in with one', async ($, on) => {
   expect(sent[0]?.text).toContain('Fleet check-in')
 })
 
+
+// A `ps` that does not take Fleet's options (Git Bash's on Windows, BusyBox's)
+// answers nothing. Its answer is ignored: every session in the register is
+// listed, not none.
+test('a ps that cannot be trusted hides no session', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'fleet' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'self' }))
+  on('session.info', () => ({ value: { transcriptPath: '/t', configRoot: '/cfg' } }))
+  on('clock.now', () => ({ value: 2000000 }))
+  on('clock.every', () => ({ value: undefined }))
+  on('fs.list', () => ({
+    value: ['1.json', '2.json', '4.json'].map(name => ({ name, kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
+  }))
+  on('fs.read', (_, e: any) => {
+    // No Slack here, so no daily update is started behind the test.
+    const text = e.path.startsWith('/cfg/fleet/') ? undefined : FILES[e.path]
+    if (text === undefined) throw new Error('missing')
+    return { value: text }
+  })
+  on('fs.stat', (_, e: any) => {
+    const text = FILES[e.path]
+    if (text === undefined) throw new Error('missing')
+    return { value: { size: text.length, mtimeMs: 1, kind: 'file' as const, isLink: false } }
+  })
+  on('process.run', (_, e: any) => ({
+    value: {
+      exitCode: 1, stdout: '', stderr: e.argv[0] === 'ps' ? 'ps: unknown option -- o' : '',
+      isStdoutTruncated: false, isStderrTruncated: false,
+    },
+  }))
+  on('env.get', () => ({ value: '/home' }))
+  on('ui.log', () => ({ value: undefined }))
+
+  await $.session.start({ cwd: '/work/alpha' } as any)
+  const opened = await $.command.run({ command: 'fleet', args: '' } as any)
+  expect((opened as any).text).toContain('2 other sessions')
+  const doctor = await $.command.run({ command: 'fleet', args: 'doctor' } as any)
+  expect((doctor as any).text).toContain('it does not see this session, so it is ignored')
+  expect((doctor as any).text).toContain('Listed in the pane: 2 other sessions')
+})
