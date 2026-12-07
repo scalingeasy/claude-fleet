@@ -1,6 +1,6 @@
 // Gives index.html the same `claude.use("desktop")` it gets as a Claude artifact, backed by Node,
 // so one page runs both as the artifact and as this standalone app.
-const { contextBridge } = require('electron')
+const { contextBridge, ipcRenderer } = require('electron')
 const cp = require('node:child_process')
 const fs = require('node:fs/promises')
 const os = require('node:os')
@@ -134,3 +134,6 @@ const ask = (input, options = {}) => new Promise((resolve, reject) => {
 contextBridge.exposeInMainWorld('claude', {
   use: async name => (name === 'desktop' ? desktop : name === 'sample' ? ask : null),
 })
+
+// Only the standalone app has this: the system's own folder picker.
+contextBridge.exposeInMainWorld('fleetNative', { pickFolder: () => ipcRenderer.invoke('pick-folder') })

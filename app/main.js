@@ -1,6 +1,6 @@
 // Claude Fleet as a standalone desktop app: one window that shows index.html.
 // Everything the page does on this computer goes through preload.js.
-const { app, BrowserWindow, nativeTheme, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -43,6 +43,11 @@ const createWindow = () => {
   }
   return win
 }
+
+ipcMain.handle('pick-folder', async event => {
+  const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openDirectory'] })
+  return picked.canceled ? '' : picked.filePaths[0] ?? ''
+})
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()

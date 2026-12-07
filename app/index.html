@@ -331,7 +331,7 @@ button, textarea { font: inherit; color: inherit; }
     <button type="button" data-tool="new">New session</button>
     <button type="button" data-tool="brief">Brief</button>
     <button type="button" data-tool="slack">Slack and alerts</button>
-    <button type="button" data-tool="doctor">Doctor</button>
+    <button type="button" data-tool="doctor">Find sessions</button>
   </div>
   <div class="source">
     <span id="src-tag" class="tag sample">Sample data</span>
@@ -407,10 +407,24 @@ button, textarea { font: inherit; color: inherit; }
       <div class="brief" id="brief-text"></div>
     </div>
 
-    <div id="f-doctor" class="tool-part" hidden>
+    <div id="f-doctor" hidden>
+      <div class="tool-part">
+        <h3>Folders to watch</h3>
+        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Every session written to in the last two days under it then shows, running or not.</p>
+        <div class="row">
+          <input class="field" id="pin-path" placeholder="~/Downloads/Work" autocomplete="off" spellcheck="false" aria-label="Folder to watch">
+          <button class="btn quiet" type="button" id="pin-pick" hidden>Choose…</button>
+          <button class="btn" type="button" id="pin-add">Add folder</button>
+        </div>
+        <div class="chips" id="pin-list"></div>
+        <span class="result" id="pin-out" aria-live="polite"></span>
+      </div>
+      <div class="tool-part">
+      <h3>Doctor</h3>
       <p class="hint" id="doctor-hint"></p>
       <div class="row"><button class="btn" type="button" id="doctor-go">Run the check</button><button class="btn quiet" type="button" id="doctor-copy" disabled>Copy</button><span class="result" id="doctor-out" aria-live="polite"></span></div>
       <ol class="brief" id="doctor-lines"></ol>
+      </div>
     </div>
 
     <div id="f-slack" hidden>
@@ -474,7 +488,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.3'
+const APP_VERSION = '0.1.4'
 const RECENT_MIN = 120
 const SLACK_PREFIX = 'https://hooks.slack.com/'
 const BRIEF_SYSTEM =
@@ -699,7 +713,7 @@ const makeLive = async desktop => {
 
   // Runs a program with no shell and resolves what it printed, or null when it could not run.
   const run = (cmd, args, opts = {}) => new Promise(resolve => {
-    const { ms = 4000, cwd, input, withErr = false, onExit } = typeof opts === 'number' ? { ms: opts } : opts
+    const { ms = 4000, cwd, input, withErr = false, onExit, env } = typeof opts === 'number' ? { ms: opts } : opts
     let out = ''
     let isDone = false
     let timer = 0
@@ -710,7 +724,7 @@ const makeLive = async desktop => {
       resolve(value)
     }
     try {
-      const child = desktop.childProcess.spawn(cmd, args, cwd ? { cwd } : undefined)
+      const child = desktop.childProcess.spawn(cmd, args, { ...(cwd ? { cwd } : {}), ...(env ? { env } : {}) })
       timer = setTimeout(() => { child.kill().catch(() => {}); finish(null) }, ms)
       child.stdout.on('data', chunk => { out += chunk })
       if (withErr) child.stderr.on('data', chunk => { out += chunk })
@@ -788,7 +802,7 @@ const makeLive = async desktop => {
     if (!had || now - had.at > 60000) {
       let newest = 0
       try {
-        const dir = [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), id, 'subagents'].join(sep)
+        const dir = `${pathOf(id, cwd).slice(0, -6)}${sep}subagents`
         for (const f of (await desktop.fs.readdir(dir)).slice(-40)) newest = Math.max(newest, (await desktop.fs.stat(`${dir}${sep}${f.name}`)).mtimeMs)
       } catch { /* no subagents */ }
       had = { at: now, mtimeMs: newest }
@@ -866,7 +880,11 @@ const makeLive = async desktop => {
   const sendTo = async (s, text) => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
     let code = null
-    const out = await run(await claudePath(), ['-p', '--resume', s.id], { cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c } })
+    const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
+    const out = await run(bin, ['-p', '--resume', s.id], {
+      cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c },
+      ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}),
+    })
     if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than 30 minutes.' }
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
   }
@@ -880,21 +898,50 @@ const makeLive = async desktop => {
     return name
   }
 
-  const scan = async () => {
-    const now = Date.now()
-    const dir = `${root}${sep}sessions`
-    let files = []
+  // ---- Where sessions are looked for ----
+  // Claude Code keeps its sessions under one settings folder, ~/.claude unless a session was started with
+  // CLAUDE_CONFIG_DIR set, as an editor extension may do. Every such folder found is searched.
+  const slug = folder => folder.replace(/[^A-Za-z0-9]/g, '-')
+  const extraRoots = new Set()
+  const allRoots = () => [root, ...extraRoots]
+  let pins = []
+  const loadPins = async () => {
     try {
-      files = (await desktop.fs.readdir(dir)).filter(f => f.isFile && /^\d+\.json$/.test(f.name))
-    } catch (error) {
-      if (!String(error?.message).startsWith('ENOENT')) throw error
+      const had = JSON.parse(await readText('app.json'))
+      pins = Array.isArray(had.folders) ? had.folders.filter(f => typeof f === 'string' && f !== '') : []
+    } catch { pins = [] }
+    for (const pin of pins) {
+      if (await desktop.fs.exists(`${pin}${sep}projects`).catch(() => false)) extraRoots.add(pin)
     }
+    return pins
+  }
+  const savePins = async folders => {
+    await desktop.fs.mkdir(fleetDir, { recursive: true })
+    await desktop.fs.writeFile(`${fleetDir}${sep}app.json`, `${JSON.stringify({ folders })}\n`, 'utf8')
+    extraRoots.clear()
+    loose.at = 0
+    recent.at = 0
+    return loadPins()
+  }
+  await loadPins()
+
+  const readRegister = async () => {
     const raws = []
-    for (const file of files) {
-      try { raws.push(JSON.parse(await desktop.fs.readFile(`${dir}${sep}${file.name}`, 'utf8'))) } catch { /* being rewritten */ }
+    for (const r of allRoots()) {
+      const dir = `${r}${sep}sessions`
+      let files = []
+      try { files = (await desktop.fs.readdir(dir)).filter(f => f.isFile && /^\d+\.json$/.test(f.name)) } catch { /* none here */ }
+      for (const file of files) {
+        try { raws.push({ ...JSON.parse(await desktop.fs.readFile(`${dir}${sep}${file.name}`, 'utf8')), fleetRoot: r }) } catch { /* being rewritten */ }
+      }
     }
     // The standalone app writes its brief with a short Claude Code run in a folder of its own; that is not one of the person's sessions.
-    const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(r.sessionId) && !/claude-fleet-brief$/.test(r.cwd ?? ''))
+    return raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(r.sessionId) && !/claude-fleet-brief$/.test(r.cwd ?? ''))
+  }
+
+  const scan = async () => {
+    const now = Date.now()
+    const valid = await readRegister()
     const alive = await alivePids(valid.map(r => r.pid))
     // A session counted in another process space (a container, a remote host) cannot be checked from here, so it is listed as its file says.
     const domainOf = r => r.pidDomain ?? ''
@@ -908,6 +955,7 @@ const makeLive = async desktop => {
       if (isChecked(raw) && !alive.has(raw.pid)) continue
       const cwd = raw.cwd ?? ''
       const status = raw.status ?? 'unknown'
+      if (raw.fleetRoot !== root) foundAt.set(raw.sessionId, [raw.fleetRoot, 'projects', slug(cwd), `${raw.sessionId}.jsonl`].join(sep))
       const seen = await peek(raw.sessionId, cwd)
       const tone = toneOf(status, seen.asks)
       const app = appOf(raw.entrypoint ?? '')
@@ -926,6 +974,7 @@ const makeLive = async desktop => {
         title: seen.title,
         last: seen.last,
         feed: seen.feed,
+        via: raw.fleetRoot === root ? null : { bin: '', config: raw.fleetRoot },
       })
     }
     try {
@@ -934,83 +983,128 @@ const makeLive = async desktop => {
     return sessions
   }
 
-  // Sessions the register does not hold. Some ways of running Claude Code, an editor extension among them,
-  // can leave no entry there. Each still runs as a `claude` process in its project folder and writes a
-  // transcript, so: find those processes, take each one's folder, and read the newest transcripts for it.
+  // ---- Sessions the register does not hold ----
+  // A session started by an editor extension can leave no register entry. It still runs as a `claude`
+  // process and writes a transcript. So: find those processes; note each one's folder, start time,
+  // settings folder and, when its command names one, its session; then match transcripts to them.
   const isClaude = args => /^(\S*\/)?claude(\s|$)/.test(args) || /native-binary\/claude(\s|$)/.test(args) || /claude-code\/cli\.js/.test(args)
   const loose = { at: 0, procs: [] }
   const looseProcs = async (knownPids, now) => {
     if (isWin) return []
     if (now - loose.at < 2500) return loose.procs
-    const out = await run('ps', ['-axo', 'pid=,ppid=,args='])
+    const out = await run('ps', ['-axo', 'pid=,ppid=,lstart=,args='])
     if (out === null) return []
-    const all = out.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean)
-      .map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] })).filter(q => isClaude(q.args))
+    const all = out.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line)).filter(Boolean)
+      .map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), startMs: Date.parse(m[3]) || 0, args: m[4] })).filter(q => isClaude(q.args))
     const pids = new Set(all.map(q => q.pid))
     // A session's own helper processes are not sessions, and neither is one the register already lists.
-    const tops = all.filter(q => !pids.has(q.ppid) && !knownPids.has(q.pid) && !knownPids.has(q.ppid))
+    const tops = all.filter(q => !pids.has(q.ppid) && !knownPids.has(q.pid) && !knownPids.has(q.ppid) && !/\smcp\s+serve(\s|$)/.test(q.args))
     if (tops.length > 0) {
-      const found = await run('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', tops.map(q => q.pid).join(',')])
+      const list = tops.map(q => q.pid).join(',')
+      const found = await run('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', list])
       let pid = 0
       const cwds = new Map()
       for (const line of (found ?? '').split('\n')) {
         if (line.startsWith('p')) pid = Number(line.slice(1))
         else if (line.startsWith('n')) cwds.set(pid, line.slice(1))
       }
+      // The environment each was started with says which settings folder it writes to.
+      const env = (await run('ps', platform === 'darwin' ? ['-Eww', '-o', 'pid=,command=', '-p', list] : ['eww', '-o', 'pid=,args=', '-p', list])) ?? ''
+      const configs = new Map()
+      for (const line of env.split('\n')) {
+        const config = /\sCLAUDE_CONFIG_DIR=(\S+)/.exec(line)?.[1]
+        if (config) configs.set(Number(/^\s*(\d+)/.exec(line)?.[1]), config)
+      }
       for (const q of tops) {
         q.cwd = cwds.get(q.pid) ?? ''
         if (q.cwd === '' && platform === 'linux') q.cwd = ((await run('readlink', [`/proc/${q.pid}/cwd`])) ?? '').trim()
+        q.bin = q.args.split(/\s+-/)[0].trim()
+        q.sessionId = /--(?:resume|session-id)[ =]([0-9a-fA-F-]{36})/.exec(q.args)?.[1] ?? ''
+        q.config = configs.get(q.pid) ?? ''
+        if (q.config !== '' && q.config !== root) extraRoots.add(q.config)
       }
     }
     loose.at = now
-    loose.procs = tops.filter(q => q.cwd && !/claude-fleet-brief$/.test(q.cwd))
+    loose.procs = tops.filter(q => !/claude-fleet-brief$/.test(q.cwd ?? ''))
     return loose.procs
   }
-  // Transcripts written to in the last two hours, wherever they are: a session's process does not always sit in its project folder.
-  const recent = { at: 0, paths: [] }
-  const recentTranscripts = async now => {
+
+  // Transcripts written to in the last `minutes`, newest first, from every settings folder.
+  const recent = { at: 0, minutes: 0, paths: [] }
+  const recentTranscripts = async (now, minutes) => {
     if (isWin) return []
-    if (now - recent.at < 10000) return recent.paths
-    const out = await run('find', [`${root}/projects`, '-maxdepth', '2', '-name', '*.jsonl', '-mmin', `-${RECENT_MIN}`], 6000)
+    if (now - recent.at < 10000 && recent.minutes === minutes) return recent.paths
+    const paths = []
+    for (const r of allRoots()) {
+      const out = await run('sh', ['-c', 'find "$0" -maxdepth 2 -name "*.jsonl" -mmin "-$1" -print0 2>/dev/null | xargs -0 ls -t 2>/dev/null | head -60', `${r}/projects`, String(minutes)], 8000)
+      paths.push(...(out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f)))
+    }
     recent.at = now
-    recent.paths = (out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f))
-    return recent.paths
+    recent.minutes = minutes
+    recent.paths = paths
+    return paths
   }
+
   const strays = async (knownPids, knownIds, now) => {
     const procs = await looseProcs(knownPids, now)
-    if (procs.length === 0) return []
-    const picks = new Map()
-    const byFolder = new Map()
-    for (const q of procs) byFolder.set(q.cwd, [...(byFolder.get(q.cwd) ?? []), q])
-    for (const [cwd, inFolder] of byFolder) {
-      const dir = [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)
-      const ids = ((await run('ls', ['-t', dir])) ?? '').split('\n').filter(f => /^[A-Za-z0-9_-]+\.jsonl$/.test(f)).map(f => f.slice(0, -6))
-      for (const id of ids.filter(x => !knownIds.has(x)).slice(0, inFolder.length)) picks.set(id, { path: `${dir}${sep}${id}.jsonl`, cwd, isInFolder: true })
-    }
-    for (const path of await recentTranscripts(now)) {
+    if (procs.length === 0 && pins.length === 0) return []
+    const workPins = pins.filter(pin => !extraRoots.has(pin))
+    const firstStart = Math.min(now, ...procs.map(q => q.startMs || now))
+    const minutes = Math.min(10080, Math.max(Math.ceil((now - firstStart) / 60000) + 2, workPins.length > 0 ? 2880 : 0, RECENT_MIN))
+    const candidates = new Map()
+    const add = path => {
       const id = path.split('/').pop().slice(0, -6)
-      if (!knownIds.has(id) && !picks.has(id) && !/claude-fleet-brief/.test(path)) picks.set(id, { path, cwd: '', isInFolder: false })
+      if (!knownIds.has(id) && !candidates.has(id) && !/claude-fleet-brief/.test(path)) candidates.set(id, path)
     }
-    const found = []
-    for (const [id, pick] of picks) {
-      foundAt.set(id, pick.path)
-      found.push({ id, pick, seen: await peek(id, pick.cwd) })
+    // A session a process names is found wherever its transcript is.
+    for (const q of procs.filter(p => p.sessionId)) {
+      for (const r of allRoots()) {
+        const out = await run('find', [`${r}/projects`, '-maxdepth', '2', '-name', `${q.sessionId}.jsonl`], 6000)
+        for (const path of (out ?? '').split('\n').filter(Boolean)) add(path)
+      }
     }
-    // One session per process at most: those in a process's own folder first, then the most recently written.
-    found.sort((x, y) => Number(y.pick.isInFolder) - Number(x.pick.isInFolder) || y.seen.mtimeMs - x.seen.mtimeMs)
-    const isEditor = /vscode|cursor|windsurf|jetbrains/i.test(procs.map(q => q.args).join(' '))
-    const sessions = []
-    for (const { id, pick, seen } of found.slice(0, procs.length)) {
+    // The newest transcripts for each process's folder, however long ago they were written.
+    for (const folder of new Set(procs.filter(p => p.cwd).map(p => p.cwd))) {
+      for (const r of allRoots()) {
+        // That folder and any project inside it: an editor opened on a folder of projects runs every session from the top.
+        const out = await run('sh', ['-c', 'ls -t "$0"/"$1"/*.jsonl "$0"/"$1"-*/*.jsonl 2>/dev/null | head -16', `${r}/projects`, slug(folder)], 6000)
+        for (const path of (out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f))) add(path)
+      }
+    }
+    for (const path of await recentTranscripts(now, minutes)) add(path)
+
+    const named = new Set(procs.map(q => q.sessionId).filter(Boolean))
+    const procSlugs = procs.filter(q => q.cwd).map(q => slug(q.cwd))
+    const pinSlugs = workPins.map(slug)
+    const under = (dir, slugs) => slugs.some(s => dir === s || dir.startsWith(`${s}-`))
+    const scored = []
+    for (const [id, path] of candidates) {
+      foundAt.set(id, path)
+      const seen = await peek(id, '')
       if (seen.size < 0) continue
-      const cwd = pick.cwd || seen.cwd
+      const dir = path.split('/').slice(-2)[0]
+      // 3: a process names it. 2: it is in a process's folder or one inside it. 1: written since those processes started.
+      const score = named.has(id) ? 3 : under(dir, procSlugs) ? 2 : seen.mtimeMs >= firstStart - 60000 && procs.length > 0 ? 1 : 0
+      const isPinned = under(dir, pinSlugs) && now - seen.mtimeMs < 2880 * 60000
+      scored.push({ id, seen, score, isPinned, dir })
+    }
+    scored.sort((x, y) => y.score - x.score || y.seen.mtimeMs - x.seen.mtimeMs)
+    // One session per running process at most, plus whatever is under a folder the person asked to watch.
+    const chosen = scored.filter(c => c.score > 0).slice(0, procs.length)
+    for (const c of scored.filter(x => x.isPinned).slice(0, 12)) if (!chosen.includes(c)) chosen.push(c)
+
+    const sessions = []
+    for (const { id, seen, dir } of chosen) {
+      const proc = procs.find(q => q.sessionId === id) ?? procs.find(q => q.cwd && under(dir, [slug(q.cwd)])) ?? procs[0]
+      const cwd = seen.cwd || (proc && slug(proc.cwd) === dir ? proc.cwd : '')
       const isBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
       const tone = toneOf(isBusy ? 'busy' : 'idle', seen.asks)
       sessions.push({
         id,
         name: id.slice(0, 8),
         cwd,
-        project: cwd.split('/').filter(Boolean).pop() ?? (cwd || 'unknown folder'),
-        app: appOf(seen.entrypoint) || (isEditor ? 'editor' : ''),
+        project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
+        app: appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : ''),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
@@ -1019,62 +1113,52 @@ const makeLive = async desktop => {
         title: seen.title,
         last: seen.last,
         feed: seen.feed,
+        via: proc ? { bin: proc.bin, config: proc.config } : null,
       })
     }
     return sessions.sort((x, y) => x.startedAt - y.startedAt)
   }
+
   // What was found at each step of looking for sessions, for when one is missing. Holds no session content.
   const doctor = async () => {
     const lines = [`Claude Fleet: ${APP_VERSION} on ${platform}`]
-    const why = error => oneLine(error?.message ?? String(error), 140)
     const version = await run(await claudePath(), ['--version'], { ms: 8000 })
     lines.push(version === null ? 'Claude Code: the claude command did not run from this app' : `Claude Code: ${oneLine(version, 60)} (Fleet needs 2.1.224 or newer)`)
-    lines.push(`Settings folder: ${root}`)
-    const dir = `${root}${sep}sessions`
-    let names = []
-    try {
-      const all = await desktop.fs.readdir(dir)
-      names = all.filter(f => f.isFile && /^\d+\.json$/.test(f.name)).map(f => f.name)
-      lines.push(`Session register (${dir}): ${all.length} entries, ${names.length} session files`)
-    } catch (error) {
-      lines.push(`Session register (${dir}): could not be read (${why(error)}). This is why no session shows. Update Claude Code, and check that this app may read that folder.`)
-      return lines
+    loose.at = 0
+    recent.at = 0
+    const now = Date.now()
+    const valid = await readRegister()
+    const procs = await looseProcs(new Set(valid.map(r => r.pid)), now)
+    for (const r of allRoots()) {
+      let entries = -1
+      let transcripts = 0
+      try { entries = (await desktop.fs.readdir(`${r}${sep}sessions`)).length } catch { /* none */ }
+      if (!isWin) transcripts = Number(((await run('sh', ['-c', 'find "$0" -maxdepth 2 -name "*.jsonl" 2>/dev/null | wc -l', `${r}/projects`], 8000)) ?? '0').trim()) || 0
+      lines.push(`Settings folder ${r}: register ${entries < 0 ? 'missing' : `has ${entries} entries`}; ${transcripts} transcripts in all`)
     }
-    const raws = []
-    let firstError = ''
-    for (const name of names) {
-      try { raws.push(JSON.parse(await desktop.fs.readFile(`${dir}${sep}${name}`, 'utf8'))) } catch (error) { if (firstError === '') firstError = why(error) }
-    }
-    const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string')
-    lines.push(`Session files read: ${raws.length} of ${names.length}; ${valid.length} hold a session${firstError ? `; first error: ${firstError}` : ''}`)
     const kinds = new Map()
     for (const r of valid) kinds.set(r.entrypoint ?? 'unknown', (kinds.get(r.entrypoint ?? 'unknown') ?? 0) + 1)
-    lines.push(`Started from: ${[...kinds].map(([k, n]) => `${k} ×${n}`).join(', ') || 'nothing'}`)
     const alive = await alivePids(valid.map(r => r.pid))
-    lines.push(alive === null
-      ? 'Running check: not available, so every session file is listed'
-      : `Running check: ${valid.filter(r => alive.has(r.pid)).length} of ${valid.length} running`)
+    lines.push(`Sessions in the register: ${valid.length}${valid.length > 0 ? ` (${[...kinds].map(([k, n]) => `${k} ×${n}`).join(', ')}); ${alive === null ? 'running check not available' : `${valid.filter(r => alive.has(r.pid)).length} running`}` : ''}`)
     if (!isWin) {
-      loose.at = 0
-      recent.at = 0
-      const now = Date.now()
-      const procs = await looseProcs(new Set(valid.map(r => r.pid)), now)
       lines.push(`Claude Code processes outside the register: ${procs.length}`)
       for (const q of procs.slice(0, 8)) {
-        const program = /extensions\/([^/]+)\//.exec(q.args)?.[1] ?? (q.args.split(/\s+--/)[0].split('/').slice(-3).join('/') || 'claude')
-        const options = (q.args.match(/\s--[a-z][a-z-]*/g) ?? []).map(o => o.trim()).slice(0, 8).join(' ')
-        const dir = [root, 'projects', q.cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)
-        const count = ((await run('ls', [dir])) ?? '').split('\n').filter(f => f.endsWith('.jsonl')).length
-        lines.push(`  process: ${oneLine(program, 70)} ${options} | folder: ${q.cwd.split('/').slice(-2).join('/')} | transcripts there: ${count}`)
+        const program = /extensions\/([^/]+)\//.exec(q.args)?.[1] ?? (q.bin.split('/').slice(-3).join('/') || 'claude')
+        const inFolder = []
+        for (const r of allRoots()) inFolder.push(((await run('ls', [[r, 'projects', slug(q.cwd)].join(sep)])) ?? '').split('\n').filter(f => f.endsWith('.jsonl')).length)
+        lines.push(`  ${oneLine(program, 60)} | started ${q.startMs ? `${ago(now - q.startMs)} ago` : 'unknown'} | folder ${q.cwd.split('/').slice(-2).join('/') || 'unknown'} | names its session: ${q.sessionId ? 'yes' : 'no'} | own settings folder: ${q.config || 'no'} | transcripts for that folder: ${inFolder.join('+')}`)
       }
-      const paths = await recentTranscripts(now)
-      const folders = new Set(paths.map(f => f.split('/').slice(-2)[0]))
-      lines.push(`Transcripts written to in the last ${RECENT_MIN} minutes: ${paths.length}, in ${folders.size} folders`)
+      const firstStart = Math.min(now, ...procs.map(q => q.startMs || now))
+      const since = Math.min(10080, Math.ceil((now - firstStart) / 60000) + 2)
+      const paths = await recentTranscripts(now, Math.max(since, RECENT_MIN))
+      recent.at = 0
+      lines.push(`Transcripts written to since the oldest of those started (${ago(now - firstStart)}): ${paths.length}, in ${new Set(paths.map(f => f.split('/').slice(-2)[0])).size} folders`)
+      lines.push(`Folders you asked to watch: ${pins.length === 0 ? 'none' : pins.map(pin => pin.split('/').slice(-2).join('/')).join(', ')}`)
     }
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, doctor } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -1503,7 +1587,7 @@ const render = () => {
 // ---------- tools: new session, brief, Slack and alerts ----------
 
 const tool = $('tool')
-const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Doctor' }
+const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Finding sessions' }
 const brief = { text: '', at: 0, isBusy: false }
 
 const closeTool = () => {
@@ -1678,7 +1762,47 @@ const prepareDoctor = () => {
     ? 'Says what was found at each step of looking for sessions, for when one is missing. It holds no session content, so it is safe to paste to someone.'
     : 'Sample data: in the installed app this says what was found at each step of looking for your sessions.'
   $('doctor-go').disabled = state.mode !== 'live'
+  $('pin-add').disabled = $('pin-path').disabled = state.mode !== 'live'
+  $('pin-pick').hidden = !(state.mode === 'live' && window.fleetNative?.pickFolder)
+  showPins()
 }
+const showPins = () => {
+  const folders = state.ops?.pins() ?? []
+  $('pin-list').replaceChildren(...folders.map(folder => {
+    const chip = el('button', 'chip', `${folder}  ×`)
+    chip.type = 'button'
+    chip.title = 'Stop watching this folder'
+    chip.addEventListener('click', async () => {
+      await state.ops.savePins(folders.filter(f => f !== folder))
+      showPins()
+      state.rescan?.()
+    })
+    return chip
+  }))
+}
+const addPin = async given => {
+  let folder = given.trim().replace(/[\\/]+$/, '')
+  if (folder === '') return
+  const home = await state.desktop.os.homedir()
+  if (folder === '~') folder = home
+  else if (/^~[\\/]/.test(folder)) folder = `${home}/${folder.slice(2)}`
+  if (!(await state.desktop.fs.exists(folder).catch(() => false))) {
+    $('pin-out').textContent = `There is no folder at ${folder}.`
+    return
+  }
+  const folders = state.ops.pins()
+  if (!folders.includes(folder)) await state.ops.savePins([...folders, folder])
+  $('pin-path').value = ''
+  $('pin-out').textContent = `Watching ${folder}.`
+  showPins()
+  state.rescan?.()
+}
+$('pin-add').addEventListener('click', () => addPin($('pin-path').value).catch(error => { $('pin-out').textContent = `That did not work: ${error?.message ?? error}` }))
+$('pin-path').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('pin-add').click() } })
+$('pin-pick').addEventListener('click', async () => {
+  const folder = await window.fleetNative.pickFolder()
+  if (folder) addPin(folder).catch(error => { $('pin-out').textContent = `That did not work: ${error?.message ?? error}` })
+})
 $('doctor-go').addEventListener('click', async () => {
   $('doctor-go').disabled = true
   $('doctor-out').textContent = 'Checking…'
