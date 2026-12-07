@@ -64,7 +64,7 @@ body {
 #sky { filter: saturate(1.15); }
 #grain { opacity: var(--grain); mix-blend-mode: overlay; background-size: 160px 160px; }
 body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(120% 90% at 50% 40%, transparent 45%, var(--vignette)); }
-.top, .mid, .bar { position: relative; z-index: 1; }
+.top, .work, .bar { position: relative; z-index: 1; }
 button, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--sun); outline-offset: 3px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -223,6 +223,38 @@ button, textarea { font: inherit; color: inherit; }
 @keyframes launch { 0% { transform: none; } 45% { transform: translateY(-34px); opacity: 0; } 46% { transform: translateY(34px); opacity: 0; } 100% { transform: none; opacity: 1; } }
 .bar-note { max-width: 880px; margin: 8px auto 0; padding: 0 18px; color: var(--muted); font-size: 12.5px; min-height: 1.5em; text-align: center; }
 
+/* The list of every session, shown or closed */
+.work { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
+.side {
+  width: 244px; margin: 10px 0 12px 16px; border-radius: 22px; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  transition: width .6s var(--ease), margin .6s var(--ease), opacity .4s var(--ease), border-color .4s var(--ease);
+  animation: rise 1s var(--ease) .1s both;
+}
+.side.shut { width: 0; margin-left: 0; opacity: 0; border-color: transparent; pointer-events: none; }
+.side-head { display: flex; justify-content: space-between; padding: 15px 18px 8px; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.side-list { list-style: none; margin: 0; padding: 0 8px 10px; overflow: hidden auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.side-row { display: flex; align-items: center; border-radius: 13px; transition: background .4s var(--ease), opacity .4s var(--ease); min-width: 0; }
+.side-row:hover { background: var(--surface); }
+.side-row.on { background: var(--surface-on); }
+.side-row.closed { order: 2; }
+.side-row.closed .side-item { opacity: .5; }
+.side-label { order: 1; padding: 12px 10px 4px; color: var(--muted); font-size: 12px; }
+.side-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 8px 4px 8px 11px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 13px; }
+.side-text { min-width: 0; display: flex; flex-direction: column; }
+.side-name, .side-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-name { font-weight: 600; font-size: 13.5px; }
+.side-sub { color: var(--muted); font-size: 12px; }
+.side-act { flex: none; width: 26px; height: 26px; margin-right: 6px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .3s var(--ease), background .3s var(--ease), color .3s var(--ease); }
+.side-row:hover .side-act, .side-act:focus-visible, .side-row.closed .side-act { opacity: 1; }
+.side-act:hover { background: var(--surface-on); color: var(--ink); }
+.side-act svg { width: 12px; height: 12px; }
+.side-toggle { width: 28px; height: 28px; background: transparent; }
+.side-toggle:hover { transform: scale(1.1); }
+.cardwrap.leaving { pointer-events: none; }
+.cardwrap.leaving .card { transition: transform .26s ease-in, opacity .26s ease-in; transform: scale(.9) translateY(10px); opacity: 0; }
+.tool-cmd { display: block; margin-top: 4px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--bg) 55%, transparent); font: 400 12px/1.5 var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .side { display: none; } }
+
 /* Expanded session: the card grows into a sheet over the summary and cards */
 .mid { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
 .mid > .hero, .mid > .stage { transition: opacity .5s var(--ease), transform .7s var(--ease), filter .5s var(--ease); }
@@ -234,6 +266,7 @@ button, textarea { font: inherit; color: inherit; }
 }
 .expand svg, .round svg { width: 14px; height: 14px; }
 .card:hover .expand, .card:focus-within .expand, .col-on .expand { opacity: 1; transform: none; }
+.expand + .expand { margin-left: 4px; }
 .expand:hover { background: var(--surface-on); color: var(--ink); transform: scale(1.12); }
 .sheet {
   position: absolute; inset: 8px 22px 10px; margin: 0 auto; max-width: 1000px; z-index: 3; border-radius: 30px;
@@ -344,6 +377,7 @@ button, textarea { font: inherit; color: inherit; }
 
 <header class="top">
   <div class="lead">
+  <button class="round side-toggle" id="side-toggle" type="button" aria-label="Show or hide the list of sessions" title="Show or hide the list of sessions"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2.4"></rect><path d="M6 3v10"></path></svg></button>
   <div class="brand" id="brand"><b aria-hidden="true"></b><span>Claude Fleet</span></div>
   <div class="tally" aria-live="polite">
     <strong id="t-live">0 live</strong>
@@ -366,6 +400,11 @@ button, textarea { font: inherit; color: inherit; }
   </div>
 </header>
 
+<div class="work">
+<aside class="side glass" id="side" aria-label="All sessions">
+  <div class="side-head"><span>Sessions</span><span id="side-count"></span></div>
+  <ul class="side-list" id="side-list"></ul>
+</aside>
 <div class="mid" id="mid">
 <section class="hero" id="hero" aria-label="Session summaries">
   <div class="hero-float">
@@ -500,6 +539,7 @@ button, textarea { font: inherit; color: inherit; }
   </div>
 </section>
 </div>
+</div>
 
 <form class="bar" id="bar">
   <div class="bar-row glass">
@@ -514,7 +554,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.6'
+const APP_VERSION = '0.1.7'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -614,6 +654,20 @@ const wordsOf = row => {
   return blocks.filter(b => b?.type === 'text' && typeof b.text === 'string' && b.text.trim()).map(b => b.text).join('\n')
 }
 
+// What the person typed in a turn. An editor adds notes of its own around it (the file that is open, the
+// selection), and a slash command arrives as tags; both used to hide the prompt altogether.
+const NOTE_TAGS = /<(ide_opened_file|ide_selection|ide_diagnostics|system-reminder|local-command-stdout|local-command-stderr|local-command-caveat|task-notification|command-message|user-prompt-submit-hook|bash-stdout|bash-stderr)>[\s\S]*?<\/\1>/g
+const promptOf = row => {
+  const raw = wordsOf(row)
+  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(raw)?.[1]?.trim() ?? ''
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(raw)?.[1]?.trim() ?? ''
+  const shell = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(raw)?.[1]?.trim() ?? ''
+  const rest = raw.replace(NOTE_TAGS, '').replace(/<(command-name|command-args|bash-input)>[\s\S]*?<\/\1>/g, '').trim()
+  if (name !== '') return [name.startsWith('/') ? name : `/${name}`, args, rest].filter(Boolean).join(' ')
+  if (shell !== '') return `! ${shell}`
+  return /^(<|This session is being continued)/.test(rest) ? '' : rest
+}
+
 // Title, newest line, whether the newest turn asks the person something, and
 // the last few things said, from the tail of a transcript.
 const parseTail = (text, isCut) => {
@@ -665,9 +719,9 @@ const parseTail = (text, isCut) => {
   for (const row of turns) {
     const words = wordsOf(row)
     if (row.type === 'user') {
-      if (!isPrompt(row) || words === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
-      if (/^\s*(<|This session is being continued)/.test(words)) continue
-      feed.push({ who: 'you', text: oneLine(words, 200) })
+      const typed = promptOf(row)
+      if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
+      feed.push({ who: 'you', text: oneLine(typed, 200) })
     } else if (words !== '') {
       feed.push({ who: 'claude', text: oneLine(words, 220) })
     } else {
@@ -712,16 +766,17 @@ const parseThread = (text, isCut) => {
       if (isInCheckIn) continue
       const words = wordsOf(row)
       if (row.type === 'user') {
-        if (!isPrompt(row) || words === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
-        if (/^\s*(<|This session is being continued)/.test(words)) continue
-        entries.push({ who: 'you', text: cap(words) })
+        const typed = promptOf(row)
+        if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
+        entries.push({ who: 'you', text: cap(typed) })
         continue
       }
       if (words !== '') entries.push({ who: 'claude', text: cap(words) })
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
       for (const ran of blocks.filter(b => b?.type === 'tool_use')) {
-        const what = ran.input?.description ?? ran.input?.file_path ?? ran.input?.pattern ?? ran.input?.command ?? ''
-        entries.push({ who: 'tool', text: oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160) })
+        const what = ran.input?.description ?? ran.input?.file_path ?? ran.input?.pattern ?? ''
+        const cmd = typeof ran.input?.command === 'string' ? ran.input.command.trim() : ''
+        entries.push({ who: 'tool', text: oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160), cmd: cmd.length > 400 ? `${cmd.slice(0, 400)}…` : cmd })
       }
     } catch { /* a cut line, or one being written */ }
   }
@@ -1278,6 +1333,91 @@ let flowId = ''
 let targetId = ''
 let lastOrder = ''
 
+// Closing a card only puts the session away: it keeps running and stays in the list on the left.
+const readList = key => { try { return JSON.parse(localStorage.getItem(key) ?? '[]') } catch { return [] } }
+const hidden = new Set(readList('fleet-hidden'))
+const leaving = new Set()
+const saveHidden = () => { try { localStorage.setItem('fleet-hidden', JSON.stringify([...hidden].slice(-400))) } catch { /* not kept */ } }
+const shown = () => state.sessions.filter(s => !hidden.has(s.id))
+const closeCard = id => {
+  if (leaving.has(id) || hidden.has(id)) return
+  if (state.open === id) { sheet.hidden = true; state.open = ''; $('mid').classList.remove('open') }
+  leaving.add(id)
+  render()
+  setTimeout(() => {
+    leaving.delete(id)
+    hidden.add(id)
+    saveHidden()
+    hovered = ''
+    render()
+    syncFlow()
+  }, still.matches ? 0 : 250)
+}
+const openCard = id => {
+  hidden.delete(id)
+  saveHidden()
+  if (state.open) openSheet(id)
+  else select(id)
+}
+const sideRows = new Map()
+const CLOSE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path></svg>'
+const OPEN_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8"></path></svg>'
+const renderSide = now => {
+  const all = state.sessions
+  $('side-count').textContent = String(all.length)
+  for (const [id, row] of sideRows) {
+    if (all.some(s => s.id === id)) continue
+    row.li.remove()
+    sideRows.delete(id)
+  }
+  for (const s of all) {
+    let row = sideRows.get(s.id)
+    if (!row) {
+      const li = el('li', 'side-row')
+      const item = el('button', 'side-item')
+      item.type = 'button'
+      const text = el('span', 'side-text')
+      const name = el('span', 'side-name')
+      const sub = el('span', 'side-sub')
+      text.append(name, sub)
+      item.append(el('span', 'dot'), text)
+      const act = el('button', 'side-act')
+      act.type = 'button'
+      item.addEventListener('click', () => openCard(s.id))
+      act.addEventListener('click', () => (hidden.has(s.id) ? openCard(s.id) : closeCard(s.id)))
+      li.append(item, act)
+      $('side-list').append(li)
+      row = { li, item, name, sub, act, isClosed: null }
+      sideRows.set(s.id, row)
+    }
+    const look = LOOK[s.tone]
+    const isClosed = hidden.has(s.id)
+    row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
+    row.name.textContent = s.project
+    row.sub.textContent = s.title || s.last || look.label
+    row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
+    if (row.isClosed !== isClosed) {
+      row.isClosed = isClosed
+      row.act.innerHTML = isClosed ? OPEN_ICON : CLOSE_ICON
+      row.act.title = isClosed ? 'Open its card again' : 'Close its card. The session keeps running.'
+      row.act.setAttribute('aria-label', `${isClosed ? 'Open' : 'Close'} the ${s.project} card`)
+    }
+  }
+  let label = $('side-label')
+  const hasClosed = all.some(s => hidden.has(s.id))
+  if (hasClosed && !label) {
+    label = el('li', 'side-label', 'Closed')
+    label.id = 'side-label'
+    $('side-list').append(label)
+  }
+  if (label) label.hidden = !hasClosed
+}
+$('side-toggle').addEventListener('click', () => {
+  const isShut = $('side').classList.toggle('shut')
+  try { localStorage.setItem('fleet-side', isShut ? 'shut' : 'open') } catch { /* not kept */ }
+})
+try { $('side').classList.toggle('shut', localStorage.getItem('fleet-side') === 'shut') } catch { /* stays open */ }
+
 // The summary moves on by itself; it waits while you point at a card or write.
 const isHeld = () => hovered !== '' || state.open !== '' || state.tool !== '' || document.activeElement === promptBox
 const syncFlow = () => {
@@ -1290,11 +1430,12 @@ const startFlow = () => {
   flow = null
   flowId = state.spot
   const refs = isles.get(state.spot)
-  if (!refs || still.matches || state.sessions.length < 2) return
+  if (!refs || still.matches || shown().length < 2) return
   flow = refs.fill.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: CYCLE_MS, easing: 'linear' })
   flow.onfinish = () => {
-    const i = state.sessions.findIndex(s => s.id === state.spot)
-    setSpot(state.sessions[(i + 1) % state.sessions.length]?.id ?? '')
+    const cards = shown()
+    const i = cards.findIndex(s => s.id === state.spot)
+    setSpot(cards[(i + 1) % cards.length]?.id ?? '')
   }
   syncFlow()
 }
@@ -1304,6 +1445,7 @@ const setSpot = id => {
   render()
 }
 const select = id => {
+  if (hidden.delete(id)) saveHidden()
   state.selected = id
   state.note = ''
   setSpot(id)
@@ -1501,6 +1643,7 @@ const morph = (card, isOpening) => {
 }
 const openSheet = id => {
   if (isClosing) return
+  if (hidden.delete(id)) saveHidden()
   if (state.tool) closeTool()
   const wasOpen = state.open !== ''
   state.open = id
@@ -1553,7 +1696,7 @@ const renderSheet = now => {
   $('m-app').textContent = s.app || 'unknown'
   $('m-open').textContent = ago(now - s.startedAt)
   const found = threadOf(s)
-  const key = [s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.isCut, isBusy].join('|')
+  const key = [s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, found.isCut, isBusy].join('|')
   if (key === sheetKey) return
   const list = $('thread')
   const isSame = sheetKey.split('|')[0] === s.id
@@ -1562,6 +1705,7 @@ const renderSheet = now => {
   const items = found.entries.map((f, n) => {
     const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
     li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
+    if (f.cmd) li.append(el('code', 'tool-cmd', f.cmd))
     return li
   })
   if (found.isCut) items.unshift(el('li', 'none', state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…'))
@@ -1603,7 +1747,14 @@ const makeCol = (s, index) => {
   expand.title = 'Open the full session'
   expand.addEventListener('click', e => { e.stopPropagation(); openSheet(s.id) })
   expand.addEventListener('keydown', e => e.stopPropagation())
-  top.append(name, key, expand)
+  const shut = el('button', 'expand')
+  shut.type = 'button'
+  shut.innerHTML = CLOSE_ICON
+  shut.setAttribute('aria-label', `Close the ${s.project} card`)
+  shut.title = 'Close this card. The session keeps running and stays in the list on the left.'
+  shut.addEventListener('click', e => { e.stopPropagation(); closeCard(s.id) })
+  shut.addEventListener('keydown', e => e.stopPropagation())
+  top.append(name, key, expand, shut)
   const stateRow = el('div', 'card-state')
   const stateWord = el('b')
   const since = el('span')
@@ -1674,10 +1825,11 @@ const setHero = (s, now) => {
 }
 
 const render = () => {
-  const { sessions } = state
+  const all = state.sessions
+  const sessions = shown()
   const now = Date.now()
-  const live = sessions.filter(s => s.tone !== 'unknown').length
-  const count = tone => sessions.filter(s => s.tone === tone).length
+  const live = all.filter(s => s.tone !== 'unknown').length
+  const count = tone => all.filter(s => s.tone === tone).length
   $('t-live').textContent = `${live} live`
   $('t-working').textContent = `${count('working') + count('shell')} working`
   $('t-ready').textContent = `${count('ready')} done`
@@ -1707,7 +1859,7 @@ const render = () => {
     const isOn = s.id === state.selected
     const isBusy = s.tone === 'working' || s.tone === 'shell'
     c.wrap.style.gridColumn = String(i + 1)
-    c.wrap.className = `cardwrap ${look.cls}${isOn ? ' col-on' : ''}${s.id === state.spot ? ' spot' : ''}${isBusy ? ' busy' : ''}${s.quietMs > 0 ? ' quiet-mark' : ''}`
+    c.wrap.className = `cardwrap ${look.cls}${isOn ? ' col-on' : ''}${s.id === state.spot ? ' spot' : ''}${isBusy ? ' busy' : ''}${s.quietMs > 0 ? ' quiet-mark' : ''}${leaving.has(s.id) ? ' leaving' : ''}`
     c.name.textContent = s.project
     c.key.textContent = i < 9 ? String(i + 1) : ''
     c.stateWord.textContent = look.label
@@ -1762,10 +1914,14 @@ const render = () => {
   $('hero').hidden = isGate || isEmpty
   $('panel').hidden = !(isGate || isEmpty)
   if (isEmpty) {
-    $('panel-h').textContent = 'No sessions are running'
-    $('panel-p').textContent = 'Start Claude Code in a project and it shows up here by itself.'
+    $('panel-h').textContent = all.length > 0 ? 'Every card is closed' : 'No sessions are running'
+    $('panel-p').textContent = all.length > 0
+      ? 'Your sessions are still running. Open one again from the list on the left.'
+      : 'Start Claude Code in a project and it shows up here by itself.'
     $('panel-btn').hidden = true
   }
+
+  renderSide(now)
 
   const spot = sessions.find(s => s.id === state.spot)
   if (spot) setHero(spot, now)
@@ -2187,7 +2343,7 @@ document.addEventListener('keydown', e => {
     return
   }
   if (state.tool || e.target.matches?.('input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return
-  const s = state.sessions[Number(e.key) - 1]
+  const s = shown()[Number(e.key) - 1]
   if (!s) return
   e.preventDefault()
   if (state.open) openSheet(s.id)

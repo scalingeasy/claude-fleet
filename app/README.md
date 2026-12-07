@@ -55,6 +55,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Toast when a session finishes or needs you | Yes, as desktop notifications |
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
+| A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list |
 | Answer a session, `/fleet tell` | Yes, from the bar at the bottom, to a session that is not working. It runs one more turn of that session with `claude -p --resume`; the reply shows in the app, and the session's own window shows it only after it is reopened |
 | One message to several sessions, `/fleet all` | Not yet |
 | Check-ins (`/fleet status`) | Not yet |
