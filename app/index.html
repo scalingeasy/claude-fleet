@@ -636,7 +636,17 @@ const parseTail = (text, isCut) => {
       else feed.push(entry)
     }
   }
-  return { title, last, asks, feed: feed.slice(-4) }
+  // Whether the newest turn left the session working or stopped, for a session with no register entry to say so.
+  const newest = turns[turns.length - 1]
+  let state = 'idle'
+  if (newest?.type === 'assistant') {
+    const blocks = Array.isArray(newest.message?.content) ? newest.message.content : []
+    const stop = newest.message?.stop_reason
+    state = blocks.some(b => b?.type === 'tool_use') ? 'busy' : stop === 'end_turn' || stop === 'stop_sequence' || stop === 'max_tokens' ? 'idle' : 'unsure'
+  } else if (newest?.type === 'user') {
+    state = /^\[Request interrupted/.test(wordsOf(newest)) ? 'idle' : 'busy'
+  }
+  return { title, last, asks, state, feed: feed.slice(-4) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -740,10 +750,10 @@ const makeLive = async desktop => {
   }
 
   const peek = async (id, cwd) => {
-    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, title: '', last: '', asks: '', feed: [] }
+    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', feed: [] }
     const path = pathOf(id, cwd)
     try {
-      const { size, mtimeMs } = await desktop.fs.stat(path)
+      const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
       if (size === had.size) return had
       const text = await readTail(path)
       if (text === null) return had
@@ -751,6 +761,8 @@ const makeLive = async desktop => {
       const now = {
         size,
         mtimeMs,
+        birthtimeMs,
+        state: found.state,
         title: found.title || had.title,
         last: found.last || had.last,
         asks: found.asks,
@@ -899,6 +911,73 @@ const makeLive = async desktop => {
         feed: seen.feed,
       })
     }
+    try {
+      sessions.push(...await strays(new Set(valid.map(r => r.pid)), new Set(valid.map(r => r.sessionId)), now))
+    } catch { /* the register's sessions still show */ }
+    return sessions
+  }
+
+  // Sessions the register does not hold. Some ways of running Claude Code, an editor extension among them,
+  // can leave no entry there. Each still runs as a `claude` process in its project folder and writes a
+  // transcript, so: find those processes, take each one's folder, and read the newest transcripts for it.
+  const isClaude = args => /(^|\/)claude(\.exe)?(\s|$)/.test(args) || /claude-code\/cli\.js/.test(args)
+  const loose = { at: 0, procs: [] }
+  const looseProcs = async (knownPids, now) => {
+    if (isWin) return []
+    if (now - loose.at < 2500) return loose.procs
+    const out = await run('ps', ['-axo', 'pid=,ppid=,args='])
+    if (out === null) return []
+    const all = out.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean)
+      .map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] })).filter(q => isClaude(q.args))
+    const pids = new Set(all.map(q => q.pid))
+    // A session's own helper processes are not sessions, and neither is one the register already lists.
+    const tops = all.filter(q => !pids.has(q.ppid) && !knownPids.has(q.pid) && !knownPids.has(q.ppid))
+    if (tops.length > 0) {
+      const found = await run('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', tops.map(q => q.pid).join(',')])
+      let pid = 0
+      const cwds = new Map()
+      for (const line of (found ?? '').split('\n')) {
+        if (line.startsWith('p')) pid = Number(line.slice(1))
+        else if (line.startsWith('n')) cwds.set(pid, line.slice(1))
+      }
+      for (const q of tops) {
+        q.cwd = cwds.get(q.pid) ?? ''
+        if (q.cwd === '' && platform === 'linux') q.cwd = ((await run('readlink', [`/proc/${q.pid}/cwd`])) ?? '').trim()
+      }
+    }
+    loose.at = now
+    loose.procs = tops.filter(q => q.cwd && !/claude-fleet-brief$/.test(q.cwd))
+    return loose.procs
+  }
+  const strays = async (knownPids, knownIds, now) => {
+    const byFolder = new Map()
+    for (const q of await looseProcs(knownPids, now)) byFolder.set(q.cwd, [...(byFolder.get(q.cwd) ?? []), q])
+    const sessions = []
+    for (const [cwd, procs] of byFolder) {
+      const dir = [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)
+      const listed = await run('ls', ['-t', dir])
+      const ids = (listed ?? '').split('\n').filter(f => /^[A-Za-z0-9_-]+\.jsonl$/.test(f)).map(f => f.slice(0, -6)).filter(id => !knownIds.has(id))
+      for (const id of ids.slice(0, procs.length)) {
+        const seen = await peek(id, cwd)
+        const isBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
+        const tone = toneOf(isBusy ? 'busy' : 'idle', seen.asks)
+        sessions.push({
+          id,
+          name: id.slice(0, 8),
+          cwd,
+          project: cwd.split('/').filter(Boolean).pop() ?? cwd,
+          app: /vscode|cursor|windsurf|jetbrains|\.vscode/i.test(procs.map(q => q.args).join(' ')) ? 'editor' : '',
+          tone,
+          quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
+          since: seen.mtimeMs || now,
+          startedAt: seen.birthtimeMs || seen.mtimeMs || now,
+          branch: await branchOf(cwd, now),
+          title: seen.title,
+          last: seen.last,
+          feed: seen.feed,
+        })
+      }
+    }
     return sessions
   }
   // What was found at each step of looking for sessions, for when one is missing. Holds no session content.
@@ -932,6 +1011,16 @@ const makeLive = async desktop => {
     lines.push(alive === null
       ? 'Running check: not available, so every session file is listed'
       : `Running check: ${valid.filter(r => alive.has(r.pid)).length} of ${valid.length} running`)
+    if (!isWin) {
+      loose.at = 0
+      const procs = await looseProcs(new Set(valid.map(r => r.pid)), Date.now())
+      const folders = new Set(procs.map(q => q.cwd))
+      let withTranscript = 0
+      for (const cwd of folders) {
+        if (((await run('ls', [[root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)])) ?? '').includes('.jsonl')) withTranscript += 1
+      }
+      lines.push(`Claude Code processes outside the register: ${procs.length}, in ${folders.size} folders; ${withTranscript} of those folders have a transcript`)
+    }
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
