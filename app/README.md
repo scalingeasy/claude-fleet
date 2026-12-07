@@ -57,6 +57,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
 | A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list |
 | Answer a session, `/fleet tell` | Yes, from the bar at the bottom, to a session that is not working. It runs one more turn of that session with `claude -p --resume`; the reply shows in the app, and the session's own window shows it only after it is reopened |
+| Shell mode | Yes: a line that starts with `!` is run in that session's folder, as you, like Claude Code's own shell mode. Its output shows in the conversation and is handed to the session with your next message |
 | Slash commands | Yes: type `/` in the bar for the list Claude Code gives for that session's project, its own commands and the ones in your setup |
 | One message to several sessions, `/fleet all` | Not yet |
 | Check-ins (`/fleet status`) | Not yet |

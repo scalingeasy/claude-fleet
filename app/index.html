@@ -192,7 +192,8 @@ button, textarea { font: inherit; color: inherit; }
 .feed li { overflow-wrap: anywhere; }
 .feed li.new { animation: pop .8s var(--spring) both; transform-origin: 0 100%; }
 @keyframes pop { from { opacity: 0; transform: translateY(14px) scale(.94); filter: blur(6px); } }
-.feed .you { color: var(--muted); padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--sun) 75%, transparent); }
+.feed .you { align-self: flex-end; max-width: 92%; padding: 6px 11px; border-radius: 14px 14px 4px 14px; color: var(--ink); background: color-mix(in srgb, var(--sun) 15%, var(--surface-on)); border: 1px solid color-mix(in srgb, var(--sun) 38%, transparent); }
+.feed .shell { font: 400 12px/1.5 var(--font-mono); align-self: flex-end; max-width: 92%; padding: 6px 11px; border-radius: 10px; color: var(--ink); background: color-mix(in srgb, var(--bg) 60%, transparent); border: 1px solid var(--line); }
 .feed .tool { font: 400 12px/1.5 var(--font-mono); color: var(--muted); }
 .feed .none { color: var(--muted); }
 .typing { display: flex; gap: 5px; padding: 4px 0; }
@@ -272,7 +273,7 @@ button, textarea { font: inherit; color: inherit; }
 @media (max-width: 900px) { .side { display: none; } }
 
 /* Expanded session: the card grows into a sheet over the summary and cards */
-.mid { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.mid { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 .mid > .hero, .mid > .stage { transition: opacity .5s var(--ease), transform .7s var(--ease), filter .5s var(--ease); }
 .mid.open > .hero, .mid.open > .stage { opacity: 0; transform: scale(.96); filter: blur(8px); pointer-events: none; }
 .expand {
@@ -305,6 +306,7 @@ button, textarea { font: inherit; color: inherit; }
 .sheet-meta dt { color: var(--muted); }
 .sheet-meta dd { margin: 0; overflow-wrap: anywhere; }
 .thread { list-style: none; margin: 0; padding: 24px 32px 32px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.thread { max-width: 940px; }
 .thread li { max-width: 78ch; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px; }
 .thread p { margin: 0; white-space: pre-line; }
 .thread strong { font-weight: 700; color: var(--ink); }
@@ -330,7 +332,19 @@ button, textarea { font: inherit; color: inherit; }
 .md-table th { font-weight: 700; color: var(--muted); font-size: 12.5px; }
 .source .alarm { color: var(--sun-ink); font-weight: 600; }
 .thread li.new { animation: pop .8s var(--spring) both; transform-origin: 0 100%; }
-.thread .you { color: var(--muted); padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--sun) 75%, transparent); }
+.thread .you {
+  align-self: flex-end; max-width: min(80%, 64ch); padding: 10px 15px; border-radius: 20px 20px 6px 20px; color: var(--ink);
+  background: color-mix(in srgb, var(--sun) 15%, var(--surface-on)); border: 1px solid color-mix(in srgb, var(--sun) 40%, transparent);
+}
+.thread .you::before { content: "You"; font-size: 11.5px; font-weight: 600; color: var(--sun-ink); margin-bottom: -6px; }
+.thread .shell { align-self: flex-end; width: min(86%, 760px); max-width: none; gap: 0; }
+.thread .shell::before { content: "You ran, in this project's folder"; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-align: right; }
+.shell-out { max-height: 260px; overflow: auto; }
+.shell-state { font-weight: 600; }
+.shell-state.bad { color: var(--sun-ink); }
+.bar-row.is-shell { border-color: color-mix(in srgb, var(--work) 55%, transparent); }
+.bar-row.is-shell #prompt { font-family: var(--font-mono); font-size: 13.5px; }
+.kind { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
 .thread .tool { display: block; font: 400 12.5px/1.5 var(--font-mono); color: var(--muted); margin-top: -8px; }
 .thread .none { display: block; color: var(--muted); font-size: 13px; }
 .thread .typing { flex-direction: row; }
@@ -571,7 +585,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.8'
+const APP_VERSION = '0.1.9'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -673,7 +687,7 @@ const wordsOf = row => {
 
 // What the person typed in a turn. An editor adds notes of its own around it (the file that is open, the
 // selection), and a slash command arrives as tags; both used to hide the prompt altogether.
-const NOTE_TAGS = /<(ide_opened_file|ide_selection|ide_diagnostics|system-reminder|local-command-stdout|local-command-stderr|local-command-caveat|task-notification|command-message|user-prompt-submit-hook|bash-stdout|bash-stderr)>[\s\S]*?<\/\1>/g
+const NOTE_TAGS = /<(ide_opened_file|ide_selection|ide_diagnostics|system-reminder|local-command-stdout|local-command-stderr|local-command-caveat|task-notification|command-message|user-prompt-submit-hook|bash-stdout|bash-stderr|fleet-shell)>[\s\S]*?<\/\1>/g
 const promptOf = row => {
   const raw = wordsOf(row)
   const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(raw)?.[1]?.trim() ?? ''
@@ -785,10 +799,10 @@ const parseThread = (text, isCut) => {
       if (row.type === 'user') {
         const typed = promptOf(row)
         if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
-        entries.push({ who: 'you', text: cap(typed) })
+        entries.push({ who: 'you', text: cap(typed), at: Date.parse(row.timestamp) || 0 })
         continue
       }
-      if (words !== '') entries.push({ who: 'claude', text: cap(words) })
+      if (words !== '') entries.push({ who: 'claude', text: cap(words), at: Date.parse(row.timestamp) || 0 })
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
       for (const ran of blocks.filter(b => b?.type === 'tool_use')) {
         const what = ran.input?.description ?? ran.input?.file_path ?? ran.input?.pattern ?? ''
@@ -987,6 +1001,18 @@ const makeLive = async desktop => {
     })
     if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than 30 minutes.' }
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
+  }
+
+  // Runs a line the person typed after `!`, in the session's folder, through their own login shell so their
+  // PATH and logins apply. This is the person's command, run as them; Claude is not involved.
+  const shellRun = async (s, command) => {
+    const cwd = s.cwd && (await desktop.fs.exists(s.cwd).catch(() => false)) ? s.cwd : home
+    let code = null
+    const out = isWin
+      ? await run('cmd.exe', ['/d', '/s', '/c', command], { cwd, ms: 600000, withErr: true, onExit: c => { code = c } })
+      : await run(platform === 'darwin' ? '/bin/zsh' : '/bin/bash', ['-lc', command], { cwd, ms: 600000, withErr: true, onExit: c => { code = c } })
+    if (out === null) return { code: -1, out: 'The command did not run, or took longer than 10 minutes.', cwd }
+    return { code, out: out.length > 20000 ? `${out.slice(0, 20000)}\n… the rest is cut here` : out, cwd }
   }
 
   // The slash commands a session can take, asked of Claude Code itself with its start-up handshake: its own
@@ -1319,7 +1345,7 @@ const makeLive = async desktop => {
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -1465,7 +1491,7 @@ const renderSide = now => {
     const look = LOOK[s.tone]
     const isClosed = hidden.has(s.id)
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
-    row.name.textContent = s.project
+    row.name.replaceChildren(s.project, ...(s.app ? [el('span', 'kind', s.app)] : []))
     row.sub.textContent = s.title || s.last || look.label
     row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
@@ -1683,6 +1709,53 @@ const renderMd = text => {
   return frag
 }
 
+// ---------- commands the person ran from the bar ----------
+// A message that starts with ! is not sent to Claude: it is run in the session's folder, as in Claude Code's
+// own shell mode. What it printed is shown here, and handed to that session with the next message sent to it.
+const shellLog = new Map()
+const shellNotes = new Map()
+const runShell = (target, command) => {
+  const entry = { who: 'shell', cmd: command, out: '', code: null, at: Date.now(), isRunning: true }
+  shellLog.set(target.id, [...(shellLog.get(target.id) ?? []), entry].slice(-30))
+  state.note = `Running in ${target.cwd || 'your home folder'}…`
+  render()
+  const done = result => {
+    entry.isRunning = false
+    entry.out = result.out
+    entry.code = result.code
+    shellNotes.set(target.id, [...(shellNotes.get(target.id) ?? []), entry].slice(-6))
+    state.note = result.code === 0 ? `Done. ${target.project} is told what it printed with your next message.` : `That command failed (exit ${result.code}). Its output is in the ${target.project} conversation.`
+    sheetKey = ''
+    render()
+  }
+  if (state.mode === 'live') state.ops.shellRun(target, command).then(done, error => done({ code: -1, out: String(error?.message ?? error) }))
+  else setTimeout(() => done({ code: 0, out: 'Sample data: the command was not run.' }), 600)
+}
+const withShellNotes = (id, text) => {
+  const notes = shellNotes.get(id) ?? []
+  if (notes.length === 0) return text
+  shellNotes.delete(id)
+  const told = notes.map(n => `$ ${n.cmd}\n(exit ${n.code})\n${n.out.length > 3000 ? `${n.out.slice(0, 3000)}\n… cut` : n.out}`).join('\n\n')
+  return `<fleet-shell>\nSince your last turn I ran these commands myself in this project. They are for your information.\n\n${told}\n</fleet-shell>\n\n${text}`
+}
+const shellItem = entry => {
+  const li = el('li', 'shell')
+  const box = el('div', 'md-pre')
+  const bar = el('div', 'md-pre-bar')
+  bar.append(el('span', `shell-state${entry.code ? ' bad' : ''}`, entry.isRunning ? 'running…' : entry.code === 0 ? 'finished' : `failed, exit ${entry.code}`))
+  const cmd = el('pre')
+  cmd.append(el('code', '', `$ ${entry.cmd}`))
+  box.append(bar, cmd)
+  if (entry.out.trim() !== '') {
+    const out = el('pre', 'shell-out')
+    out.style.borderTop = '1px solid var(--line)'
+    out.append(el('code', '', entry.out.trimEnd()))
+    box.append(out)
+  }
+  li.append(box)
+  return li
+}
+
 // ---------- expanded session ----------
 
 const sheet = $('sheet')
@@ -1767,14 +1840,24 @@ const renderSheet = now => {
   $('m-name').textContent = s.name
   $('m-app').textContent = s.app || 'unknown'
   $('m-open').textContent = ago(now - s.startedAt)
-  const found = threadOf(s)
-  const key = [s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, found.isCut, isBusy].join('|')
+  const read = threadOf(s)
+  // Shell entries go where they happened: before the first message written after them.
+  const merged = [...read.entries]
+  for (const entry of shellLog.get(s.id) ?? []) {
+    const at = merged.findIndex(f => f.who !== 'shell' && (f.at ?? 0) > entry.at)
+    if (at < 0) merged.push(entry)
+    else merged.splice(at, 0, entry)
+  }
+  const found = { entries: merged, isCut: read.isCut }
+  const lastShell = (shellLog.get(s.id) ?? []).slice(-1)[0]
+  const key = [lastShell ? `${lastShell.at}${lastShell.isRunning}` : '', s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, found.isCut, isBusy].join('|')
   if (key === sheetKey) return
   const list = $('thread')
-  const isSame = sheetKey.split('|')[0] === s.id
+  const isSame = sheetKey.split('|')[1] === s.id
   const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80
   sheetKey = key
   const items = found.entries.map((f, n) => {
+    if (f.who === 'shell') return shellItem(f)
     const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
     li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
     if (f.cmd) li.append(el('code', 'tool-cmd', f.cmd))
@@ -1946,15 +2029,17 @@ const render = () => {
     isle.btn.style.order = String(i)
     isle.btn.setAttribute('aria-label', `${s.project}, ${look.label}`)
     isle.label.textContent = s.project
-    const feedKey = JSON.stringify([s.feed, isBusy])
+    const ran = (shellLog.get(s.id) ?? []).slice(-1)[0]
+    const feedNow = ran && now - ran.at < 600000 ? [...s.feed.slice(-3), { who: 'shell', text: `$ ${oneLine(ran.cmd, 90)}${ran.isRunning ? '  …' : ran.code === 0 ? '' : `  (exit ${ran.code})`}` }] : s.feed
+    const feedKey = JSON.stringify([feedNow, isBusy])
     if (feedKey !== c.feedKey) {
       const isUpdate = c.feedKey !== null
       c.feedKey = feedKey
-      const items = s.feed.length === 0
+      const items = feedNow.length === 0
         ? [el('li', 'none', 'No messages read yet.')]
-        : s.feed.map((f, n) => {
-            const li = el('li', f.who + (isUpdate && n === s.feed.length - 1 ? ' new' : ''))
-            li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.text)
+        : feedNow.map((f, n) => {
+            const li = el('li', f.who + (isUpdate && n === feedNow.length - 1 ? ' new' : ''))
+            li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'shell' ? 'You ran: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.text)
             return li
           })
       if (isBusy) {
@@ -2002,17 +2087,22 @@ const render = () => {
 
   const target = sessions.find(s => s.id === state.selected)
   $('target').className = `target ${target ? LOOK[target.tone].cls : 'off'}`
-  $('target-name').textContent = target ? target.project : 'no session'
+  $('target-name').replaceChildren(target ? target.project : 'no session', ...(target?.app ? [el('span', 'kind', target.app)] : []))
   if (targetId !== state.selected) {
     targetId = state.selected
     $('target-name').classList.remove('swap')
     void $('target-name').offsetWidth
     $('target-name').classList.add('swap')
   }
-  promptBox.placeholder = target ? `Write to ${target.project}` : 'Click a session, then write to it'
+  promptBox.placeholder = target ? `Write to ${target.project}, / for commands, ! to run a shell command` : 'Click a session, then write to it'
   const isBusy = Boolean(target) && (target.tone === 'working' || target.tone === 'shell')
-  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy)
-  $('bar-note').textContent = state.note || (state.mode === 'live'
+  const isShell = promptBox.value.trimStart().startsWith('!')
+  $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
+  $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
+  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell)
+  $('bar-note').textContent = isShell && target
+    ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
+    : state.note || (state.mode === 'live'
     ? !target ? ''
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : 'Your message runs as one more turn of that session, with the permissions saved for its project. The reply shows here; the session\'s own window shows it only after it is reopened.'
@@ -2438,6 +2528,8 @@ promptBox.addEventListener('input', () => {
   promptBox.style.height = `${Math.min(132, promptBox.scrollHeight)}px`
   commands.at = 0
   drawMenu()
+  const isShell = promptBox.value.trimStart().startsWith('!')
+  if (isShell !== $('bar').querySelector('.bar-row').classList.contains('is-shell')) render()
 })
 promptBox.addEventListener('focus', () => { if (state.selected) setSpot(state.selected) })
 promptBox.addEventListener('blur', syncFlow)
@@ -2452,6 +2544,14 @@ $('bar').addEventListener('submit', e => {
   const text = promptBox.value.trim()
   const target = state.sessions.find(s => s.id === state.selected)
   if (!target || text === '' || $('send').disabled) return
+  if (text.startsWith('!')) {
+    const command = text.slice(1).trim()
+    if (command === '') return
+    promptBox.value = ''
+    promptBox.style.height = 'auto'
+    runShell(target, command)
+    return
+  }
   if (state.mode === 'live') {
     const { id, project } = target
     state.sending.add(id)
@@ -2464,7 +2564,7 @@ $('bar').addEventListener('submit', e => {
     void $('send').offsetWidth
     $('send').classList.add('fire')
     render()
-    state.ops.sendTo(target, text).then(
+    state.ops.sendTo(target, withShellNotes(id, text)).then(
       sent => { state.note = sent.ok ? `${project} replied.` : `${project} could not take the message: ${sent.text}` },
       error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
     ).finally(() => {
