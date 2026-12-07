@@ -205,8 +205,24 @@ button, textarea { font: inherit; color: inherit; }
 .panel h2 { margin: 0 0 8px; font: 700 22px/1.2 var(--font-display); letter-spacing: -.02em; text-wrap: balance; }
 .panel p { margin: 0 0 18px; color: var(--muted); }
 
+/* Slash commands: the menu that opens above the prompt bar when the message starts with / */
+.cmd-menu {
+  position: absolute; left: 50%; bottom: calc(100% - 2px); transform: translateX(-50%); width: min(880px, calc(100% - 48px)); max-height: min(46vh, 380px);
+  overflow: hidden auto; padding: 6px; border-radius: 20px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 90%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 30px 70px -30px var(--shade);
+  -webkit-backdrop-filter: blur(30px) saturate(1.4); backdrop-filter: blur(30px) saturate(1.4);
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent; animation: menu-in .3s var(--ease) both;
+}
+@keyframes menu-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.cmd-head { padding: 8px 12px 6px; color: var(--muted); font-size: 12px; }
+.cmd-row { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: baseline; gap: 14px; width: 100%; padding: 8px 12px; border: 0; border-radius: 12px; background: transparent; text-align: left; cursor: pointer; }
+.cmd-row.on { background: var(--surface-on); }
+.cmd-name { font: 600 13px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-name i { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.cmd-about { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* Prompt bar */
-.bar { padding: 4px 24px 16px; animation: rise 1.1s var(--ease) .35s both; }
+.bar { z-index: 4; padding: 4px 24px 16px; animation: rise 1.1s var(--ease) .35s both; }
 .bar-row {
   max-width: 880px; margin: 0 auto; display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; border-radius: 26px; padding: 8px 8px 8px 18px;
   transition: border-color .6s var(--ease), box-shadow .6s var(--ease), transform .6s var(--ease);
@@ -542,6 +558,7 @@ button, textarea { font: inherit; color: inherit; }
 </div>
 
 <form class="bar" id="bar">
+  <div class="cmd-menu" id="cmd-menu" role="listbox" aria-label="Commands" hidden></div>
   <div class="bar-row glass">
     <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span></div>
     <textarea id="prompt" rows="1" aria-label="Message to the selected session" placeholder="Click a session, then write to it"></textarea>
@@ -554,7 +571,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.7'
+const APP_VERSION = '0.1.8'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -972,6 +989,61 @@ const makeLive = async desktop => {
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
   }
 
+  // The slash commands a session can take, asked of Claude Code itself with its start-up handshake: its own
+  // commands plus the person's and the project's commands, skills and plugins. No prompt is sent and nothing is saved.
+  const ownPids = new Set()
+  const commandLists = new Map()
+  const askCommands = async (cwd, via) => {
+    const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
+    return new Promise(resolve => {
+      let isDone = false
+      let buffer = ''
+      let child = null
+      const finish = value => {
+        if (isDone) return
+        isDone = true
+        clearTimeout(timer)
+        try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* already gone */ }
+        resolve(value)
+      }
+      const timer = setTimeout(() => finish(null), 15000)
+      try {
+        child = desktop.childProcess.spawn(bin, ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'],
+          { cwd, ...(via?.config ? { env: { CLAUDE_CONFIG_DIR: via.config } } : {}) })
+        Promise.resolve(child.pid).then(pid => { if (pid) ownPids.add(pid) }, () => {})
+        child.stdout.on('data', chunk => {
+          buffer += chunk
+          let at = buffer.indexOf('\n')
+          while (at >= 0) {
+            const line = buffer.slice(0, at)
+            buffer = buffer.slice(at + 1)
+            at = buffer.indexOf('\n')
+            if (!line.includes('control_response')) continue
+            try {
+              const list = JSON.parse(line).response?.response?.commands
+              if (Array.isArray(list)) {
+                finish(list.filter(c => typeof c?.name === 'string').map(c => ({
+                  name: c.name, hint: String(c.argumentHint ?? ''), about: oneLine(c.menuDescription ?? c.description ?? '', 130),
+                })))
+              }
+            } catch { /* not the answer */ }
+          }
+        })
+        child.on('error', () => finish(null))
+        child.on('close', () => finish(null))
+        child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'fleet-commands', request: { subtype: 'initialize' } })}\n`).catch(() => finish(null))
+      } catch { finish(null) }
+    })
+  }
+  const commandsFor = async s => {
+    const cwd = s.cwd && (await desktop.fs.exists(s.cwd).catch(() => false)) ? s.cwd : home
+    const had = commandLists.get(cwd)
+    if (had && Date.now() - had.at < 300000) return had.list
+    const list = await askCommands(cwd, s.via)
+    if (list) commandLists.set(cwd, { at: Date.now(), list })
+    return list
+  }
+
   const branchOf = async (cwd, now) => {
     const had = branches.get(cwd)
     if (had && now - had.at < 60000) return had.name
@@ -1019,7 +1091,7 @@ const makeLive = async desktop => {
       }
     }
     // The standalone app writes its brief with a short Claude Code run in a folder of its own; that is not one of the person's sessions.
-    return raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(r.sessionId) && !/claude-fleet-brief$/.test(r.cwd ?? ''))
+    return raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(r.sessionId) && !/claude-fleet-brief$/.test(r.cwd ?? '') && !ownPids.has(r.pid))
   }
 
   const scan = async () => {
@@ -1087,7 +1159,7 @@ const makeLive = async desktop => {
       .map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), startMs: Date.parse(m[3]) || 0, args: m[4] })).filter(q => isClaude(q.args))
     const pids = new Set(all.map(q => q.pid))
     // A session's own helper processes are not sessions, and neither is one the register already lists.
-    const tops = all.filter(q => !pids.has(q.ppid) && !knownPids.has(q.pid) && !knownPids.has(q.ppid) && !/\smcp\s+serve(\s|$)/.test(q.args))
+    const tops = all.filter(q => !pids.has(q.ppid) && !knownPids.has(q.pid) && !knownPids.has(q.ppid) && !ownPids.has(q.pid) && !/\smcp\s+serve(\s|$)/.test(q.args) )
     if (tops.length > 0) {
       const list = tops.map(q => q.pid).join(',')
       const found = await run('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', list])
@@ -1247,7 +1319,7 @@ const makeLive = async desktop => {
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2286,9 +2358,86 @@ const announce = sessions => {
 
 // ---------- prompt bar ----------
 
+// ---------- slash commands ----------
+
+const menu = $('cmd-menu')
+const SAMPLE_COMMANDS = [
+  { name: 'compact', hint: '[what to keep]', about: 'Shorten the conversation so far into a summary' },
+  { name: 'init', hint: '', about: 'Write a CLAUDE.md for this project' },
+  { name: 'code-review', hint: '', about: 'Review the changes on this branch' },
+  { name: 'security-review', hint: '', about: 'Look for security problems in the pending changes' },
+  { name: 'context', hint: '', about: 'Show what is taking up the context window' },
+]
+const commands = { key: '', list: null, shown: [], at: 0 }
+const hideMenu = () => { menu.hidden = true }
+const takeCommand = c => {
+  promptBox.value = `/${c.name} `
+  hideMenu()
+  promptBox.focus()
+  promptBox.dispatchEvent(new Event('input'))
+}
+const drawMenu = () => {
+  const target = state.sessions.find(s => s.id === state.selected)
+  const typed = /^\/(\S*)$/.exec(promptBox.value)
+  if (!typed || !target || state.mode === 'gate') return hideMenu()
+  const key = state.mode === 'live' ? `${target.cwd}|${target.via?.config ?? ''}` : 'sample'
+  if (commands.key !== key) {
+    commands.key = key
+    commands.list = state.mode === 'live' ? null : SAMPLE_COMMANDS
+    if (state.mode === 'live') {
+      state.ops.commandsFor(target).then(
+        list => { if (commands.key === key) { commands.list = list ?? []; commands.failed = list === null; drawMenu() } },
+        () => { if (commands.key === key) { commands.list = []; commands.failed = true; drawMenu() } },
+      )
+    }
+  }
+  const want = typed[1].toLowerCase()
+  const all = commands.list ?? []
+  commands.shown = [...all.filter(c => c.name.toLowerCase().startsWith(want)), ...all.filter(c => !c.name.toLowerCase().startsWith(want) && c.name.toLowerCase().includes(want))].slice(0, 80)
+  commands.at = Math.min(commands.at, Math.max(0, commands.shown.length - 1))
+  const head = el('div', 'cmd-head', commands.list === null ? `Reading the commands for ${target.project}…`
+    : commands.failed ? 'Claude Code did not give its command list. You can still type a command by hand.'
+    : commands.shown.length === 0 ? `No command matches "/${typed[1]}".`
+    : state.mode === 'sample' ? 'Sample commands. In the app this is the list from your own setup.'
+    : `Commands for ${target.project}: Claude Code's own, and the ones in your setup`)
+  menu.replaceChildren(head, ...commands.shown.map((c, i) => {
+    const row = el('button', `cmd-row${i === commands.at ? ' on' : ''}`)
+    row.type = 'button'
+    row.setAttribute('role', 'option')
+    row.setAttribute('aria-selected', String(i === commands.at))
+    const name = el('span', 'cmd-name', `/${c.name}`)
+    if (c.hint) name.append(el('i', '', c.hint))
+    row.append(name, el('span', 'cmd-about', c.about))
+    row.addEventListener('mousedown', e => { e.preventDefault(); takeCommand(c) })
+    return row
+  }))
+  menu.hidden = false
+  menu.querySelector('.cmd-row.on')?.scrollIntoView({ block: 'nearest' })
+}
+promptBox.addEventListener('keydown', e => {
+  if (menu.hidden) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const n = commands.shown.length
+    if (n > 0) commands.at = (commands.at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+    drawMenu()
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing && commands.shown.length > 0) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    takeCommand(commands.shown[commands.at])
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    hideMenu()
+  }
+})
+promptBox.addEventListener('blur', () => setTimeout(hideMenu, 120))
+
 promptBox.addEventListener('input', () => {
   promptBox.style.height = 'auto'
   promptBox.style.height = `${Math.min(132, promptBox.scrollHeight)}px`
+  commands.at = 0
+  drawMenu()
 })
 promptBox.addEventListener('focus', () => { if (state.selected) setSpot(state.selected) })
 promptBox.addEventListener('blur', syncFlow)
