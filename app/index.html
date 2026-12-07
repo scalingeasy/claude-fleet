@@ -319,7 +319,7 @@ button, textarea { font: inherit; color: inherit; }
 
 <header class="top">
   <div class="lead">
-  <div class="brand"><b aria-hidden="true"></b><span>Claude Fleet</span></div>
+  <div class="brand" id="brand"><b aria-hidden="true"></b><span>Claude Fleet</span></div>
   <div class="tally" aria-live="polite">
     <strong id="t-live">0 live</strong>
     <span id="t-working">0 working</span>
@@ -474,6 +474,8 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
+const APP_VERSION = '0.1.2'
+const RECENT_MIN = 120
 const SLACK_PREFIX = 'https://hooks.slack.com/'
 const BRIEF_SYSTEM =
   'You write a short brief for one person about their own Claude Code sessions, to read just before a meeting. ' +
@@ -646,7 +648,8 @@ const parseTail = (text, isCut) => {
   } else if (newest?.type === 'user') {
     state = /^\[Request interrupted/.test(wordsOf(newest)) ? 'idle' : 'busy'
   }
-  return { title, last, asks, state, feed: feed.slice(-4) }
+  const cwd = [...turns].reverse().find(row => typeof row.cwd === 'string' && row.cwd !== '')?.cwd ?? ''
+  return { title, last, asks, state, cwd, feed: feed.slice(-4) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -734,7 +737,8 @@ const makeLive = async desktop => {
     }
     return run('tail', ['-c', String(bytes), path], 8000)
   }
-  const pathOf = (id, cwd) => [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`].join(sep)
+  const foundAt = new Map()
+  const pathOf = (id, cwd) => foundAt.get(id) ?? [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`].join(sep)
 
   // A session's conversation, from the last megabyte of its transcript.
   const threads = new Map()
@@ -750,7 +754,7 @@ const makeLive = async desktop => {
   }
 
   const peek = async (id, cwd) => {
-    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', feed: [] }
+    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', feed: [] }
     const path = pathOf(id, cwd)
     try {
       const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
@@ -763,6 +767,7 @@ const makeLive = async desktop => {
         mtimeMs,
         birthtimeMs,
         state: found.state,
+        cwd: found.cwd || had.cwd,
         title: found.title || had.title,
         last: found.last || had.last,
         asks: found.asks,
@@ -920,7 +925,7 @@ const makeLive = async desktop => {
   // Sessions the register does not hold. Some ways of running Claude Code, an editor extension among them,
   // can leave no entry there. Each still runs as a `claude` process in its project folder and writes a
   // transcript, so: find those processes, take each one's folder, and read the newest transcripts for it.
-  const isClaude = args => /(^|\/)claude(\.exe)?(\s|$)/.test(args) || /claude-code\/cli\.js/.test(args)
+  const isClaude = args => /^(\S*\/)?claude(\s|$)/.test(args) || /native-binary\/claude(\s|$)/.test(args) || /claude-code\/cli\.js/.test(args)
   const loose = { at: 0, procs: [] }
   const looseProcs = async (knownPids, now) => {
     if (isWin) return []
@@ -949,40 +954,66 @@ const makeLive = async desktop => {
     loose.procs = tops.filter(q => q.cwd && !/claude-fleet-brief$/.test(q.cwd))
     return loose.procs
   }
+  // Transcripts written to in the last two hours, wherever they are: a session's process does not always sit in its project folder.
+  const recent = { at: 0, paths: [] }
+  const recentTranscripts = async now => {
+    if (isWin) return []
+    if (now - recent.at < 10000) return recent.paths
+    const out = await run('find', [`${root}/projects`, '-maxdepth', '2', '-name', '*.jsonl', '-mmin', `-${RECENT_MIN}`], 6000)
+    recent.at = now
+    recent.paths = (out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f))
+    return recent.paths
+  }
   const strays = async (knownPids, knownIds, now) => {
+    const procs = await looseProcs(knownPids, now)
+    if (procs.length === 0) return []
+    const picks = new Map()
     const byFolder = new Map()
-    for (const q of await looseProcs(knownPids, now)) byFolder.set(q.cwd, [...(byFolder.get(q.cwd) ?? []), q])
-    const sessions = []
-    for (const [cwd, procs] of byFolder) {
+    for (const q of procs) byFolder.set(q.cwd, [...(byFolder.get(q.cwd) ?? []), q])
+    for (const [cwd, inFolder] of byFolder) {
       const dir = [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)
-      const listed = await run('ls', ['-t', dir])
-      const ids = (listed ?? '').split('\n').filter(f => /^[A-Za-z0-9_-]+\.jsonl$/.test(f)).map(f => f.slice(0, -6)).filter(id => !knownIds.has(id))
-      for (const id of ids.slice(0, procs.length)) {
-        const seen = await peek(id, cwd)
-        const isBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
-        const tone = toneOf(isBusy ? 'busy' : 'idle', seen.asks)
-        sessions.push({
-          id,
-          name: id.slice(0, 8),
-          cwd,
-          project: cwd.split('/').filter(Boolean).pop() ?? cwd,
-          app: /vscode|cursor|windsurf|jetbrains|\.vscode/i.test(procs.map(q => q.args).join(' ')) ? 'editor' : '',
-          tone,
-          quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
-          since: seen.mtimeMs || now,
-          startedAt: seen.birthtimeMs || seen.mtimeMs || now,
-          branch: await branchOf(cwd, now),
-          title: seen.title,
-          last: seen.last,
-          feed: seen.feed,
-        })
-      }
+      const ids = ((await run('ls', ['-t', dir])) ?? '').split('\n').filter(f => /^[A-Za-z0-9_-]+\.jsonl$/.test(f)).map(f => f.slice(0, -6))
+      for (const id of ids.filter(x => !knownIds.has(x)).slice(0, inFolder.length)) picks.set(id, { path: `${dir}${sep}${id}.jsonl`, cwd, isInFolder: true })
     }
-    return sessions
+    for (const path of await recentTranscripts(now)) {
+      const id = path.split('/').pop().slice(0, -6)
+      if (!knownIds.has(id) && !picks.has(id) && !/claude-fleet-brief/.test(path)) picks.set(id, { path, cwd: '', isInFolder: false })
+    }
+    const found = []
+    for (const [id, pick] of picks) {
+      foundAt.set(id, pick.path)
+      found.push({ id, pick, seen: await peek(id, pick.cwd) })
+    }
+    // One session per process at most: those in a process's own folder first, then the most recently written.
+    found.sort((x, y) => Number(y.pick.isInFolder) - Number(x.pick.isInFolder) || y.seen.mtimeMs - x.seen.mtimeMs)
+    const isEditor = /vscode|cursor|windsurf|jetbrains/i.test(procs.map(q => q.args).join(' '))
+    const sessions = []
+    for (const { id, pick, seen } of found.slice(0, procs.length)) {
+      if (seen.size < 0) continue
+      const cwd = pick.cwd || seen.cwd
+      const isBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
+      const tone = toneOf(isBusy ? 'busy' : 'idle', seen.asks)
+      sessions.push({
+        id,
+        name: id.slice(0, 8),
+        cwd,
+        project: cwd.split('/').filter(Boolean).pop() ?? (cwd || 'unknown folder'),
+        app: isEditor ? 'editor' : '',
+        tone,
+        quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
+        since: seen.mtimeMs || now,
+        startedAt: seen.birthtimeMs || seen.mtimeMs || now,
+        branch: cwd === '' ? '' : await branchOf(cwd, now),
+        title: seen.title,
+        last: seen.last,
+        feed: seen.feed,
+      })
+    }
+    return sessions.sort((x, y) => x.startedAt - y.startedAt)
   }
   // What was found at each step of looking for sessions, for when one is missing. Holds no session content.
   const doctor = async () => {
-    const lines = []
+    const lines = [`Claude Fleet: ${APP_VERSION} on ${platform}`]
     const why = error => oneLine(error?.message ?? String(error), 140)
     const version = await run(await claudePath(), ['--version'], { ms: 8000 })
     lines.push(version === null ? 'Claude Code: the claude command did not run from this app' : `Claude Code: ${oneLine(version, 60)} (Fleet needs 2.1.224 or newer)`)
@@ -1013,13 +1044,20 @@ const makeLive = async desktop => {
       : `Running check: ${valid.filter(r => alive.has(r.pid)).length} of ${valid.length} running`)
     if (!isWin) {
       loose.at = 0
-      const procs = await looseProcs(new Set(valid.map(r => r.pid)), Date.now())
-      const folders = new Set(procs.map(q => q.cwd))
-      let withTranscript = 0
-      for (const cwd of folders) {
-        if (((await run('ls', [[root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)])) ?? '').includes('.jsonl')) withTranscript += 1
+      recent.at = 0
+      const now = Date.now()
+      const procs = await looseProcs(new Set(valid.map(r => r.pid)), now)
+      lines.push(`Claude Code processes outside the register: ${procs.length}`)
+      for (const q of procs.slice(0, 8)) {
+        const program = /extensions\/([^/]+)\//.exec(q.args)?.[1] ?? (q.args.split(/\s+--/)[0].split('/').slice(-3).join('/') || 'claude')
+        const options = (q.args.match(/\s--[a-z][a-z-]*/g) ?? []).map(o => o.trim()).slice(0, 8).join(' ')
+        const dir = [root, 'projects', q.cwd.replace(/[^A-Za-z0-9]/g, '-')].join(sep)
+        const count = ((await run('ls', [dir])) ?? '').split('\n').filter(f => f.endsWith('.jsonl')).length
+        lines.push(`  process: ${oneLine(program, 70)} ${options} | folder: ${q.cwd.split('/').slice(-2).join('/')} | transcripts there: ${count}`)
       }
-      lines.push(`Claude Code processes outside the register: ${procs.length}, in ${folders.size} folders; ${withTranscript} of those folders have a transcript`)
+      const paths = await recentTranscripts(now)
+      const folders = new Set(paths.map(f => f.split('/').slice(-2)[0]))
+      lines.push(`Transcripts written to in the last ${RECENT_MIN} minutes: ${paths.length}, in ${folders.size} folders`)
     }
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
@@ -1934,6 +1972,7 @@ document.addEventListener('keydown', e => {
   requestAnimationFrame(loop)
 }
 
+$('brand').title = `Claude Fleet ${APP_VERSION}`
 render()
 setInterval(() => { if (state.mode === 'sample' && !document.hidden) render() }, 5000)
 
