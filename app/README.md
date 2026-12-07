@@ -2,7 +2,37 @@
 
 One window that shows every Claude Code session open on this computer: a summary that moves from session to session, one dot per session, a card for each, and a bar to write to the one you pick. It reads the same files the Fleet plugin reads, so nothing has to be set up twice.
 
-The whole app is `index.html` in this folder. It is published as a Claude artifact and installed from the Claude desktop app with **Install as app** (Mac and Windows). Opened anywhere else, such as a browser, it shows five sample sessions so the layout can be judged without installing.
+It is a standalone app for Mac and Windows. It does not need the Claude desktop app, only Claude Code itself.
+
+## Download and install
+
+The installers are built by GitHub on every change to this folder. Open the repository's **Actions** tab, pick the newest green **Desktop app** run, and download from **Artifacts** at the bottom of the page:
+
+- `claude-fleet-macOS`: holds two `.dmg` files. Take `arm64` for a Mac with Apple silicon (M1 or newer), `x64` for an Intel Mac.
+- `claude-fleet-Windows`: holds one `.exe` installer.
+
+The builds are not signed with a paid Apple or Microsoft certificate, so each system warns once:
+
+- **Mac**: open the `.dmg`, drag Claude Fleet to Applications, then right-click the app and choose Open. If macOS still refuses, go to System Settings, Privacy & Security, and click Open Anyway.
+- **Windows**: run the `.exe`. On the blue SmartScreen box click More info, then Run anyway.
+
+## Run it from source
+
+```
+cd app
+npm install
+npm start
+```
+
+`npm run dist` builds the installer for the system it runs on, into `app/dist`.
+
+## How it is put together
+
+- `index.html` is the whole interface and all of its logic.
+- `preload.js` gives the page access to this computer: files under `~/.claude`, and the commands listed below.
+- `main.js` opens the window.
+
+The same `index.html` also runs as a Claude artifact, where the Claude desktop app supplies what `preload.js` supplies here. Opened in a plain browser it shows five sample sessions.
 
 ## What it does
 
@@ -35,12 +65,10 @@ The three "not yet" rows about messages wait on one thing: only the plugin can d
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
 - Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, and `claude --bg` to start a session.
-- Writing the brief sends the recent part of each conversation to Claude through the signed-in claude.ai account.
+- Writing the brief runs `claude -p` once, which sends the recent part of each conversation to Claude through your Claude Code account.
 
-The app asks once for file access when installed. Without it, it shows nothing from this computer.
+## Tested
 
-## Changing it
+On Linux, against real session files with running processes: the session list, states, quiet warning, branch, where each session runs, the full conversation, the doctor, and saving the daily update time. A session whose process had ended was left out.
 
-Edit `index.html` and publish it again to the same artifact. There is no build step and no dependency.
-
-Not yet tested on a real machine: reading live sessions, starting a session, the Slack calls, and everything on Windows.
+Not yet run on a real Mac or Windows machine, and not yet tried at all: starting a session, the Slack calls, and the brief written by Claude.

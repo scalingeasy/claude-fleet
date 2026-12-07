@@ -78,9 +78,9 @@ button, textarea { font: inherit; color: inherit; }
 @keyframes fade { from { opacity: 0; } }
 
 /* Header */
-.top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; app-region: drag; animation: fade 1.2s var(--ease) both; }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; -webkit-app-region: drag; app-region: drag; animation: fade 1.2s var(--ease) both; }
 .mac .top { padding-left: 92px; }
-.top button { app-region: no-drag; }
+.top button, .top .seg { -webkit-app-region: no-drag; app-region: no-drag; }
 .lead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
 .brand b { width: 18px; height: 18px; border-radius: 6px; background: var(--sun); box-shadow: inset 0 0 0 5px var(--sun), inset 0 0 0 9px var(--on-sun); }
@@ -864,7 +864,8 @@ const makeLive = async desktop => {
     for (const file of files) {
       try { raws.push(JSON.parse(await desktop.fs.readFile(`${dir}${sep}${file.name}`, 'utf8'))) } catch { /* being rewritten */ }
     }
-    const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(r.sessionId))
+    // The standalone app writes its brief with a short Claude Code run in a folder of its own; that is not one of the person's sessions.
+    const valid = raws.filter(r => typeof r.pid === 'number' && typeof r.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(r.sessionId) && !/claude-fleet-brief$/.test(r.cwd ?? ''))
     const alive = await alivePids(valid.map(r => r.pid))
     // A session counted in another process space (a container, a remote host) cannot be checked from here, so it is listed as its file says.
     const domainOf = r => r.pidDomain ?? ''

@@ -83,7 +83,7 @@ To share it, create an incoming webhook for the team's channel and run `/fleet d
 
 ## Desktop app
 
-Claude Fleet also comes as a desktop app for Mac and Windows: one window with every session as a card, a summary that moves from session to session, and a bar to write to the one you pick. It reads the same files as the plugin and shares its Slack and daily-update settings. It lives in [`app/`](app/README.md), which lists what it covers and what it does not yet.
+Claude Fleet also comes as a desktop app for Mac and Windows: one window with every session as a card, a summary that moves from session to session, and a bar to write to the one you pick. It reads the same files as the plugin and shares its Slack and daily-update settings. It needs only Claude Code, not the Claude desktop app. [`app/`](app/README.md) says how to download it, what it covers and what it does not yet.
 
 ## Approvals
 

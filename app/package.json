@@ -1,0 +1,37 @@
+{
+  "name": "claude-fleet",
+  "productName": "Claude Fleet",
+  "version": "0.1.0",
+  "description": "Every Claude Code session on this computer in one window",
+  "author": "Scaling Easy",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.scalingeasy.claudefleet",
+    "productName": "Claude Fleet",
+    "files": ["main.js", "preload.js", "index.html"],
+    "directories": { "buildResources": "build", "output": "dist" },
+    "artifactName": "Claude-Fleet-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "nsis": { "oneClick": true, "perMachine": false },
+    "linux": { "target": ["AppImage"], "category": "Development" }
+  }
+}
