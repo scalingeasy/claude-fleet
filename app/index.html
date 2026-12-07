@@ -255,11 +255,35 @@ button, textarea { font: inherit; color: inherit; }
 .sheet-meta dt { color: var(--muted); }
 .sheet-meta dd { margin: 0; overflow-wrap: anywhere; }
 .thread { list-style: none; margin: 0; padding: 24px 32px 32px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.thread li { max-width: 76ch; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.55; }
+.thread li { max-width: 78ch; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px; }
+.thread p { margin: 0; white-space: pre-line; }
+.thread strong { font-weight: 700; color: var(--ink); }
+.md-h { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; margin-top: 6px; }
+.md-h1 { font-size: 20px; } .md-h2 { font-size: 17px; } .md-h3 { font-size: 15px; }
+.md-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.md-list li { display: list-item; max-width: none; font-size: inherit; }
+.md-list li > * + * { margin-top: 8px; }
+.md-list li > .md-list, .md-list li > .md-pre, .md-list li > p { margin-top: 8px; }
+.md-code { font: 400 .88em var(--font-mono); background: var(--surface-on); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
+.md-pre { border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--bg) 62%, transparent); overflow: hidden; max-width: 100%; }
+.md-pre-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.md-copy { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 2px 11px; font-size: 12px; color: var(--muted); cursor: pointer; transition: color .3s var(--ease), background .3s var(--ease), transform .4s var(--spring); }
+.md-copy:hover { color: var(--ink); background: var(--surface-on); }
+.md-copy:active { transform: scale(.94); }
+.md-pre pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 400 13px/1.55 var(--font-mono); white-space: pre; scrollbar-width: thin; }
+.md-quote { margin: 0; padding-left: 14px; border-left: 2px solid var(--line); color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+.md-hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.md-link { color: var(--sun-ink); text-underline-offset: 3px; }
+.md-table-wrap { overflow-x: auto; max-width: 100%; }
+.md-table { border-collapse: collapse; font-size: 14px; }
+.md-table th, .md-table td { text-align: left; vertical-align: top; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.md-table th { font-weight: 700; color: var(--muted); font-size: 12.5px; }
+.source .alarm { color: var(--sun-ink); font-weight: 600; }
 .thread li.new { animation: pop .8s var(--spring) both; transform-origin: 0 100%; }
 .thread .you { color: var(--muted); padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--sun) 75%, transparent); }
-.thread .tool { font: 400 12.5px/1.5 var(--font-mono); color: var(--muted); white-space: normal; margin-top: -8px; }
-.thread .none { color: var(--muted); font-size: 13px; }
+.thread .tool { display: block; font: 400 12.5px/1.5 var(--font-mono); color: var(--muted); margin-top: -8px; }
+.thread .none { display: block; color: var(--muted); font-size: 13px; }
+.thread .typing { flex-direction: row; }
 
 /* Header actions and the tool panel (new session, brief, Slack and alerts) */
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; gap: 2px; box-shadow: inset 0 1px 0 var(--edge); }
@@ -488,7 +512,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.1.4'
+const APP_VERSION = '0.1.5'
 const RECENT_MIN = 120
 const SLACK_PREFIX = 'https://hooks.slack.com/'
 const BRIEF_SYSTEM =
@@ -869,8 +893,8 @@ const makeLive = async desktop => {
     if (!(await desktop.fs.exists(cwd).catch(() => false))) return { ok: false, text: `There is no folder at ${cwd}.` }
     const out = await run(await claudePath(), ['--bg', task], { cwd, ms: 60000, withErr: true })
     if (out === null) return { ok: false, text: 'The claude command did not run. Check that Claude Code is installed on this computer.' }
-    const made = /backgrounded · (\S+) · (.+)/.exec(out)
-    if (made) return { ok: true, text: `Started "${made[2].trim()}". It shows here in a few seconds. To open it in a terminal: claude attach ${made[1]}` }
+    const made = /backgrounded\s*·\s*([A-Za-z0-9_-]+)/.exec(out)
+    if (made) return { ok: true, text: `Started. It shows here in a few seconds. To open it in a terminal: claude attach ${made[1]}` }
     if (/not trusted/i.test(out)) return { ok: false, text: `${cwd} is not a trusted folder yet. Open Claude Code in it once and accept the prompt, then try again.` }
     return { ok: false, text: `Could not start a session: ${oneLine(out, 200) || 'the command printed nothing'}` }
   }
@@ -980,7 +1004,13 @@ const makeLive = async desktop => {
     try {
       sessions.push(...await strays(new Set(valid.map(r => r.pid)), new Set(valid.map(r => r.sessionId)), now))
     } catch { /* the register's sessions still show */ }
-    return sessions
+    const one = new Map()
+    for (const s of sessions) {
+      const had = one.get(s.id)
+      const isBetter = !had || (s.tone === 'working') > (had.tone === 'working') || ((s.tone === 'working') === (had.tone === 'working') && s.since > had.since)
+      if (isBetter) one.set(s.id, had ? { ...s, startedAt: Math.min(s.startedAt, had.startedAt), name: had.name.length <= s.name.length ? had.name : s.name } : s)
+    }
+    return [...one.values()].sort((x, y) => x.startedAt - y.startedAt || (x.id < y.id ? -1 : 1))
   }
 
   // ---- Sessions the register does not hold ----
@@ -1242,6 +1272,7 @@ let heroTimer = 0
 let flow = null
 let flowId = ''
 let targetId = ''
+let lastOrder = ''
 
 // The summary moves on by itself; it waits while you point at a card or write.
 const isHeld = () => hovered !== '' || state.open !== '' || state.tool !== '' || document.activeElement === promptBox
@@ -1273,6 +1304,165 @@ const select = id => {
   state.note = ''
   setSpot(id)
   cols.get(id)?.wrap.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
+}
+
+// ---------- text as the session wrote it ----------
+// Claude Code writes Markdown. This draws it the way an editor's chat panel does, built node by node, so
+// nothing in a conversation is ever treated as markup.
+
+const inlineMd = text => {
+  const out = []
+  const re = /(`+)([^`]+?)\1|\*\*([^*]+?)\*\*|__([^_]+?)__|\*([^*\s][^*]*?)\*|(?<![A-Za-z0-9])_([^_\s][^_]*?)_(?![A-Za-z0-9])|~~([^~]+?)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g
+  let last = 0
+  let m
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index))
+    if (m[2] !== undefined) out.push(el('code', 'md-code', m[2]))
+    else if (m[3] ?? m[4]) { const b = el('strong'); b.append(...inlineMd(m[3] ?? m[4])); out.push(b) }
+    else if (m[5] ?? m[6]) { const i = el('em'); i.append(...inlineMd(m[5] ?? m[6])); out.push(i) }
+    else if (m[7]) out.push(el('del', '', m[7]))
+    else {
+      const a = el('a', 'md-link', m[8])
+      a.href = m[9]
+      a.target = '_blank'
+      a.rel = 'noopener'
+      out.push(a)
+    }
+    last = re.lastIndex
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+const codeBlock = (code, lang) => {
+  const box = el('div', 'md-pre')
+  const bar = el('div', 'md-pre-bar')
+  const copy = el('button', 'md-copy', 'Copy')
+  copy.type = 'button'
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      copy.textContent = 'Copied'
+    } catch { copy.textContent = 'Select and copy' }
+    setTimeout(() => { copy.textContent = 'Copy' }, 1600)
+  })
+  bar.append(el('span', '', lang || 'command'), copy)
+  const pre = el('pre')
+  pre.append(el('code', '', code))
+  box.append(bar, pre)
+  return box
+}
+const indentOf = line => /^\s*/.exec(line)[0].length
+const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
+const renderMd = text => {
+  const frag = document.createDocumentFragment()
+  const lines = String(text).replace(/\r/g, '').split('\n')
+  const para = []
+  const flush = () => {
+    if (para.length === 0) return
+    const p = el('p')
+    p.append(...inlineMd(para.join('\n')))
+    frag.append(p)
+    para.length = 0
+  }
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    const fence = /^\s*(```+|~~~+)\s*([\w+#.-]*)\s*$/.exec(line)
+    if (fence) {
+      flush()
+      const body = []
+      i += 1
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) { body.push(lines[i]); i += 1 }
+      i += 1
+      const cut = Math.min(...body.filter(l => l.trim() !== '').map(indentOf), indentOf(line))
+      frag.append(codeBlock(body.map(l => l.slice(cut)).join('\n'), fence[2]))
+      continue
+    }
+    if (line.trim() === '') { flush(); i += 1; continue }
+    const head = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
+    if (head) {
+      flush()
+      const h = el('div', `md-h md-h${Math.min(3, head[1].length)}`)
+      h.setAttribute('role', 'heading')
+      h.append(...inlineMd(head[2]))
+      frag.append(h)
+      i += 1
+      continue
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); frag.append(el('hr', 'md-hr')); i += 1; continue }
+    if (/^\s{0,3}>/.test(line)) {
+      flush()
+      const inner = []
+      while (i < lines.length && /^\s{0,3}>/.test(lines[i])) { inner.push(lines[i].replace(/^\s{0,3}>\s?/, '')); i += 1 }
+      const quote = el('blockquote', 'md-quote')
+      quote.append(renderMd(inner.join('\n')))
+      frag.append(quote)
+      continue
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] ?? '')) {
+      flush()
+      const cells = row => row.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+      const table = el('table', 'md-table')
+      const top = el('tr')
+      for (const c of cells(line)) { const th = el('th'); th.append(...inlineMd(c)); top.append(th) }
+      table.append(top)
+      i += 2
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        const tr = el('tr')
+        for (const c of cells(lines[i])) { const td = el('td'); td.append(...inlineMd(c)); tr.append(td) }
+        table.append(tr)
+        i += 1
+      }
+      const wrap = el('div', 'md-table-wrap')
+      wrap.append(table)
+      frag.append(wrap)
+      continue
+    }
+    const first = LIST_ITEM.exec(line)
+    if (first) {
+      flush()
+      const base = first[1].length
+      const isOrdered = /\d/.test(first[2])
+      const list = el(isOrdered ? 'ol' : 'ul', 'md-list')
+      if (isOrdered) list.start = parseInt(first[2], 10) || 1
+      while (i < lines.length) {
+        const item = LIST_ITEM.exec(lines[i])
+        if (!item || item[1].length > base + 1 || item[1].length < base || /\d/.test(item[2]) !== isOrdered) {
+          // a blank line between two items of the same list does not end it
+          const next = LIST_ITEM.exec(lines[i + 1] ?? '')
+          if (lines[i].trim() === '' && next && next[1].length === base && /\d/.test(next[2]) === isOrdered) { i += 1; continue }
+          break
+        }
+        i += 1
+        const rest = []
+        while (i < lines.length) {
+          const l = lines[i]
+          if (l.trim() === '') {
+            if ((lines[i + 1] ?? '').trim() !== '' && indentOf(lines[i + 1]) > base) { rest.push(''); i += 1; continue }
+            break
+          }
+          if (indentOf(l) <= base) break
+          rest.push(l)
+          i += 1
+        }
+        const li = el('li')
+        const cut = Math.min(...rest.filter(l => l.trim() !== '').map(indentOf), 99)
+        const more = rest.map(l => l.slice(Math.min(cut, indentOf(l))))
+        // text that simply runs on belongs to the item's own line
+        const run = []
+        while (more.length > 0 && more[0].trim() !== '' && !LIST_ITEM.test(more[0]) && !/^\s*(```|~~~|>|#|\|)/.test(more[0])) run.push(more.shift())
+        li.append(...inlineMd([item[3], ...run].join('\n')))
+        if (more.some(l => l.trim() !== '')) li.append(renderMd(more.join('\n')))
+        list.append(li)
+      }
+      frag.append(list)
+      continue
+    }
+    para.push(line)
+    i += 1
+  }
+  flush()
+  return frag
 }
 
 // ---------- expanded session ----------
@@ -1367,7 +1557,7 @@ const renderSheet = now => {
   sheetKey = key
   const items = found.entries.map((f, n) => {
     const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
-    li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.text)
+    li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
     return li
   })
   if (found.isCut) items.unshift(el('li', 'none', state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…'))
@@ -1500,8 +1690,12 @@ const render = () => {
     cols.delete(id)
     isles.delete(id)
   }
+  const order = sessions.map(s => s.id).join(' ')
+  const isMoved = order !== lastOrder && lastOrder !== ''
+  const before = isMoved && !still.matches ? new Map([...cols].map(([id, c]) => [id, c.wrap.getBoundingClientRect().left])) : null
+  lastOrder = order
   sessions.forEach((s, i) => {
-    const c = cols.get(s.id) ?? makeCol(s, i)
+    const c = cols.get(s.id) ?? makeCol(s, isMoved ? 0 : i)
     const isle = isles.get(s.id) ?? makeIsle(s)
     cols.set(s.id, c)
     isles.set(s.id, isle)
@@ -1544,6 +1738,15 @@ const render = () => {
       c.feed.replaceChildren(...items)
     }
   })
+
+  if (before) {
+    for (const [id, c] of cols) {
+      const was = before.get(id)
+      if (was === undefined) continue
+      const dx = was - c.wrap.getBoundingClientRect().left
+      if (Math.abs(dx) > 1) c.wrap.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.22, 1, .36, 1)' })
+    }
+  }
 
   const isGate = state.mode === 'gate'
   for (const btn of $('tools').children) {
@@ -2173,7 +2376,11 @@ const startLive = async desktop => {
       for (const s of state.sessions) if (state.sending.has(s.id)) s.tone = 'working'
       announce(state.sessions)
       if (state.open) await loadThread(state.open, true)
-      $('src-note').textContent = `Reading ~/.claude · every ${POLL_MS / 1000}s`
+      const isSignedOut = state.sessions.some(s => /Login reached its time limit|Failed to authenticate|Please run \/login/i.test(s.last))
+      $('src-note').textContent = isSignedOut
+        ? 'Claude Code is signed out on this computer. Run "claude auth login" in Terminal, then try again.'
+        : `Reading ~/.claude · every ${POLL_MS / 1000}s`
+      $('src-note').classList.toggle('alarm', isSignedOut)
     } catch (error) {
       $('src-note').textContent = `Could not read the session files: ${error?.message ?? error}`
     } finally {
