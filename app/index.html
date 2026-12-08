@@ -804,7 +804,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.9'
+const APP_VERSION = '0.3.10'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1097,6 +1097,7 @@ const makeLive = async desktop => {
     family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), args: m[3] }]))
     return family.map
   }
+  const isJob = id => desktop.fs.exists(`${root}${sep}jobs${sep}${id.slice(0, 8)}`).catch(() => false)
   const whereRuns = async (pid, tty, entrypoint) => {
     if (tty) return 'terminal'
     const map = await parentsOf()
@@ -1625,6 +1626,23 @@ exit 0
   }
   // Stops whatever a session is doing now. A turn run from here is broken off directly; a terminal session
   // gets the Esc key; a turn running inside an editor can only be stopped there.
+  // Ends a background session that has no window to stop it in: its process is asked to quit, then made to.
+  // The conversation stays on disk and can be resumed.
+  const end = async s => {
+    const found = new Set(s.pid ? [s.pid] : [])
+    if (!isWin && /^[\w-]{8,}$/.test(s.id)) {
+      for (const pattern of [s.id, `jobs/${s.id.slice(0, 8)}`]) {
+        for (const line of ((await run('pgrep', ['-f', pattern])) ?? '').split('\n')) if (Number(line) > 1) found.add(Number(line))
+      }
+    }
+    const pids = [...found].filter(pid => !ownPids.has(pid))
+    if (pids.length === 0) return { ok: false, text: 'its process was not found, so it may have ended already.' }
+    await run('kill', ['-INT', ...pids.map(String)])
+    await new Promise(resolve => setTimeout(resolve, 2500))
+    const left = await alivePids(pids)
+    if (left && left.size > 0) await run('kill', ['-TERM', ...[...left].map(String)])
+    return { ok: true, text: 'Ended. Its conversation is kept.' }
+  }
   const turnStreams = new Map()
   const stop = async s => {
     const stream = isOwned(s.id) ? owned.get(s.id).stream : turnStreams.get(s.id)
@@ -1644,6 +1662,7 @@ exit 0
       }
       return { ok: false, text: 'press Esc in its terminal. This app can send Esc to tmux and iTerm only.' }
     }
+    if (s.app === 'background job' || /^background|^a script/.test(s.app ?? '')) return { ok: false, canEnd: true, text: 'it runs in the background with no window.' }
     return { ok: false, text: s.app === 'editor' ? 'this turn was started in the editor, so stop it there. Turns you send from here can be stopped here.' : 'it was not started from here, so stop it in its own window.' }
   }
 
@@ -1784,7 +1803,7 @@ exit 0
       if (raw.fleetRoot !== root) foundAt.set(raw.sessionId, [raw.fleetRoot, 'projects', slug(cwd), `${raw.sessionId}.jsonl`].join(sep))
       const seen = await peek(raw.sessionId, cwd)
       const tone = toneOf(status, seen.asks)
-      const app = appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
+      const app = (!ttys.get(raw.pid) && await isJob(raw.sessionId) ? 'background job' : '') || appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
       const label = labelOf(raw, app)
       return {
         id: raw.sessionId,
@@ -1946,7 +1965,7 @@ exit 0
         name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
         project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
-        app: isOwned(id) ? 'this app' : appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
+        app: isOwned(id) ? 'this app' : (await isJob(id) ? 'background job' : '') || appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
@@ -2008,7 +2027,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2464,7 +2483,23 @@ $('new-effort').addEventListener('change', e => setPick('new', { effort: e.targe
 $('stop').addEventListener('click', async () => {
   const target = state.sessions.find(s => s.id === state.selected)
   if (!target || !state.ops?.stop) return
+  const stopBtn = $('stop')
+  if (stopBtn.dataset.end === target.id) {
+    stopBtn.dataset.end = ''
+    const ended = await state.ops.end(target).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+    state.note = ended.ok ? `${target.project}: ${ended.text}` : `Could not end ${target.project}: ${ended.text}`
+    state.rescan?.()
+    render()
+    return
+  }
   const done = await state.ops.stop(target).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  if (done.canEnd) {
+    stopBtn.dataset.end = target.id
+    setTimeout(() => { if (stopBtn.dataset.end === target.id) stopBtn.dataset.end = '' }, 8000)
+    state.note = `${nameOf(target)} runs in the background with no window. Click Stop again to end it; its conversation is kept.`
+    render()
+    return
+  }
   state.note = done.ok ? `${target.project}: ${done.text}` : `Could not stop ${target.project} from here: ${done.text}`
   render()
 })
