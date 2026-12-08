@@ -328,6 +328,12 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .side-row.closed .side-item { opacity: .5; }
 .side-label { order: 1; display: flex; align-items: center; justify-content: space-between; padding: 12px 6px 4px 10px; color: var(--muted); font-size: 12px; }
 .side-clear { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 999px; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
+.side-fold { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 3px 8px 3px 2px; border-radius: 999px; cursor: pointer; }
+.side-fold:hover { color: var(--ink); }
+.side-chev { display: inline-block; font-size: 13px; transition: transform .3s var(--ease); }
+.folded .side-chev { transform: rotate(-90deg); }
+.side-count { opacity: .7; }
+.folded .side-row.closed { display: none; }
 .side-clear:hover { background: var(--surface-on); color: var(--ink); }
 .side-del { display: none; margin-left: -6px; }
 .side-row.closed .side-del { display: grid; }
@@ -794,7 +800,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.7'
+const APP_VERSION = '0.3.8'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2141,10 +2147,28 @@ const renderSide = now => {
     clear.type = 'button'
     clear.title = 'Remove every closed session from this list. None is stopped and nothing is deleted.'
     clear.addEventListener('click', () => dismiss(state.sessions.filter(x => hidden.has(x.id)).map(x => x.id)))
-    label.append(el('span', '', 'Closed'), clear)
+    const fold = el('button', 'side-fold')
+    fold.type = 'button'
+    fold.id = 'side-fold'
+    fold.append(el('span', 'side-chev', '▾'), el('span', '', 'Closed'), el('span', 'side-count', ''))
+    fold.addEventListener('click', () => {
+      const isFolded = !$('side-list').classList.contains('folded')
+      try { localStorage.setItem('fleet-closed-folded', isFolded ? '1' : '') } catch { /* not kept */ }
+      renderSide()
+    })
+    label.append(fold, clear)
     $('side-list').append(label)
   }
-  if (label) label.hidden = !hasClosed
+  if (label) {
+    label.hidden = !hasClosed
+    let isFolded = false
+    try { isFolded = localStorage.getItem('fleet-closed-folded') === '1' } catch { /* stays open */ }
+    $('side-list').classList.toggle('folded', isFolded && hasClosed)
+    const fold = $('side-fold')
+    fold.setAttribute('aria-expanded', String(!isFolded))
+    fold.title = isFolded ? 'Show the closed sessions' : 'Hide the closed sessions'
+    fold.querySelector('.side-count').textContent = String(all.filter(s => hidden.has(s.id)).length)
+  }
 }
 $('side-toggle').addEventListener('click', () => {
   const isShut = $('side').classList.toggle('shut')
