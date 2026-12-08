@@ -195,14 +195,16 @@ button, textarea { font: inherit; color: inherit; }
 }
 @keyframes sweep { from { background-position: -100% 0; } to { background-position: 200% 0; } }
 .card-top { display: flex; align-items: baseline; gap: 10px; }
-.card-proj { margin: 0; font: 700 18px/1.2 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.card-proj { margin: 0; font: 700 16.5px/1.25 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .key { flex: none; color: var(--muted); opacity: .55; font-size: 12px; font-variant-numeric: tabular-nums; transition: color .5s var(--ease), opacity .5s var(--ease); }
 .col-on .key { color: var(--sun-ink); opacity: 1; }
 .card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: -4px; }
 .card-state b, .card-state span { white-space: nowrap; }
 .card-state b { color: var(--c, var(--muted)); font-weight: 600; transition: color .6s var(--ease); }
-.card-app { margin-left: auto; opacity: .75; }
-.card-branch { min-width: 0; margin-top: -6px; color: var(--muted); font: 400 11.5px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-app { margin-left: auto; display: flex; align-items: center; min-width: 0; }
+.card-branch { min-width: 0; margin-top: -4px; display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.card-branch .kind { margin-left: 4px; }
+.card-git { margin-left: auto; min-width: 0; font: 400 11.5px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed {
   list-style: none; margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 11px; flex: 1; min-height: 0;
   overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
@@ -413,6 +415,11 @@ button, textarea { font: inherit; color: inherit; }
 .bar-row.is-shell { border-color: color-mix(in srgb, var(--work) 55%, transparent); }
 .bar-row.is-shell #prompt { font-family: var(--font-mono); font-size: 13.5px; }
 .kind { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.tag-proj { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--work) 45%, transparent); color: var(--ink); background: color-mix(in srgb, var(--work) 14%, transparent); border-radius: 999px; padding: 0 9px; font: 600 11.5px/1.7 var(--font-ui); letter-spacing: 0; }
+.card-proj { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.side-sub { display: flex; align-items: center; gap: 6px; }
+.side-sub .tag-proj { font-size: 10.5px; padding: 0 7px; }
+.sheet-head .tag-proj { font-size: 12.5px; }
 .thread .tool { display: block; font: 400 12.5px/1.5 var(--font-mono); color: var(--muted); margin-top: -8px; }
 .thread .none { display: block; color: var(--muted); font-size: 13px; }
 .thread .typing { flex-direction: row; }
@@ -769,7 +776,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.0'
+const APP_VERSION = '0.3.1'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1976,8 +1983,8 @@ const renderSide = now => {
     const look = LOOK[s.tone]
     const isClosed = hidden.has(s.id)
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
-    row.name.replaceChildren(s.project, ...(s.app ? [el('span', 'kind', s.app)] : []))
-    row.sub.textContent = s.title || s.last || look.label
+    row.name.textContent = nameOf(s)
+    row.sub.replaceChildren(projectTag(s), el('span', '', s.app || look.label))
     row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
       row.isClosed = isClosed
@@ -2199,6 +2206,11 @@ const renderMd = text => {
   return frag
 }
 
+// A session's name is what it is about: the title Claude gave it, else what was first asked, else its folder.
+// Several sessions in one project are then told apart at a glance, and the project shows as a tag.
+const nameOf = s => s.title || s.ask || s.project
+const projectTag = s => el('span', 'tag-proj', s.project)
+
 // ---------- where you work ----------
 // Each session already says where it runs. Two things are a matter of preference, and are remembered:
 // where a new session starts, and whether a message to an editor session is handed to the editor (it shows
@@ -2309,7 +2321,8 @@ const summaryOf = s => {
   const isBusy = s.tone === 'working' || s.tone === 'shell'
   const rows = []
   const goal = ai?.goal || s.title || s.ask || 'No request read yet.'
-  rows.push({ k: 'Goal', v: goal })
+  // a goal that only repeats the card's own name adds nothing
+  if (goal !== nameOf(s)) rows.push({ k: 'Goal', v: goal })
   if (ai?.done) rows.push({ k: 'Done', v: ai.done })
   else if (!isWaiting && s.last && !isBusy) rows.push({ k: 'Done', v: s.last })
   if (isWaiting) rows.push({ k: 'Waiting on you', v: s.last || ai?.next || 'It stopped to ask you something.', cls: 'wait' })
@@ -2489,11 +2502,11 @@ const renderSheet = now => {
   }
   const look = LOOK[s.tone]
   const isBusy = s.tone === 'working' || s.tone === 'shell'
-  $('sheet-proj').textContent = s.project
+  $('sheet-proj').textContent = nameOf(s)
   $('sheet-state').className = `card-state ${look.cls}`
   $('sheet-word').textContent = look.label
   $('sheet-since').textContent = `for ${ago(now - s.since)}`
-  $('sheet-title').textContent = s.title || s.ask || 'No title yet'
+  $('sheet-title').replaceChildren(projectTag(s))
   $('m-folder').textContent = s.cwd || 'unknown'
   $('m-branch').textContent = s.branch || 'none'
   $('m-name').textContent = s.name
@@ -2670,20 +2683,19 @@ const render = () => {
     const isBusy = s.tone === 'working' || s.tone === 'shell'
     c.wrap.style.gridColumn = String(i + 1)
     c.wrap.className = `cardwrap ${look.cls}${isOn ? ' col-on' : ''}${s.id === state.spot ? ' spot' : ''}${isBusy ? ' busy' : ''}${s.quietMs > 0 ? ' quiet-mark' : ''}${leaving.has(s.id) ? ' leaving' : ''}`
-    c.name.textContent = s.project
+    c.name.textContent = nameOf(s)
     c.key.textContent = i < 9 ? String(i + 1) : ''
     c.stateWord.textContent = look.label
     c.since.textContent = s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
-    c.where.textContent = s.app
-    c.branch.textContent = s.branch
-    c.branch.hidden = s.branch === ''
+    c.where.textContent = ''
+    c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', s.app)] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
-    c.card.setAttribute('aria-label', `${s.project}, ${look.label}. Write to this session.`)
+    c.card.setAttribute('aria-label', `${nameOf(s)}, in ${s.project}, ${look.label}. Write to this session.`)
     isle.btn.className = `isl ${look.cls}${s.id === state.spot ? ' on' : ''}`
     isle.btn.style.order = String(i)
     isle.btn.setAttribute('aria-label', `${s.project}, ${look.label}`)
-    isle.label.textContent = s.project
+    isle.label.textContent = nameOf(s)
     const ran = (shellLog.get(s.id) ?? []).slice(-1)[0]
     const sum = summaryOf(s)
     const rows = ran && now - ran.at < 600000
@@ -2753,14 +2765,14 @@ const render = () => {
 
   const target = sessions.find(s => s.id === state.selected)
   $('target').className = `target ${target ? LOOK[target.tone].cls : 'off'}`
-  $('target-name').replaceChildren(target ? target.project : 'no session', ...(target?.app ? [el('span', 'kind', target.app)] : []))
+  $('target-name').replaceChildren(target ? oneLine(nameOf(target), 46) : 'no session', ...(target ? [el('span', 'kind', [target.project, target.app].filter(Boolean).join(', '))] : []))
   if (targetId !== state.selected) {
     targetId = state.selected
     $('target-name').classList.remove('swap')
     void $('target-name').offsetWidth
     $('target-name').classList.add('swap')
   }
-  promptBox.placeholder = target ? `Write to ${target.project}, / for commands, ! to run a shell command` : 'Click a session, then write to it'
+  promptBox.placeholder = target ? 'Write a message, / for commands, ! to run a shell command' : 'Click a session, then write to it'
   const isBusy = Boolean(target) && (target.tone === 'working' || target.tone === 'shell')
   const isShell = promptBox.value.trimStart().startsWith('!')
   const route = routeOf(target)
