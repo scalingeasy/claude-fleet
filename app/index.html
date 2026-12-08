@@ -246,6 +246,20 @@ button, textarea { font: inherit; color: inherit; }
 .approve h2 { margin: 0; font: 700 18px/1.25 var(--font-display); letter-spacing: -.01em; }
 .approve .md-pre pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
 
+/* Help */
+.help-btn { width: 28px; height: 28px; font-weight: 700; font-size: 14px; }
+.help-btn:hover { transform: scale(1.1); }
+.help-lead { margin: 0 0 4px; font-size: 16px; text-wrap: balance; }
+.help ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.help ul + ul { margin-top: 4px; }
+.help li { display: flex; align-items: baseline; gap: 8px; color: var(--muted); }
+.help li b { color: var(--ink); font-weight: 600; flex: none; }
+.help-dot { flex: none; display: inline-grid; place-items: center; width: 16px; align-self: center; }
+.help .md-table { width: 100%; }
+.help .md-table td { color: var(--muted); }
+.help .md-table td b { color: var(--ink); font-weight: 600; }
+.tool:has(#f-help:not([hidden])) { max-width: 760px; }
+
 /* How the message will travel, and the choice of where a new session starts */
 .via { align-self: center; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 11px; font-size: 12px; white-space: nowrap; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
 .via:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
@@ -487,6 +501,7 @@ button, textarea { font: inherit; color: inherit; }
     <span id="src-note">Install the app to see your own sessions.</span>
     <button id="install" class="btn" type="button" hidden>Install as app</button>
     <button id="signin" class="btn" type="button" hidden>Sign in</button>
+    <button id="help-btn" class="round help-btn" type="button" aria-label="How it works" title="How it works">?</button>
     <button id="update" class="btn" type="button" hidden></button>
   </div>
 </header>
@@ -568,6 +583,66 @@ button, textarea { font: inherit; color: inherit; }
         <span class="result" id="brief-out" aria-live="polite"></span>
       </div>
       <div class="brief" id="brief-text"></div>
+    </div>
+
+    <div id="f-help" class="help" hidden>
+      <p class="help-lead">Run every Claude Code session on this computer from this one window.</p>
+
+      <div class="tool-part">
+        <h3>What you see</h3>
+        <ul>
+          <li><span class="help-dot work"><span class="dot"></span></span><b>Flashing blue</b> working</li>
+          <li><span class="help-dot done"><span class="dot"></span></span><b>Green</b> done</li>
+          <li><span class="help-dot warn"><span class="dot"></span></span><b>Amber</b> needs you</li>
+        </ul>
+        <ul>
+          <li><b>Card</b> Goal, Done, Next. Double-click it for the full conversation.</li>
+          <li><b>×</b> on a card puts it away. The session keeps running and stays in the list on the left.</li>
+        </ul>
+      </div>
+
+      <div class="tool-part">
+        <h3>Sending a message</h3>
+        <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
+        <div class="md-table-wrap"><table class="md-table">
+          <tr><th>Session runs in</th><th>Your message</th><th>Permission is asked</th></tr>
+          <tr><td><b>VS Code</b></td><td>Runs from this app</td><td>Here, as Allow or Deny</td></tr>
+          <tr><td><b>Started here</b></td><td>Goes straight in</td><td>Here, as Allow or Deny</td></tr>
+          <tr><td><b>Terminal</b></td><td>Typed into that terminal</td><td>In that terminal</td></tr>
+        </table></div>
+        <p class="hint">The label beside the send button always says which way the message will go.</p>
+      </div>
+
+      <div class="tool-part">
+        <h3>What you can type</h3>
+        <ul>
+          <li><b>Plain text</b> a message to the session.</li>
+          <li><b>/</b> opens your commands and skills for that project.</li>
+          <li><b>!</b> runs a shell command yourself in that project's folder. Claude is told what it printed with your next message.</li>
+        </ul>
+      </div>
+
+      <div class="tool-part">
+        <h3>Trade-offs, and what the app does about them</h3>
+        <div class="md-table-wrap"><table class="md-table">
+          <tr><th>Trade-off</th><th>What to do</th></tr>
+          <tr><td>VS Code does not show what you send from here until you reopen that conversation.</td><td>Read the reply here. To have it show in VS Code, click the label beside the send button to switch to <b>through Visual Studio Code</b>, then press Enter there.</td></tr>
+          <tr><td>A terminal session asks for permission in its terminal, not here.</td><td>Start sessions with <b>New session → Claude Fleet</b>. Those ask here.</td></tr>
+          <tr><td>You cannot send to a VS Code session while it is working.</td><td>Wait for green. Terminal sessions and sessions started here take a message any time.</td></tr>
+          <tr><td>A session started here stops when you quit the app.</td><td>Its conversation is saved. Carry on from VS Code or a terminal.</td></tr>
+          <tr><td>Card summaries use your Claude Code account.</td><td>Turn them off under <b>Slack and alerts</b>. Cards then show a plain summary.</td></tr>
+        </table></div>
+      </div>
+
+      <div class="tool-part">
+        <h3>The buttons at the top</h3>
+        <ul>
+          <li><b>New session</b> start one in Claude Fleet, VS Code or a terminal.</li>
+          <li><b>Brief</b> one summary of every session, which can go to Slack.</li>
+          <li><b>Slack and alerts</b> Slack messages, the daily update, notifications.</li>
+          <li><b>Find sessions</b> if one is missing: add its folder, or run the check.</li>
+        </ul>
+      </div>
     </div>
 
     <div id="f-doctor" hidden>
@@ -662,7 +737,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.2.6'
+const APP_VERSION = '0.2.7'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2676,7 +2751,7 @@ const render = () => {
 // ---------- tools: new session, brief, Slack and alerts ----------
 
 const tool = $('tool')
-const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Finding sessions' }
+const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Finding sessions', help: 'How it works' }
 const brief = { text: '', at: 0, isBusy: false }
 
 const closeTool = () => {
@@ -2710,6 +2785,7 @@ $('tools').addEventListener('click', e => {
   if (kind) openTool(kind)
 })
 $('tool-close').addEventListener('click', closeTool)
+$('help-btn').addEventListener('click', () => openTool('help'))
 
 const prepareNew = () => {
   const folders = [...new Map(state.sessions.filter(s => s.cwd).map(s => [s.cwd, s.project])).entries()]
