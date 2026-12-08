@@ -56,7 +56,9 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
 | A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list |
-| Answer a session, `/fleet tell` | Yes, from the bar at the bottom, to a session that is not working. It runs one more turn of that session with `claude -p --resume`; the reply shows in the app, and the session's own window shows it only after it is reopened |
+| Answer a session, `/fleet tell` | Yes, from the bar at the bottom, to a session that is not working. It runs one more turn of that session with `claude -p --resume` over Claude Code's stream; the reply shows in the app, and the session's own window shows it only after it is reopened |
+| Permission prompts | Yes: when that turn wants to do something the project's saved permissions do not cover, the app shows what it is with Allow and Deny, and the session shows as needing you until you answer |
+| A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Slack and alerts); otherwise it is put together from the transcript |
 | Shell mode | Yes: a line that starts with `!` is run in that session's folder, as you, like Claude Code's own shell mode. Its output shows in the conversation and is handed to the session with your next message |
 | Slash commands | Yes: type `/` in the bar for the list Claude Code gives for that session's project, its own commands and the ones in your setup |
 | One message to several sessions, `/fleet all` | Not yet |
@@ -83,4 +85,4 @@ A session is found in three ways. From Claude Code's session register, as the pl
 
 On Linux, against real session files with running processes: the session list, states, quiet warning, branch, where each session runs, the full conversation, the doctor, and saving the daily update time. A session whose process had ended was left out.
 
-Not yet run on a real Mac or Windows machine, and not yet tried with a signed-in Claude Code: starting a session, the Slack calls, the brief written by Claude, and the reply to a sent message. Sending was checked as far as the message landing in the session's transcript.
+Not yet run on a real Mac or Windows machine, and not yet tried with a signed-in Claude Code: starting a session, the Slack calls, the brief written by Claude, and the reply to a sent message. Sending was checked as far as the message landing in the session's transcript, and the permission prompt against a stand-in that speaks Claude Code's stream, not against Claude Code deciding to ask.
