@@ -47,7 +47,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Plugin feature | In the app |
 | --- | --- |
 | Live count and list of sessions, with where each runs | Yes |
-| Start a session (`/fleet new`) | Yes, under New session |
+| Start a session (`/fleet new`) | Yes, under New session. The session stays connected to the app while the app is open: messages go straight into it and its permission requests come to the app. It is not a `claude --bg` session, so `claude attach` does not apply; `claude --resume` opens it in a terminal |
 | Brief (`/fleet brief`) | Yes, under Brief; one button posts it to Slack |
 | Slack alerts: set, test, turn off | Yes, under Slack and alerts |
 | Daily update: time, zone, team channel | Yes, as settings; the plugin does the sending |
@@ -55,7 +55,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Toast when a session finishes or needs you | Yes, as desktop notifications |
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
-| A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list |
+| A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list. A closed session can be removed from the list, one at a time or all at once; nothing is stopped or deleted, and it returns if it writes anything new |
 | Answer a session, `/fleet tell` | Yes, from the bar at the bottom. A session in a terminal gets the message typed into that terminal (tmux anywhere; Terminal and iTerm on a Mac), so it lands in the live session and shows in its window. Any other session, an editor's among them, gets one more turn run with `claude -p --resume` in the mode the session is in; the reply shows in the app, and the session's own panel shows it only after it is reopened |
 | Permission prompts | Yes: when that turn wants to do something the project's saved permissions do not cover, the app shows what it is with Allow and Deny, and the session shows as needing you until you answer |
 | A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Slack and alerts); otherwise it is put together from the transcript |
@@ -78,7 +78,7 @@ A session is found in three ways. From Claude Code's session register, as the pl
 
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
-- Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude --bg` to start a session, and `claude -p --resume` to send a message to one.
+- Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude -p` over its stream to start a session or send a message to one, `osascript` or `tmux` to type into a terminal session, and `open` for the sign-in window.
 - Writing the brief runs `claude -p` once, which sends the recent part of each conversation to Claude through your Claude Code account.
 
 ## Tested

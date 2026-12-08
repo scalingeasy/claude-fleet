@@ -281,7 +281,11 @@ button, textarea { font: inherit; color: inherit; }
 .side-row.on { background: var(--surface-on); }
 .side-row.closed { order: 2; }
 .side-row.closed .side-item { opacity: .5; }
-.side-label { order: 1; padding: 12px 10px 4px; color: var(--muted); font-size: 12px; }
+.side-label { order: 1; display: flex; align-items: center; justify-content: space-between; padding: 12px 6px 4px 10px; color: var(--muted); font-size: 12px; }
+.side-clear { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 999px; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
+.side-clear:hover { background: var(--surface-on); color: var(--ink); }
+.side-del { display: none; margin-left: -6px; }
+.side-row.closed .side-del { display: grid; }
 .side-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 8px 4px 8px 11px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 13px; }
 .side-text { min-width: 0; display: flex; flex-direction: column; }
 .side-name, .side-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -638,7 +642,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.2.1'
+const APP_VERSION = '0.2.2'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1115,20 +1119,105 @@ end run`
     }
     return 'claude'
   }
-  // Starts a background session on a task, as `/fleet new` does.
-  const startSession = async (folder, task) => {
+  // A session held open over Claude Code's stream, the way an editor holds one: messages go in on one pipe,
+  // and replies, and requests for permission, come back on it. `onAsk` answers each permission request.
+  const openStream = async ({ cwd, resumeId = '', via = null, permission = '' }, onAsk) => {
+    const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
+    const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, errors: '', waiters: [], idWaiters: [] }
+    let buffer = ''
+    let child = null
+    const write = message => child.stdin.write(`${JSON.stringify(message)}\n`).catch(() => {})
+    const end = () => {
+      if (stream.isClosed) return
+      stream.isClosed = true
+      const last = { ok: false, text: oneLine(stream.errors, 220) || 'Claude Code stopped before it answered.', isUnsupported: !stream.hasSpoken }
+      for (const done of stream.waiters.splice(0)) done(last)
+      for (const done of stream.idWaiters.splice(0)) done('')
+      owned.delete(stream.id)
+    }
+    const onLine = async line => {
+      let got = null
+      try { got = JSON.parse(line) } catch { return }
+      stream.hasSpoken = true
+      if (typeof got.session_id === 'string' && got.session_id !== '' && stream.id === '') stream.id = got.session_id
+      if (stream.id !== '') for (const done of stream.idWaiters.splice(0)) done(stream.id)
+      if (got.type === 'control_request') {
+        const ask = got.request ?? {}
+        if (ask.subtype !== 'can_use_tool') {
+          write({ type: 'control_response', response: { subtype: 'error', request_id: got.request_id, error: 'Claude Fleet does not handle this request.' } })
+          return
+        }
+        let isAllowed = false
+        try { isAllowed = await onAsk({ tool: String(ask.tool_name ?? 'a tool'), input: ask.input ?? {} }, stream) } catch { /* treated as no */ }
+        write({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: isAllowed
+          ? { behavior: 'allow', updatedInput: ask.input ?? {} }
+          : { behavior: 'deny', message: 'The person said no to this in Claude Fleet. Do not retry it; carry on without it or ask what they would prefer.' } } })
+      } else if (got.type === 'result') {
+        stream.waiters.shift()?.(got.is_error ? { ok: false, text: oneLine(String(got.result ?? 'the turn ended with an error'), 220) } : { ok: true, text: '' })
+      }
+    }
+    try {
+      child = desktop.childProcess.spawn(bin,
+        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission })],
+        { cwd, ...(via?.config ? { env: { CLAUDE_CONFIG_DIR: via.config } } : {}) })
+      Promise.resolve(child.pid).then(pid => { if (pid) { stream.pid = pid; ownPids.add(pid) } }, () => {})
+      child.stdout.on('data', chunk => {
+        buffer += chunk
+        let at = buffer.indexOf('\n')
+        while (at >= 0) {
+          const line = buffer.slice(0, at)
+          buffer = buffer.slice(at + 1)
+          at = buffer.indexOf('\n')
+          if (line.trim() !== '') onLine(line)
+        }
+      })
+      child.stderr.on('data', chunk => { stream.errors = `${stream.errors}${chunk}`.slice(-4000) })
+      child.on('error', error => { stream.errors = `the claude command did not run (${oneLine(error?.message ?? '', 120)}).`; end() })
+      child.on('close', end)
+    } catch (error) {
+      stream.errors = String(error?.message ?? error)
+      end()
+    }
+    // Resolves with how the turn this message starts came out.
+    stream.say = text => new Promise(resolve => {
+      if (stream.isClosed) return resolve({ ok: false, text: oneLine(stream.errors, 220) || 'that session is no longer open in this app.', isUnsupported: !stream.hasSpoken })
+      stream.waiters.push(resolve)
+      write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
+    })
+    stream.whenId = ms => new Promise(resolve => {
+      if (stream.id !== '' || stream.isClosed) return resolve(stream.id)
+      stream.idWaiters.push(resolve)
+      setTimeout(() => resolve(stream.id), ms)
+    })
+    stream.close = () => {
+      try { Promise.resolve(child?.stdin.end()).catch(() => {}) } catch { /* closed */ }
+      setTimeout(() => { try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* gone */ } }, 1500)
+    }
+    return stream
+  }
+
+  // Sessions started from this app stay open on such a stream for as long as the app runs, so a message goes
+  // straight into the live session and a permission request comes straight back here.
+  const owned = new Map()
+  const startSession = async (folder, task, onAsk) => {
     let cwd = folder.trim()
     if (cwd === '~') cwd = home
     else if (/^~[\\/]/.test(cwd)) cwd = `${home}${sep}${cwd.slice(2)}`
     else if (!(cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(cwd))) cwd = `${home}${sep}${cwd}`
     if (!(await desktop.fs.exists(cwd).catch(() => false))) return { ok: false, text: `There is no folder at ${cwd}.` }
-    const out = await run(await claudePath(), ['--bg', task], { cwd, ms: 60000, withErr: true })
-    if (out === null) return { ok: false, text: 'The claude command did not run. Check that Claude Code is installed on this computer.' }
-    const made = /backgrounded\s*·\s*([A-Za-z0-9_-]+)/.exec(out)
-    if (made) return { ok: true, text: `Started. It shows here in a few seconds. To open it in a terminal: claude attach ${made[1]}` }
-    if (/not trusted/i.test(out)) return { ok: false, text: `${cwd} is not a trusted folder yet. Open Claude Code in it once and accept the prompt, then try again.` }
-    return { ok: false, text: `Could not start a session: ${oneLine(out, 200) || 'the command printed nothing'}` }
+    const stream = await openStream({ cwd }, (request, self) => onAsk(self.id, request))
+    const first = stream.say(task)
+    const id = await stream.whenId(30000)
+    if (id === '') {
+      stream.close()
+      const how = await Promise.race([first, new Promise(resolve => setTimeout(() => resolve({ text: '' }), 2000))])
+      return { ok: false, text: `Could not start a session: ${how.text || 'Claude Code did not answer. Check that it is installed and signed in.'}` }
+    }
+    owned.set(id, { stream, cwd, startedAt: Date.now() })
+    return { ok: true, id, first, text: 'Started. It shows here in a few seconds.' }
   }
+  const isOwned = id => owned.has(id) && !owned.get(id).stream.isClosed
+  const ownedSay = (id, text) => (isOwned(id) ? owned.get(id).stream.say(text) : Promise.resolve({ ok: false, text: 'that session is no longer open in this app.' }))
 
   // Sends a message to a session by running one more turn of it: `claude -p --resume <id>` in its folder.
   // Claude Code adds the message and the reply to that session's own transcript, which is where this app reads them.
@@ -1162,63 +1251,10 @@ end run`
   // cover, `onAsk` is called and its answer decides; without that the turn would simply be refused.
   const sendLive = async (s, text, onAsk) => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
-    const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
-    return new Promise(resolve => {
-      let isDone = false
-      let buffer = ''
-      let errors = ''
-      let hasSpoken = false
-      let child = null
-      const finish = value => {
-        if (isDone) return
-        isDone = true
-        clearTimeout(timer)
-        try { Promise.resolve(child?.stdin.end()).catch(() => {}) } catch { /* closed */ }
-        setTimeout(() => { try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* gone */ } }, 1500)
-        resolve(value)
-      }
-      const timer = setTimeout(() => finish({ ok: false, text: 'it took longer than 30 minutes.' }), 1800000)
-      const say = message => child.stdin.write(`${JSON.stringify(message)}\n`).catch(() => {})
-      const answer = (requestId, response) => say({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } })
-      const onLine = async line => {
-        let got = null
-        try { got = JSON.parse(line) } catch { return }
-        hasSpoken = true
-        if (got.type === 'control_request') {
-          const ask = got.request ?? {}
-          if (ask.subtype !== 'can_use_tool') {
-            say({ type: 'control_response', response: { subtype: 'error', request_id: got.request_id, error: 'Claude Fleet does not handle this request.' } })
-            return
-          }
-          let isAllowed = false
-          try { isAllowed = await onAsk({ tool: String(ask.tool_name ?? 'a tool'), input: ask.input ?? {} }) } catch { /* treated as no */ }
-          answer(got.request_id, isAllowed
-            ? { behavior: 'allow', updatedInput: ask.input ?? {} }
-            : { behavior: 'deny', message: 'The person said no to this in Claude Fleet. Do not retry it; carry on without it or ask what they would prefer.' })
-        } else if (got.type === 'result') {
-          finish(got.is_error ? { ok: false, text: oneLine(String(got.result ?? 'the turn ended with an error'), 220) } : { ok: true, text: '' })
-        }
-      }
-      try {
-        child = desktop.childProcess.spawn(bin,
-          ['-p', '--resume', s.id, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', ...modeArgs(s)],
-          { cwd: s.cwd, ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}) })
-        child.stdout.on('data', chunk => {
-          buffer += chunk
-          let at = buffer.indexOf('\n')
-          while (at >= 0) {
-            const line = buffer.slice(0, at)
-            buffer = buffer.slice(at + 1)
-            at = buffer.indexOf('\n')
-            if (line.trim() !== '') onLine(line)
-          }
-        })
-        child.stderr.on('data', chunk => { errors += chunk })
-        child.on('error', error => finish({ ok: false, text: `the claude command did not run (${oneLine(error?.message ?? '', 120)}).`, isUnsupported: true }))
-        child.on('close', () => finish({ ok: false, text: oneLine(errors, 220) || 'Claude Code stopped before it answered.', isUnsupported: !hasSpoken }))
-        say({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
-      } catch (error) { finish({ ok: false, text: String(error?.message ?? error), isUnsupported: true }) }
-    })
+    const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: s.via, permission: s.permission }, request => onAsk(request))
+    const sent = await Promise.race([stream.say(text), new Promise(resolve => setTimeout(() => resolve({ ok: false, text: 'it took longer than 30 minutes.' }), 1800000))])
+    stream.close()
+    return sent
   }
 
   // Runs a line the person typed after `!`, in the session's folder, through their own login shell so their
@@ -1379,6 +1415,7 @@ end run`
         size: seen.size,
         permission: seen.permission,
         via: raw.fleetRoot === root ? null : { bin: '', config: raw.fleetRoot },
+        waitsInWindow: tone === 'attention' && seen.asks === '',
         pid: raw.pid,
         tty: ttys.get(raw.pid) ?? '',
       })
@@ -1458,7 +1495,9 @@ end run`
   }
 
   const strays = async (knownPids, knownIds, now) => {
-    const procs = await looseProcs(knownPids, now)
+    const mine = [...owned].filter(([, o]) => !o.stream.isClosed).map(([id, o]) => (
+      { pid: o.stream.pid, ppid: 0, startMs: o.startedAt, args: 'claude, started from Claude Fleet', cwd: o.cwd, bin: '', sessionId: id, config: '' }))
+    const procs = [...await looseProcs(knownPids, now), ...mine]
     if (procs.length === 0 && pins.length === 0) return []
     const workPins = pins.filter(pin => !extraRoots.has(pin))
     const firstStart = Math.min(now, ...procs.map(q => q.startMs || now))
@@ -1530,6 +1569,7 @@ end run`
         size: seen.size,
         permission: seen.permission,
         via: proc ? { bin: proc.bin, config: proc.config } : null,
+        owned: isOwned(id),
         pid: proc?.sessionId === id ? proc.pid : 0,
         tty: proc?.sessionId === id ? (await ttyMap([proc.pid])).get(proc.pid) ?? '' : '',
       })
@@ -1576,7 +1616,7 @@ end run`
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, typeInto, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, isOwned, ownedSay, typeInto, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -1650,7 +1690,7 @@ const sampleSessions = () => {
 
 const CYCLE_MS = 6500
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null }
+const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
 const cols = new Map()
 const isles = new Map()
 const promptBox = $('prompt')
@@ -1688,6 +1728,28 @@ const openCard = id => {
   if (state.open) openSheet(id)
   else select(id)
 }
+// Removing a closed session takes it off the list. It is not stopped and nothing of it is deleted; it comes
+// back by itself if it writes anything new.
+const dismissed = new Map(Object.entries((() => { try { return JSON.parse(localStorage.getItem('fleet-dismissed') ?? '{}') } catch { return {} } })()))
+const saveDismissed = () => { try { localStorage.setItem('fleet-dismissed', JSON.stringify(Object.fromEntries([...dismissed].slice(-500)))) } catch { /* not kept */ } }
+const withoutDismissed = list => list.filter(s => {
+  const at = dismissed.get(s.id)
+  if (at === undefined) return true
+  if (s.since > at + 2000 || state.sending.has(s.id)) {
+    dismissed.delete(s.id)
+    hidden.delete(s.id)
+    saveDismissed()
+    return true
+  }
+  return false
+})
+const dismiss = ids => {
+  for (const id of ids) dismissed.set(id, Date.now())
+  saveDismissed()
+  state.sessions = state.sessions.filter(s => !ids.includes(s.id))
+  render()
+}
+const TRASH_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.2h8M4.6 3.2V2h2.8v1.2M3 3.2l.5 6.8h5l.5-6.8"></path></svg>'
 const sideRows = new Map()
 const CLOSE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path></svg>'
 const OPEN_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8"></path></svg>'
@@ -1714,7 +1776,13 @@ const renderSide = now => {
       act.type = 'button'
       item.addEventListener('click', () => openCard(s.id))
       act.addEventListener('click', () => (hidden.has(s.id) ? openCard(s.id) : closeCard(s.id)))
-      li.append(item, act)
+      const del = el('button', 'side-act side-del')
+      del.type = 'button'
+      del.innerHTML = TRASH_ICON
+      del.title = 'Remove from this list. The session is not stopped and nothing is deleted.'
+      del.setAttribute('aria-label', `Remove ${s.project} from the list`)
+      del.addEventListener('click', () => dismiss([s.id]))
+      li.append(item, act, del)
       $('side-list').append(li)
       row = { li, item, name, sub, act, isClosed: null }
       sideRows.set(s.id, row)
@@ -1735,8 +1803,13 @@ const renderSide = now => {
   let label = $('side-label')
   const hasClosed = all.some(s => hidden.has(s.id))
   if (hasClosed && !label) {
-    label = el('li', 'side-label', 'Closed')
+    label = el('li', 'side-label')
     label.id = 'side-label'
+    const clear = el('button', 'side-clear', 'Clear all')
+    clear.type = 'button'
+    clear.title = 'Remove every closed session from this list. None is stopped and nothing is deleted.'
+    clear.addEventListener('click', () => dismiss(state.sessions.filter(x => hidden.has(x.id)).map(x => x.id)))
+    label.append(el('span', '', 'Closed'), clear)
     $('side-list').append(label)
   }
   if (label) label.hidden = !hasClosed
@@ -2022,6 +2095,14 @@ const summaryOf = s => {
   else if (ai?.next && !isBusy) rows.push({ k: 'Next', v: ai.next })
   if (isBusy) rows.push({ k: 'Now', v: s.doing || s.last || 'Working…', cls: 'now' })
   return { rows, isByClaude: Boolean(ai?.goal || ai?.done) }
+}
+
+const settleTurn = id => {
+  state.sending.delete(id)
+  while (approvals.some(a => a.id === id)) approvals.splice(approvals.findIndex(a => a.id === id), 1)[0].resolve(false)
+  drawApproval()
+  render()
+  state.rescan?.()
 }
 
 // ---------- permission requests ----------
@@ -2458,11 +2539,13 @@ const render = () => {
   const isShell = promptBox.value.trimStart().startsWith('!')
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
-  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && !target.tty)
+  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && !target.tty && !target.owned)
   $('bar-note').textContent = isShell && target
     ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : state.note || (state.mode === 'live'
     ? !target ? ''
+      : target.owned ? `${target.project} was started here, so your message goes straight into it and it asks you here when it needs permission.`
+      : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
       : target.tty ? `Typed straight into ${target.project}'s terminal, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : `Runs as one more turn of ${target.project}. If Claude needs your permission, it asks here. Its own ${target.app === 'editor' ? 'editor panel' : 'window'} shows the exchange only after it is reopened.`
@@ -2545,11 +2628,19 @@ $('f-new').addEventListener('submit', async e => {
   $('new-go').disabled = true
   $('new-out').textContent = 'Starting…'
   try {
-    const made = await state.ops.startSession(folder, task)
+    const project = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder
+    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request))
     $('new-out').textContent = made.text
     if (made.ok) {
       $('new-task').value = ''
-      setTimeout(() => state.rescan?.(), 2500)
+      state.sending.add(made.id)
+      state.wanted = made.id
+      made.first.then(sent => {
+        noteAuth(sent.ok, sent.text)
+        state.note = sent.ok ? `${project} finished its first turn.` : `${project} stopped: ${sent.text}`
+      }).finally(() => settleTurn(made.id))
+      closeTool()
+      setTimeout(() => state.rescan?.(), 1500)
     }
   } catch (error) {
     $('new-out').textContent = `Could not start a session: ${error?.message ?? error}`
@@ -2926,28 +3017,29 @@ $('bar').addEventListener('submit', e => {
     $('send').classList.remove('fire')
     void $('send').offsetWidth
     $('send').classList.add('fire')
-    const asTurn = why => {
+    const runTurn = (why, turn) => {
       state.sending.add(id)
       target.tone = 'working'
-      state.note = why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : `Sent to ${project}. Its reply will show on its card.`
+      state.note = why || `Sent to ${project}. Its reply will show on its card.`
       render()
-      state.ops.sendLive(target, message, request => askApproval(target, request)).then(
-        // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-        sent => (sent.isUnsupported ? state.ops.sendTo(target, message) : sent),
-      ).then(
+      turn().then(
         sent => {
           noteAuth(sent.ok, sent.text)
           state.note = sent.ok ? `${project} replied.` : `${project} could not take the message: ${sent.text}`
         },
         error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
-      ).finally(() => {
-        state.sending.delete(id)
-        while (approvals.some(a => a.id === id)) approvals.splice(approvals.findIndex(a => a.id === id), 1)[0].resolve(false)
-        drawApproval()
-        render()
-        state.rescan?.()
-      })
+      ).finally(() => settleTurn(id))
     }
+    // a session this app started is still open on its own pipe: the message goes straight into it
+    if (target.owned && state.ops.isOwned(id)) {
+      runTurn('', () => state.ops.ownedSay(id, message))
+      return
+    }
+    const asTurn = why => runTurn(
+      why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
+      // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
+      () => state.ops.sendLive(target, message, request => askApproval(target, request)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message) : sent)),
+    )
     if (!target.tty) {
       asTurn('')
       return
@@ -3197,7 +3289,12 @@ const startLive = async desktop => {
     if (isScanning || document.hidden) return
     isScanning = true
     try {
-      state.sessions = await scan()
+      state.sessions = withoutDismissed(await scan())
+      if (state.wanted && state.sessions.some(s => s.id === state.wanted)) {
+        const id = state.wanted
+        state.wanted = ''
+        select(id)
+      }
       for (const s of state.sessions) {
         if (!state.sending.has(s.id)) continue
         const waiting = approvals.find(a => a.id === s.id)
