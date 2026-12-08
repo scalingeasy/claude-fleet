@@ -804,7 +804,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.10'
+const APP_VERSION = '0.3.11'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1636,12 +1636,24 @@ exit 0
       }
     }
     const pids = [...found].filter(pid => !ownPids.has(pid))
-    if (pids.length === 0) return { ok: false, text: 'its process was not found, so it may have ended already.' }
+    if (pids.length === 0) { procChecks.delete(s.id); return { ok: false, text: 'it has no running process: it had already ended. It will stop showing as working.' } }
     await run('kill', ['-INT', ...pids.map(String)])
     await new Promise(resolve => setTimeout(resolve, 2500))
     const left = await alivePids(pids)
     if (left && left.size > 0) await run('kill', ['-TERM', ...[...left].map(String)])
     return { ok: true, text: 'Ended. Its conversation is kept.' }
+  }
+  const procChecks = new Map()
+  const hasProcess = async (id, now) => {
+    if (isWin || !/^[\w-]{8,}$/.test(id)) return true
+    const had = procChecks.get(id)
+    if (had && now - had.at < 30000) return had.is
+    let is = false
+    for (const pattern of [id, `jobs/${id.slice(0, 8)}`]) {
+      if (((await run('pgrep', ['-f', pattern])) ?? '').split('\n').some(line => Number(line) > 1)) is = true
+    }
+    procChecks.set(id, { at: now, is })
+    return is
   }
   const turnStreams = new Map()
   const stop = async s => {
@@ -1958,14 +1970,18 @@ exit 0
     for (const { id, seen, dir } of chosen) {
       const proc = procs.find(q => q.sessionId === id) ?? procs.find(q => q.cwd && under(dir, [slug(q.cwd)])) ?? procs[0]
       const cwd = seen.cwd || (proc && slug(proc.cwd) === dir ? proc.cwd : '')
-      const isBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
-      const tone = toneOf(isBusy ? 'busy' : 'idle', seen.asks)
+      const looksBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
+      // A record that stops mid-task reads as busy for ever. If nothing has been written for ten minutes and no
+      // process carries this session, it ended there: it is not working.
+      const isOver = looksBusy && !isOwned(id) && now - seen.mtimeMs > 600000 && proc?.sessionId !== id && !(await hasProcess(id, now))
+      const isBusy = looksBusy && !isOver
+      const tone = toneOf(isBusy ? 'busy' : 'idle', isOver ? '' : seen.asks)
       sessions.push({
         id,
         name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
         project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
-        app: isOwned(id) ? 'this app' : (await isJob(id) ? 'background job' : '') || appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
+        app: isOwned(id) ? 'this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background job' : '') || appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
