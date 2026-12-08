@@ -1,7 +1,7 @@
 {
   "name": "claude-fleet",
   "productName": "Claude Fleet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Every Claude Code session on this computer in one window",
   "author": "Scaling Easy",
   "license": "UNLICENSED",
@@ -18,20 +18,53 @@
   "build": {
     "appId": "com.scalingeasy.claudefleet",
     "productName": "Claude Fleet",
-    "files": ["main.js", "preload.js", "index.html"],
-    "directories": { "buildResources": "build", "output": "dist" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
     "artifactName": "Claude-Fleet-${version}-${os}-${arch}.${ext}",
     "mac": {
       "category": "public.app-category.developer-tools",
-      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
       "identity": "-",
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "Claude Fleet types the messages you send into the terminal window of the Claude Code session you picked."
+      }
     },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }]
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
-    "nsis": { "oneClick": true, "perMachine": false },
-    "linux": { "target": ["AppImage"], "category": "Development" }
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Development"
+    }
   }
 }

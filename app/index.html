@@ -81,7 +81,7 @@ button, textarea { font: inherit; color: inherit; }
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; -webkit-app-region: drag; app-region: drag; animation: fade 1.2s var(--ease) both; }
 .mac .top { padding-left: 92px; }
 .top button, .top .seg { -webkit-app-region: no-drag; app-region: no-drag; }
-#update { padding: 4px 13px; font-size: 13px; }
+#update, #signin { padding: 4px 13px; font-size: 13px; }
 .lead { display: flex; align-items: center; gap: 6px 16px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
 .brand b { width: 18px; height: 18px; border-radius: 6px; background: var(--sun); box-shadow: inset 0 0 0 5px var(--sun), inset 0 0 0 9px var(--on-sun); }
@@ -156,9 +156,9 @@ button, textarea { font: inherit; color: inherit; }
 }
 
 /* Cards */
-.stage { display: flex; flex-direction: column; justify-content: flex-start; overflow: auto hidden; min-height: 0; padding: 18px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.stage { display: flex; flex-direction: column; justify-content: flex-start; scroll-snap-type: x proximity; scroll-padding: 0 14px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); overflow: auto hidden; min-height: 0; padding: 18px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .fleet { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); height: min(100%, 600px); min-height: 200px; }
-.cardwrap { padding: 8px 10px 14px; min-width: 0; min-height: 0; display: flex; perspective: 1100px; animation: rise 1.1s var(--ease) both; }
+.cardwrap { scroll-snap-align: start; padding: 8px 10px 14px; min-width: 0; min-height: 0; display: flex; perspective: 1100px; animation: rise 1.1s var(--ease) both; }
 .card {
   position: relative; overflow: hidden; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px;
   border-radius: 26px; padding: 20px 20px 0; cursor: pointer;
@@ -470,6 +470,7 @@ button, textarea { font: inherit; color: inherit; }
     <span id="src-tag" class="tag sample">Sample data</span>
     <span id="src-note">Install the app to see your own sessions.</span>
     <button id="install" class="btn" type="button" hidden>Install as app</button>
+    <button id="signin" class="btn" type="button" hidden>Sign in</button>
     <button id="update" class="btn" type="button" hidden></button>
   </div>
 </header>
@@ -637,7 +638,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.2.0'
+const APP_VERSION = '0.2.1'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -737,6 +738,18 @@ const wordsOf = row => {
   return blocks.filter(b => b?.type === 'text' && typeof b.text === 'string' && b.text.trim()).map(b => b.text).join('\n')
 }
 
+// The opening of a reply as one plain line: tables, code blocks and rules are skipped, list and heading marks dropped.
+const gist = (text, max) => {
+  let isCode = false
+  const kept = []
+  for (const line of String(text).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { isCode = !isCode; continue }
+    if (isCode || /^\s*\|/.test(line) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) continue
+    kept.push(line.replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/, ''))
+  }
+  return oneLine(kept.join(' ') || text, max)
+}
+
 // What the person typed in a turn. An editor adds notes of its own around it (the file that is open, the
 // selection), and a slash command arrives as tags; both used to hide the prompt altogether.
 const NOTE_TAGS = /<(ide_opened_file|ide_selection|ide_diagnostics|system-reminder|local-command-stdout|local-command-stderr|local-command-caveat|task-notification|command-message|user-prompt-submit-hook|bash-stdout|bash-stderr|fleet-shell)>[\s\S]*?<\/\1>/g
@@ -791,7 +804,7 @@ const parseTail = (text, isCut) => {
     } else if (said) {
       const question = isNewest ? closingQuestion(said.text) : ''
       if (question !== '') asks = 'text'
-      last = oneLine(question || said.text, 160)
+      last = gist(question || said.text, 200)
     } else if (ran) {
       const what = ran.input?.description ?? ran.input?.file_path ?? ''
       last = oneLine(what ? `${ran.name}: ${what}` : `${ran.name}`, 160)
@@ -806,7 +819,7 @@ const parseTail = (text, isCut) => {
       if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
       feed.push({ who: 'you', text: oneLine(typed, 200) })
     } else if (words !== '') {
-      feed.push({ who: 'claude', text: oneLine(words, 220) })
+      feed.push({ who: 'claude', text: gist(words, 220) })
     } else {
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
       const ran = blocks.find(b => b?.type === 'tool_use')
@@ -829,9 +842,10 @@ const parseTail = (text, isCut) => {
   }
   const cwd = [...turns].reverse().find(row => typeof row.cwd === 'string' && row.cwd !== '')?.cwd ?? ''
   const ask = feed.filter(f => f.who === 'you').slice(-1)[0]?.text ?? ''
+  const permission = [...turns].reverse().find(row => typeof row.permissionMode === 'string')?.permissionMode ?? ''
   const doing = feed[feed.length - 1]?.who === 'tool' ? feed[feed.length - 1].text : ''
   const entrypoint = turns.find(row => typeof row.entrypoint === 'string')?.entrypoint ?? ''
-  return { title, last, asks, state, cwd, entrypoint, ask, doing, feed: feed.slice(-4) }
+  return { title, last, asks, state, cwd, entrypoint, ask, doing, permission, feed: feed.slice(-4) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -902,6 +916,76 @@ const makeLive = async desktop => {
     } catch { finish(null) }
   })
 
+  // Which terminal each process is attached to, if any. A session in an editor has none.
+  const ttyMap = async pids => {
+    const map = new Map()
+    if (isWin || pids.length === 0) return map
+    const out = await run('ps', ['-o', 'pid=,tty=', '-p', pids.join(',')])
+    for (const line of (out ?? '').split('\n')) {
+      const m = /^\s*(\d+)\s+(\S+)/.exec(line)
+      if (m && !/^\?+$/.test(m[2]) && m[2] !== '-') map.set(Number(m[1]), m[2].startsWith('/dev/') ? m[2] : `/dev/${m[2]}`)
+    }
+    return map
+  }
+  // Puts a message into a session's own terminal, as if typed there, so it lands in the live session with its
+  // own permission mode and shows in its window. Works for tmux anywhere, and for Terminal and iTerm on a Mac.
+  const TERMINAL_SCRIPT = `on run argv
+set theTty to item 1 of argv
+set theText to item 2 of argv
+if application "Terminal" is running then
+  tell application "Terminal"
+    repeat with w in windows
+      repeat with t in tabs of w
+        if tty of t is theTty then
+          do script theText in t
+          return "typed"
+        end if
+      end repeat
+    end repeat
+  end tell
+end if
+return "none"
+end run`
+  const ITERM_SCRIPT = `on run argv
+set theTty to item 1 of argv
+set theText to item 2 of argv
+if application "iTerm" is running then
+  tell application "iTerm"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if tty of s is theTty then
+            tell s to write text theText
+            return "typed"
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+end if
+return "none"
+end run`
+  const typeInto = async (s, text) => {
+    const tty = s.tty
+    const line = String(text).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+    if (!tty || line === '') return { ok: false, why: 'no terminal' }
+    const panes = await run('tmux', ['list-panes', '-a', '-F', '#{pane_tty} #{pane_id}'])
+    const pane = (panes ?? '').split('\n').map(l => l.trim().split(' ')).find(part => part[0] === tty)?.[1]
+    if (pane) {
+      await run('tmux', ['send-keys', '-t', pane, '-l', line])
+      await run('tmux', ['send-keys', '-t', pane, 'Enter'])
+      return { ok: true, where: 'tmux' }
+    }
+    if (platform !== 'darwin') return { ok: false, why: 'its terminal is not one this app can type into' }
+    let denied = false
+    for (const script of [TERMINAL_SCRIPT, ITERM_SCRIPT]) {
+      const out = await run('osascript', ['-e', script, tty, line], { ms: 20000, withErr: true })
+      if (out !== null && out.trim() === 'typed') return { ok: true, where: script === TERMINAL_SCRIPT ? 'Terminal' : 'iTerm' }
+      if (/-1743|not authori[sz]ed|not allowed/i.test(out ?? '')) denied = true
+    }
+    return { ok: false, why: denied ? 'macOS has not allowed Claude Fleet to control the terminal app' : 'its terminal is not Terminal, iTerm or tmux', denied }
+  }
+
   const alivePids = async pids => {
     if (pids.length === 0) return new Set()
     if (isWin) {
@@ -937,7 +1021,7 @@ const makeLive = async desktop => {
   }
 
   const peek = async (id, cwd) => {
-    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', entrypoint: '', ask: '', doing: '', feed: [] }
+    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', entrypoint: '', ask: '', doing: '', permission: '', feed: [] }
     const path = pathOf(id, cwd)
     try {
       const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
@@ -958,6 +1042,7 @@ const makeLive = async desktop => {
         feed: found.feed.length > 0 ? found.feed : had.feed,
         ask: found.ask || had.ask,
         doing: found.doing,
+        permission: found.permission || had.permission,
       }
       peeks.set(id, now)
       return now
@@ -1051,12 +1136,25 @@ const makeLive = async desktop => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
     let code = null
     const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
-    const out = await run(bin, ['-p', '--resume', s.id], {
+    const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s)], {
       cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c },
       ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}),
     })
     if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than 30 minutes.' }
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
+  }
+
+  // A turn run from here keeps the permission mode the session itself is in, as its transcript records it,
+  // so it can do what the person already lets that session do, and no more.
+  const modeArgs = s => (/^(default|acceptEdits|plan|bypassPermissions|auto|dontAsk)$/.test(s.permission ?? '') && s.permission !== 'default' ? ['--permission-mode', s.permission] : [])
+  // Opens a terminal window that runs Claude Code's own sign-in.
+  const signIn = async () => {
+    if (platform !== 'darwin') return false
+    const path = `${fleetDir}${sep}sign-in.command`
+    await desktop.fs.mkdir(fleetDir, { recursive: true })
+    await desktop.fs.writeFile(path, '#!/bin/zsh -l\necho "Signing in to Claude Code for Claude Fleet."\nclaude auth login\n', 'utf8')
+    await run('chmod', ['+x', path])
+    return (await run('open', [path])) !== null
   }
 
   // Sends a message the way an editor does: one more turn of the session over Claude Code's own stream, with
@@ -1103,7 +1201,7 @@ const makeLive = async desktop => {
       }
       try {
         child = desktop.childProcess.spawn(bin,
-          ['-p', '--resume', s.id, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio'],
+          ['-p', '--resume', s.id, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', ...modeArgs(s)],
           { cwd: s.cwd, ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}) })
         child.stdout.on('data', chunk => {
           buffer += chunk
@@ -1251,6 +1349,7 @@ const makeLive = async desktop => {
     for (const r of valid) tally.set(domainOf(r), (tally.get(domainOf(r)) ?? 0) + 1)
     const mainDomain = [...tally].sort((x, y) => y[1] - x[1])[0]?.[0] ?? ''
     const isChecked = r => alive !== null && (liveDomains.size === 0 ? domainOf(r) === mainDomain : liveDomains.has(domainOf(r)))
+    const ttys = await ttyMap(valid.map(r => r.pid))
     const sessions = []
     for (const raw of valid) {
       if (isChecked(raw) && !alive.has(raw.pid)) continue
@@ -1278,7 +1377,10 @@ const makeLive = async desktop => {
         ask: seen.ask,
         doing: seen.doing,
         size: seen.size,
+        permission: seen.permission,
         via: raw.fleetRoot === root ? null : { bin: '', config: raw.fleetRoot },
+        pid: raw.pid,
+        tty: ttys.get(raw.pid) ?? '',
       })
     }
     try {
@@ -1426,7 +1528,10 @@ const makeLive = async desktop => {
         ask: seen.ask,
         doing: seen.doing,
         size: seen.size,
+        permission: seen.permission,
         via: proc ? { bin: proc.bin, config: proc.config } : null,
+        pid: proc?.sessionId === id ? proc.pid : 0,
+        tty: proc?.sessionId === id ? (await ttyMap([proc.pid])).get(proc.pid) ?? '' : '',
       })
     }
     return sessions.sort((x, y) => x.startedAt - y.startedAt)
@@ -1471,7 +1576,7 @@ const makeLive = async desktop => {
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, typeInto, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -1835,6 +1940,31 @@ const renderMd = text => {
   return frag
 }
 
+// ---------- signed in or not ----------
+// Claude Code's saved login can run out. That is known from something that has just failed for that reason,
+// and forgotten as soon as something works again; an old session that once failed this way says nothing.
+const SIGNED_OUT = /Login reached its time limit|Failed to authenticate|Please run \/login|claude auth login|Authentication error/i
+const auth = { outAt: 0, okAt: 0 }
+const noteAuth = (isOk, text = '') => {
+  if (isOk) auth.okAt = Date.now()
+  else if (SIGNED_OUT.test(text)) auth.outAt = Date.now()
+  showAuth()
+}
+const showAuth = () => {
+  if (state.mode !== 'live') return
+  const isOut = auth.outAt > auth.okAt && Date.now() - auth.outAt < 1200000
+  $('src-note').textContent = isOut ? 'Claude Code is signed out on this computer.' : `Reading ~/.claude · every ${POLL_MS / 1000}s`
+  $('src-note').classList.toggle('alarm', isOut)
+  $('signin').hidden = !isOut
+}
+$('signin').addEventListener('click', async () => {
+  const opened = await state.ops?.signIn().catch(() => false)
+  if (!opened) {
+    try { await navigator.clipboard.writeText('claude auth login') } catch { /* shown instead */ }
+    $('src-note').textContent = 'Run "claude auth login" in a terminal. The command is copied.'
+  } else $('src-note').textContent = 'Finish signing in in the Terminal window that opened.'
+})
+
 // ---------- what each card says ----------
 // A card shows a summary of its session, not its last few lines: what was asked, what has been done, what
 // comes next or is waiting. Claude writes it when a session stops, from the recent part of the conversation;
@@ -1867,12 +1997,13 @@ const summarise = async () => {
     const lines = { goal: line('Goal'), done: line('Done'), next: line('Next') }
     if (lines.goal === '' && lines.done === '') throw new Error('no summary came back')
     summaries.set(s.id, { size: s.size, ...lines })
+    noteAuth(true)
     try { localStorage.setItem('fleet-summaries-v1', JSON.stringify(Object.fromEntries([...summaries].slice(-80)))) } catch { /* not kept */ }
     render()
-  } catch {
+  } catch (error) {
     // signed out, offline or refused: stop asking for a while and show the plain summary
-    summaries.set(s.id, { ...(summaries.get(s.id) ?? {}), size: s.size })
-    summing.pausedUntil = Date.now() + 600000
+    noteAuth(false, String(error?.message ?? error))
+    summing.pausedUntil = Date.now() + (SIGNED_OUT.test(String(error?.message ?? error)) ? 120000 : 600000)
   } finally {
     summing.isBusy = false
   }
@@ -2327,13 +2458,14 @@ const render = () => {
   const isShell = promptBox.value.trimStart().startsWith('!')
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
-  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell)
+  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && !target.tty)
   $('bar-note').textContent = isShell && target
     ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : state.note || (state.mode === 'live'
     ? !target ? ''
+      : target.tty ? `Typed straight into ${target.project}'s terminal, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
-      : 'Runs as one more turn of that session. If Claude needs your permission for something, it asks here.'
+      : `Runs as one more turn of ${target.project}. If Claude needs your permission, it asks here. Its own ${target.app === 'editor' ? 'editor panel' : 'window'} shows the exchange only after it is reopened.`
     : state.mode === 'sample' ? 'Sample data: a message you send here goes nowhere.' : '')
 }
 
@@ -2788,30 +2920,47 @@ $('bar').addEventListener('submit', e => {
   }
   if (state.mode === 'live') {
     const { id, project } = target
-    state.sending.add(id)
-    target.tone = 'working'
-    target.feed = [...target.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
-    state.note = `Sent to ${project}. Its reply will show on its card.`
+    const message = withShellNotes(id, text)
     promptBox.value = ''
     promptBox.style.height = 'auto'
     $('send').classList.remove('fire')
     void $('send').offsetWidth
     $('send').classList.add('fire')
-    render()
-    const message = withShellNotes(id, text)
-    state.ops.sendLive(target, message, request => askApproval(target, request)).then(
-      // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-      sent => (sent.isUnsupported ? state.ops.sendTo(target, message) : sent),
-    ).then(
-      sent => { state.note = sent.ok ? `${project} replied.` : `${project} could not take the message: ${sent.text}` },
-      error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
-    ).finally(() => {
-      state.sending.delete(id)
-      while (approvals.some(a => a.id === id)) approvals.splice(approvals.findIndex(a => a.id === id), 1)[0].resolve(false)
-      drawApproval()
+    const asTurn = why => {
+      state.sending.add(id)
+      target.tone = 'working'
+      state.note = why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : `Sent to ${project}. Its reply will show on its card.`
       render()
-      state.rescan?.()
-    })
+      state.ops.sendLive(target, message, request => askApproval(target, request)).then(
+        // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
+        sent => (sent.isUnsupported ? state.ops.sendTo(target, message) : sent),
+      ).then(
+        sent => {
+          noteAuth(sent.ok, sent.text)
+          state.note = sent.ok ? `${project} replied.` : `${project} could not take the message: ${sent.text}`
+        },
+        error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
+      ).finally(() => {
+        state.sending.delete(id)
+        while (approvals.some(a => a.id === id)) approvals.splice(approvals.findIndex(a => a.id === id), 1)[0].resolve(false)
+        drawApproval()
+        render()
+        state.rescan?.()
+      })
+    }
+    if (!target.tty) {
+      asTurn('')
+      return
+    }
+    // A session in a terminal gets the message typed into that terminal: it lands in the live session.
+    state.note = `Typing it into ${project}'s terminal…`
+    render()
+    state.ops.typeInto(target, message).then(typed => {
+      if (!typed.ok) return asTurn(`Could not type into ${project}'s terminal: ${typed.why}.`)
+      state.note = `Typed into ${project}'s ${typed.where} window. It shows there, and here as the session works.`
+      render()
+      setTimeout(() => state.rescan?.(), 1500)
+    }, () => asTurn(`Could not type into ${project}'s terminal.`))
     return
   }
   target.feed = [...target.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
@@ -3058,11 +3207,8 @@ const startLive = async desktop => {
       announce(state.sessions)
       if (state.open) await loadThread(state.open, true)
       summarise()
-      const isSignedOut = state.sessions.some(s => /Login reached its time limit|Failed to authenticate|Please run \/login/i.test(s.last))
-      $('src-note').textContent = isSignedOut
-        ? 'Claude Code is signed out on this computer. Run "claude auth login" in Terminal, then try again.'
-        : `Reading ~/.claude · every ${POLL_MS / 1000}s`
-      $('src-note').classList.toggle('alarm', isSignedOut)
+      if (state.sessions.some(s => SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000)) auth.outAt = Date.now()
+      showAuth()
     } catch (error) {
       $('src-note').textContent = `Could not read the session files: ${error?.message ?? error}`
     } finally {
