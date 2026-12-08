@@ -290,10 +290,10 @@ button, textarea { font: inherit; color: inherit; }
   transition: border-color .6s var(--ease), box-shadow .6s var(--ease), transform .6s var(--ease);
 }
 .bar-row:focus-within { transform: translateY(-2px); border-color: color-mix(in srgb, var(--sun) 65%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 30px 70px -36px color-mix(in srgb, var(--sun) 80%, transparent); }
-.target { display: flex; align-items: center; gap: 9px; padding: 9px 0; min-width: 0; max-width: 100%; color: var(--muted); }
-.target-name { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.target { flex: 1 1 100%; display: flex; align-items: center; gap: 9px; padding: 6px 0 0; min-width: 0; max-width: 100%; color: var(--muted); font-size: 13px; }
+.target-name { color: var(--ink); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .target-name.swap { animation: wordin .6s var(--ease) both; }
-#prompt { flex: 1 1 260px; min-width: 0; resize: none; min-height: 40px; max-height: 132px; background: transparent; border: 0; padding: 9px 6px; line-height: 1.5; outline: none; font-size: 15px; }
+#prompt { flex: 1 1 160px; min-width: 0; resize: none; min-height: 40px; max-height: 132px; background: transparent; border: 0; padding: 9px 6px; line-height: 1.5; outline: none; font-size: 15px; }
 #prompt::placeholder { color: var(--muted); opacity: .8; }
 #send { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; flex: none; overflow: hidden; }
 #send svg { width: 18px; height: 18px; }
@@ -794,7 +794,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.5'
+const APP_VERSION = '0.3.6'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -974,7 +974,7 @@ const parseTail = (text, isCut) => {
       const typed = promptOf(row)
       if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
       feed.push({ who: 'you', text: oneLine(typed, 200) })
-    } else if (words !== '') {
+    } else if (words !== '' && row.message?.model !== '<synthetic>' && !/^No response requested\.?$/.test(words.trim())) {
       feed.push({ who: 'claude', text: gist(words, 220) })
     } else {
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
@@ -1027,7 +1027,9 @@ const parseThread = (text, isCut) => {
         entries.push({ who: 'you', text: cap(typed), at: Date.parse(row.timestamp) || 0 })
         continue
       }
-      if (words !== '') entries.push({ who: 'claude', text: cap(words), at: Date.parse(row.timestamp) || 0 })
+      const isStandIn = row.message?.model === '<synthetic>' || /^No response requested\.?$/.test(words.trim())
+      if (isStandIn) entries.push({ who: 'claude', text: '*The message above got no reply: that turn was cut off before Claude answered.*', at: Date.parse(row.timestamp) || 0, isNote: true })
+      else if (words !== '') entries.push({ who: 'claude', text: cap(words), at: Date.parse(row.timestamp) || 0 })
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
       for (const ran of blocks.filter(b => b?.type === 'tool_use')) {
         const what = ran.input?.description ?? ran.input?.file_path ?? ran.input?.pattern ?? ''
@@ -2695,7 +2697,7 @@ const renderSheet = now => {
     const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
     li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
     if (f.cmd) li.append(el('code', 'tool-cmd', f.cmd))
-    if (f.who !== 'tool' && f.text) {
+    if (f.who !== 'tool' && f.text && !f.isNote) {
       const copy = el('button', 'md-copy msg-copy', 'Copy')
       copy.type = 'button'
       copy.addEventListener('click', async () => {
@@ -3809,6 +3811,13 @@ const watchForUpdate = () => {
     } catch { /* offline, or the address is unreachable: ask again later */ }
   }
   btn.addEventListener('click', async () => {
+    if (state.sending.size > 0 && btn.dataset.sure !== '1') {
+      btn.dataset.sure = '1'
+      btn.textContent = 'A reply is still running. Update anyway?'
+      btn.title = 'Updating reloads the app and cuts off replies to messages you sent from here. Wait for them, or click again to update now.'
+      setTimeout(() => { btn.dataset.sure = ''; look() }, 6000)
+      return
+    }
     btn.disabled = true
     btn.textContent = 'Updating…'
     if (!(await native.applyUpdate().catch(() => false))) look()
