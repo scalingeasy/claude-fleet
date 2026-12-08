@@ -67,6 +67,10 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 
 A session is found in three ways. From Claude Code's session register, as the plugin does. On Mac and Linux, from running `claude` processes: each one's folder (and the projects inside it), its start time, the settings folder it was started with (`CLAUDE_CONFIG_DIR`) and, when its command names one, its session. And from any folder you add under Find sessions: every session written to in the last two days under it shows, running or not. The second way is what shows sessions opened in VS Code, which leave the register empty.
 
+## Model, effort and permissions
+
+Under the prompt bar you choose the model and effort for messages you send from the app; each card shows the model its session last used. **Slack and alerts → Ask me here when any session needs permission** adds one `PermissionRequest` hook to `~/.claude/settings.json`, so requests from VS Code and terminal sessions also show in the app as Allow or Deny while its window is open (Mac and Linux). The session's own prompt still shows; whichever is answered first decides. Turning the switch off removes the hook.
+
 ## Themes
 
 System, Light, Dark and Night Watch (black and yellow, with searchlights sweeping a night sky), under Slack and alerts.

@@ -299,6 +299,13 @@ button, textarea { font: inherit; color: inherit; }
 #send svg { width: 18px; height: 18px; }
 #send.fire svg { animation: launch .7s var(--ease); }
 @keyframes launch { 0% { transform: none; } 45% { transform: translateY(-34px); opacity: 0; } 46% { transform: translateY(34px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.bar-opts { max-width: 880px; margin: 8px auto 0; padding: 0 18px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.opt { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 26px 4px 12px; font: 500 12.5px var(--font-ui); cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 55%, calc(100% - 9px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.opt:disabled { opacity: .55; cursor: default; }
+.opt option { color: #111; background: #fff; }
+.field-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.msg-copy { display: block; width: fit-content; margin-top: 8px; padding: 1px 10px; font-size: 11.5px; opacity: .6; }
+li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .bar-note { max-width: 880px; margin: 8px auto 0; padding: 0 18px; color: var(--muted); font-size: 12.5px; min-height: 1.5em; text-align: center; }
 
 /* The list of every session, shown or closed */
@@ -595,6 +602,11 @@ button, textarea { font: inherit; color: inherit; }
         <button type="button" role="radio" data-where="terminal">Terminal</button>
       </div>
       <p class="hint" id="new-where-hint"></p>
+      <label id="new-engine-label">Model and effort</label>
+      <div class="field-row" role="group" aria-labelledby="new-engine-label">
+        <select class="opt" id="new-model" aria-label="Model"></select>
+        <select class="opt" id="new-effort" aria-label="Effort"></select>
+      </div>
       <label for="new-task">What to do</label>
       <textarea class="field" id="new-task" rows="3" placeholder="Fix the invite email"></textarea>
       <div class="row"><button class="btn" type="submit" id="new-go">Start session</button><span class="result" id="new-out" aria-live="polite"></span></div>
@@ -633,9 +645,9 @@ button, textarea { font: inherit; color: inherit; }
           <tr><th>Session runs in</th><th>Your message</th><th>Permission is asked</th></tr>
           <tr><td><b>VS Code</b></td><td>Runs from this app</td><td>Here, as Allow or Deny</td></tr>
           <tr><td><b>Started here</b></td><td>Goes straight in</td><td>Here, as Allow or Deny</td></tr>
-          <tr><td><b>Terminal</b></td><td>Typed into that terminal</td><td>In that terminal</td></tr>
+          <tr><td><b>Terminal</b></td><td>Typed into that terminal</td><td>In that terminal, and here too once the switch below is on</td></tr>
         </table></div>
-        <p class="hint">The label beside the send button always says which way the message will go.</p>
+        <p class="hint">To be asked here for work you start in VS Code or a terminal as well, turn on <b>Slack and alerts → Ask me here when any session needs permission</b>. The prompt still shows in that window too; answer in either place.</p>
       </div>
 
       <div class="tool-part">
@@ -651,8 +663,8 @@ button, textarea { font: inherit; color: inherit; }
         <h3>Trade-offs, and what the app does about them</h3>
         <div class="md-table-wrap"><table class="md-table">
           <tr><th>Trade-off</th><th>What to do</th></tr>
-          <tr><td>VS Code does not show what you send from here until you reopen that conversation.</td><td>Read the reply here. To have it show in VS Code, click the label beside the send button to switch to <b>through Visual Studio Code</b>, then press Enter there.</td></tr>
-          <tr><td>A terminal session asks for permission in its terminal, not here.</td><td>Start sessions with <b>New session → Claude Fleet</b>. Those ask here.</td></tr>
+          <tr><td>VS Code does not show what you send from here until you reopen that conversation.</td><td>Read the reply here. VS Code will not take a message from outside into a conversation it already has open.</td></tr>
+          <tr><td>A session you run in a terminal or VS Code asks for permission in its own window.</td><td>Turn on <b>Ask me here</b> under Slack and alerts. Mac and Linux for now.</td></tr>
           <tr><td>You cannot send to a VS Code session while it is working.</td><td>Wait for green. Terminal sessions and sessions started here take a message any time.</td></tr>
           <tr><td>A session started here stops when you quit the app.</td><td>Its conversation is saved. Carry on from VS Code or a terminal.</td></tr>
           <tr><td>Card summaries use your Claude Code account.</td><td>Turn them off under <b>Slack and alerts</b>. Cards then show a plain summary.</td></tr>
@@ -734,6 +746,8 @@ button, textarea { font: inherit; color: inherit; }
             </div>
           </div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
+          <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
+          <span class="result" id="ask-here-out" aria-live="polite"></span>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
           <span class="result" id="notify-out" aria-live="polite"></span>
         </div>
@@ -762,6 +776,10 @@ button, textarea { font: inherit; color: inherit; }
     <button id="via" class="via" type="button" hidden></button>
     <button id="send" class="btn" type="submit" aria-label="Send"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"></path></svg></button>
   </div>
+  <div class="bar-opts" id="bar-opts" hidden>
+    <select class="opt" id="pick-model" aria-label="Model for messages sent from here"></select>
+    <select class="opt" id="pick-effort" aria-label="Effort for messages sent from here"></select>
+  </div>
   <p class="bar-note" id="bar-note" aria-live="polite"></p>
 </form>
 </div>
@@ -776,7 +794,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.2'
+const APP_VERSION = '0.3.3'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -981,9 +999,10 @@ const parseTail = (text, isCut) => {
   const cwd = [...turns].reverse().find(row => typeof row.cwd === 'string' && row.cwd !== '')?.cwd ?? ''
   const ask = feed.filter(f => f.who === 'you').slice(-1)[0]?.text ?? ''
   const permission = [...turns].reverse().find(row => typeof row.permissionMode === 'string')?.permissionMode ?? ''
+  const model = [...turns].reverse().find(row => row.type === 'assistant' && typeof row.message?.model === 'string' && !row.message.model.startsWith('<'))?.message.model ?? ''
   const doing = feed[feed.length - 1]?.who === 'tool' ? feed[feed.length - 1].text : ''
   const entrypoint = turns.find(row => typeof row.entrypoint === 'string')?.entrypoint ?? ''
-  return { title, last, asks, state, cwd, entrypoint, ask, doing, permission, feed: feed.slice(-4) }
+  return { title, last, asks, state, cwd, entrypoint, ask, doing, permission, model, feed: feed.slice(-4) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -1159,7 +1178,7 @@ end run`
   }
 
   const peek = async (id, cwd) => {
-    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', entrypoint: '', ask: '', doing: '', permission: '', feed: [] }
+    const had = peeks.get(id) ?? { size: -1, mtimeMs: 0, birthtimeMs: 0, title: '', last: '', asks: '', state: 'idle', cwd: '', entrypoint: '', ask: '', doing: '', permission: '', model: '', feed: [] }
     const path = pathOf(id, cwd)
     try {
       const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
@@ -1181,6 +1200,7 @@ end run`
         ask: found.ask || had.ask,
         doing: found.doing,
         permission: found.permission || had.permission,
+        model: found.model || had.model,
       }
       peeks.set(id, now)
       return now
@@ -1232,6 +1252,90 @@ end run`
     } catch { /* not set yet */ }
     return { hasSlack: (await hookOf('slack-webhook')) !== '', hasTeam: (await hookOf('team-webhook')) !== '', daily }
   }
+  // Permission requests from sessions this app did not start (VS Code, a terminal) reach it through one
+  // Claude Code hook. The hook leaves each request in ~/.claude/fleet/asks and waits for an answer file. It only
+  // waits while this app's window is showing (a fresh heartbeat); the session's own prompt stays up as well,
+  // and whichever is answered first decides.
+  const asksDir = `${fleetDir}${sep}asks`
+  const hookPath = `${fleetDir}${sep}ask-here.sh`
+  const hookCommand = `sh '${hookPath.replace(/'/g, `'\\''`)}'`
+  const settingsPath = `${root}${sep}settings.json`
+  const HOOK_SCRIPT = `#!/bin/sh
+# Claude Fleet: shows a session's permission request in the Claude Fleet app as Allow or Deny.
+# Does nothing unless the app's window is showing, and never decides anything by itself.
+dir=$(dirname "$0")
+[ -n "$FLEET_TURN" ] && exit 0
+now=$(date +%s)
+at=$(cat "$dir/app-alive" 2>/dev/null || echo 0)
+[ $((now - at)) -lt 20 ] 2>/dev/null || exit 0
+mkdir -p "$dir/asks"
+id="$$-$now"
+ask="$dir/asks/$id.json"
+answer="$dir/asks/$id.answer"
+trap 'rm -f "$ask" "$answer" "$ask.tmp"' EXIT
+trap 'exit 0' INT TERM HUP
+cat > "$ask.tmp" && mv "$ask.tmp" "$ask" || exit 0
+n=0
+while [ $n -lt 1100 ]; do
+  if [ -f "$answer" ]; then cat "$answer"; exit 0; fi
+  [ -f "$ask" ] || exit 0
+  if [ $((n % 20)) -eq 19 ]; then
+    at=$(cat "$dir/app-alive" 2>/dev/null || echo 0)
+    [ $(( $(date +%s) - at )) -lt 30 ] 2>/dev/null || exit 0
+  fi
+  sleep 0.5
+  n=$((n + 1))
+done
+exit 0
+`
+  const readSettings = async () => {
+    if (!(await desktop.fs.exists(settingsPath).catch(() => false))) return {}
+    const had = JSON.parse(await desktop.fs.readFile(settingsPath, 'utf8'))
+    if (!had || typeof had !== 'object' || Array.isArray(had)) throw new Error('not an object')
+    return had
+  }
+  const isOurs = group => Array.isArray(group?.hooks) && group.hooks.some(h => typeof h?.command === 'string' && h.command.includes('ask-here.sh'))
+  const askHere = {
+    isOn: async () => {
+      try { return ((await readSettings()).hooks?.PermissionRequest ?? []).some(isOurs) } catch { return false }
+    },
+    set: async isOn => {
+      if (isWin) return { ok: false, text: 'This is not available on Windows yet.' }
+      let had
+      try { had = await readSettings() } catch { return { ok: false, text: `${settingsPath} could not be read as JSON, so it was left alone.` } }
+      const others = (Array.isArray(had.hooks?.PermissionRequest) ? had.hooks.PermissionRequest : []).filter(g => !isOurs(g))
+      const hooks = { ...(had.hooks ?? {}) }
+      if (isOn) {
+        await desktop.fs.mkdir(asksDir, { recursive: true })
+        await desktop.fs.writeFile(hookPath, HOOK_SCRIPT, 'utf8')
+        hooks.PermissionRequest = [...others, { hooks: [{ type: 'command', command: hookCommand, timeout: 600 }] }]
+      } else if (others.length > 0) hooks.PermissionRequest = others
+      else delete hooks.PermissionRequest
+      const next = { ...had, hooks }
+      if (Object.keys(hooks).length === 0) delete next.hooks
+      await desktop.fs.mkdir(root, { recursive: true })
+      await desktop.fs.writeFile(settingsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+      return { ok: true, text: isOn ? 'On. Sessions pick this up from their next start; some need a restart.' : 'Off.' }
+    },
+    beat: () => desktop.fs.writeFile(`${fleetDir}${sep}app-alive`, `${Math.floor(Date.now() / 1000)}\n`, 'utf8').catch(() => {}),
+    waiting: async () => {
+      let files = []
+      try { files = (await desktop.fs.readdir(asksDir)).filter(f => f.isFile && /^\d+-\d+\.json$/.test(f.name)) } catch { return [] }
+      const alive = await alivePids(files.map(f => Number(f.name.split('-')[0])))
+      const out = []
+      for (const f of files) {
+        const pid = Number(f.name.split('-')[0])
+        if (!alive.has(pid)) { run('rm', ['-f', `${asksDir}${sep}${f.name}`]); continue }
+        try {
+          const got = JSON.parse(await desktop.fs.readFile(`${asksDir}${sep}${f.name}`, 'utf8'))
+          out.push({ ask: f.name.replace(/\.json$/, ''), sessionId: String(got.session_id ?? ''), cwd: String(got.cwd ?? ''), tool: String(got.tool_name ?? 'a tool'), input: got.tool_input ?? {} })
+        } catch { /* still being written */ }
+      }
+      return out
+    },
+    answer: (ask, isAllowed) => desktop.fs.writeFile(`${asksDir}${sep}${ask}.answer`, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest',
+      decision: isAllowed ? { behavior: 'allow' } : { behavior: 'deny', message: 'The person denied this in Claude Fleet.' } } }), 'utf8'),
+  }
   const saveHook = (name, url) => writePrivate(name, url === '' ? '' : `${url}\n`)
   const saveDaily = async (at, zone) => {
     const had = await settings()
@@ -1255,7 +1359,7 @@ end run`
   }
   // A session held open over Claude Code's stream, the way an editor holds one: messages go in on one pipe,
   // and replies, and requests for permission, come back on it. `onAsk` answers each permission request.
-  const openStream = async ({ cwd, resumeId = '', via = null, permission = '' }, onAsk) => {
+  const openStream = async ({ cwd, resumeId = '', via = null, permission = '', pick = null }, onAsk) => {
     const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
     const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, errors: '', waiters: [], idWaiters: [] }
     let buffer = ''
@@ -1292,8 +1396,8 @@ end run`
     }
     try {
       child = desktop.childProcess.spawn(bin,
-        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission })],
-        { cwd, ...(via?.config ? { env: { CLAUDE_CONFIG_DIR: via.config } } : {}) })
+        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission }), ...engineArgs(pick)],
+        { cwd, env: { FLEET_TURN: '1', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) } })
       Promise.resolve(child.pid).then(pid => { if (pid) { stream.pid = pid; ownPids.add(pid) } }, () => {})
       child.stdout.on('data', chunk => {
         buffer += chunk
@@ -1333,13 +1437,13 @@ end run`
   // Sessions started from this app stay open on such a stream for as long as the app runs, so a message goes
   // straight into the live session and a permission request comes straight back here.
   const owned = new Map()
-  const startSession = async (folder, task, onAsk) => {
+  const startSession = async (folder, task, onAsk, pick = null) => {
     let cwd = folder.trim()
     if (cwd === '~') cwd = home
     else if (/^~[\\/]/.test(cwd)) cwd = `${home}${sep}${cwd.slice(2)}`
     else if (!(cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(cwd))) cwd = `${home}${sep}${cwd}`
     if (!(await desktop.fs.exists(cwd).catch(() => false))) return { ok: false, text: `There is no folder at ${cwd}.` }
-    const stream = await openStream({ cwd }, (request, self) => onAsk(self.id, request))
+    const stream = await openStream({ cwd, pick }, (request, self) => onAsk(self.id, request))
     const first = stream.say(task)
     const id = await stream.whenId(30000)
     if (id === '') {
@@ -1355,11 +1459,11 @@ end run`
 
   // Sends a message to a session by running one more turn of it: `claude -p --resume <id>` in its folder.
   // Claude Code adds the message and the reply to that session's own transcript, which is where this app reads them.
-  const sendTo = async (s, text) => {
+  const sendTo = async (s, text, pick = null) => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
     let code = null
     const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
-    const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s)], {
+    const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s), ...engineArgs(pick)], {
       cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c },
       ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}),
     })
@@ -1369,6 +1473,8 @@ end run`
 
   // A turn run from here keeps the permission mode the session itself is in, as its transcript records it,
   // so it can do what the person already lets that session do, and no more.
+  // The model and effort the person picked for turns run from here; nothing is passed when they left it to the session.
+  const engineArgs = pick => [...(/^[\w.[\]-]+$/.test(pick?.model ?? '') ? ['--model', pick.model] : []), ...(/^(low|medium|high|xhigh|max)$/.test(pick?.effort ?? '') ? ['--effort', pick.effort] : [])]
   const modeArgs = s => (/^(default|acceptEdits|plan|bypassPermissions|auto|dontAsk)$/.test(s.permission ?? '') && s.permission !== 'default' ? ['--permission-mode', s.permission] : [])
   // Opens a terminal window that runs Claude Code's own sign-in.
   // Which editor a session's process belongs to, read from where its program lives.
@@ -1380,19 +1486,6 @@ end run`
       : { scheme: 'vscode', app: 'Visual Studio Code' }
   }
   const openUrl = url => (isWin ? run('rundll32', ['url.dll,FileProtocolHandler', url]) : run(platform === 'darwin' ? 'open' : 'xdg-open', [url]))
-  // Opens a session's own tab in its editor with a message filled in, using the extension's own link.
-  // The editor sends nothing by itself: the person presses Enter there, and the session runs it as its own turn.
-  const handToEditor = async (s, text) => {
-    const editor = editorOf(s)
-    const folder = s.via?.cwd || s.cwd
-    // the link opens in whichever editor window is in front, and a session only resumes in its own folder's window
-    if (platform === 'darwin' && folder) {
-      await run('open', ['-a', editor.app, folder])
-      await new Promise(resolve => setTimeout(resolve, 1200))
-    }
-    const out = await openUrl(`${editor.scheme}://anthropic.claude-code/open?session=${encodeURIComponent(s.id)}&prompt=${encodeURIComponent(text)}`)
-    return { ok: out !== null, editor: editor.app }
-  }
   const startInEditor = async (folder, task) => {
     const cwd = await resolveFolder(folder)
     if (cwd === '') return { ok: false, text: `There is no folder at ${folder}.` }
@@ -1406,7 +1499,7 @@ end run`
       : { ok: true, text: 'Opened in VS Code with the task filled in. Press Enter there to start it; it then shows here.' }
   }
   // A terminal window running Claude Code on the task, in that folder.
-  const startInTerminal = async (folder, task) => {
+  const startInTerminal = async (folder, task, pick = null) => {
     const cwd = await resolveFolder(folder)
     if (cwd === '') return { ok: false, text: `There is no folder at ${folder}.` }
     if (platform !== 'darwin') {
@@ -1417,7 +1510,7 @@ end run`
     const quote = text => `'${String(text).replace(/'/g, `'\\''`)}'`
     const path = `${fleetDir}${sep}start-session.command`
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\ncd ${quote(cwd)} || exit 1\nclaude ${quote(task)}\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\ncd ${quote(cwd)} || exit 1\nclaude ${engineArgs(pick).map(quote).join(' ')} ${quote(task)}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) === null
       ? { ok: false, text: 'Terminal did not open.' }
@@ -1442,9 +1535,9 @@ end run`
   // Sends a message the way an editor does: one more turn of the session over Claude Code's own stream, with
   // permission requests routed back here. When Claude wants to do something its saved permissions do not
   // cover, `onAsk` is called and its answer decides; without that the turn would simply be refused.
-  const sendLive = async (s, text, onAsk) => {
+  const sendLive = async (s, text, onAsk, pick = null) => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
-    const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: s.via, permission: s.permission }, request => onAsk(request))
+    const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: s.via, permission: s.permission, pick }, request => onAsk(request))
     const sent = await Promise.race([stream.say(text), new Promise(resolve => setTimeout(() => resolve({ ok: false, text: 'it took longer than 30 minutes.' }), 1800000))])
     stream.close()
     return sent
@@ -1607,6 +1700,7 @@ end run`
         doing: seen.doing,
         size: seen.size,
         permission: seen.permission,
+        model: seen.model,
         via: raw.fleetRoot === root ? null : { bin: '', config: raw.fleetRoot },
         waitsInWindow: tone === 'attention' && seen.asks === '',
         pid: raw.pid,
@@ -1761,6 +1855,7 @@ end run`
         doing: seen.doing,
         size: seen.size,
         permission: seen.permission,
+        model: seen.model,
         via: proc ? { bin: proc.bin, config: proc.config, cwd: proc.cwd } : null,
         owned: isOwned(id),
         pid: proc?.sessionId === id ? proc.pid : 0,
@@ -1809,7 +1904,7 @@ end run`
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, isOwned, ownedSay, typeInto, handToEditor, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2208,7 +2303,7 @@ const renderMd = text => {
 
 // A session's name is what it is about: the title Claude gave it, else what was first asked, else its folder.
 // Several sessions in one project are then told apart at a glance, and the project shows as a tag.
-const nameOf = s => s.title || s.ask || s.project
+const nameOf = s => s.title || (s.ask && !/^[/!]/.test(s.ask) ? s.ask : '') || s.project
 const projectTag = s => el('span', 'tag-proj', s.project)
 
 // ---------- where you work ----------
@@ -2218,14 +2313,34 @@ const projectTag = s => el('span', 'tag-proj', s.project)
 const editorName = s => state.ops?.editorOf?.(s).app ?? 'an editor'
 const prefs = {
   where: () => readPref('fleet-new-where') || (state.sessions.filter(s => s.app === 'editor').length > state.sessions.filter(s => s.app === 'terminal').length ? 'editor' : 'fleet'),
-  editorRoute: () => (readPref('fleet-editor-route-v2') === 'hand' ? 'hand' : 'turn'),
 }
-const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty ? 'typed' : target.app === 'editor' && state.mode === 'live' ? prefs.editorRoute() : 'turn')
-$('via').addEventListener('click', () => {
-  writePref('fleet-editor-route-v2', prefs.editorRoute() === 'hand' ? 'turn' : 'hand')
-  state.note = ''
-  render()
-})
+// Which model and effort a turn run from here uses, kept per session; 'new' is for sessions started here.
+const MODELS = [['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+const shortModel = m => (m ? m.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase()) : '')
+const picks = (() => { try { return JSON.parse(localStorage.getItem('fleet-picks') ?? '{}') ?? {} } catch { return {} } })()
+const pickOf = id => picks[id] ?? { model: '', effort: '' }
+const setPick = (id, part) => {
+  picks[id] = { ...pickOf(id), ...part }
+  try { localStorage.setItem('fleet-picks', JSON.stringify(picks)) } catch { /* not kept */ }
+}
+const fillPick = (modelBox, effortBox, id, ownModel, ownLabel) => {
+  const pick = pickOf(id)
+  const want = [['', ownModel ? `${ownModel} (${ownLabel})` : ownLabel], ...MODELS]
+  if (modelBox.dataset.key !== JSON.stringify(want)) {
+    modelBox.dataset.key = JSON.stringify(want)
+    modelBox.replaceChildren(...want.map(([value, label]) => { const o = el('option', '', label); o.value = value; return o }))
+  }
+  if (effortBox.options.length === 0) effortBox.replaceChildren(...[['', 'Its own effort'], ...EFFORTS.map(e => [e, `${e} effort`])].map(([value, label]) => { const o = el('option', '', label); o.value = value; return o }))
+  modelBox.value = pick.model
+  effortBox.value = pick.effort
+}
+const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty ? 'typed' : 'turn')
+fillPick($('new-model'), $('new-effort'), 'new', '', 'Your default model')
+$('new-model').addEventListener('change', e => setPick('new', { model: e.target.value }))
+$('new-effort').addEventListener('change', e => setPick('new', { effort: e.target.value }))
+$('pick-model').addEventListener('change', e => { if (state.selected) setPick(state.selected, { model: e.target.value }) })
+$('pick-effort').addEventListener('change', e => { if (state.selected) setPick(state.selected, { effort: e.target.value }) })
 const WHERE_HINT = {
   fleet: 'It runs inside Claude Fleet. Messages go straight into it and it asks you here when it needs permission. It stops when you quit the app.',
   editor: 'VS Code opens on that folder with the task filled in. Press Enter there to start; it then shows here like your other VS Code sessions.',
@@ -2333,7 +2448,7 @@ const summaryOf = s => {
 
 const settleTurn = id => {
   state.sending.delete(id)
-  while (approvals.some(a => a.id === id)) approvals.splice(approvals.findIndex(a => a.id === id), 1)[0].resolve(false)
+  while (approvals.some(a => a.id === id && !a.ask)) approvals.splice(approvals.findIndex(a => a.id === id && !a.ask), 1)[0].resolve(false)
   drawApproval()
   render()
   state.rescan?.()
@@ -2365,8 +2480,8 @@ const drawApproval = () => {
   $('approve-more').textContent = approvals.length > 1 ? `${approvals.length - 1} more waiting after this` : ''
   $('approve-yes').focus({ preventScroll: true })
 }
-const askApproval = (session, request) => new Promise(resolve => {
-  approvals.push({ id: session.id, project: session.project, tool: request.tool, input: request.input, resolve })
+const askApproval = (session, request, ask = '') => new Promise(resolve => {
+  approvals.push({ id: session.id, project: session.project, tool: request.tool, input: request.input, resolve, ask })
   if (readPref('fleet-notify') === '1') state.desktop?.notification?.show({ body: `${session.project} needs your permission in Claude Fleet.` }).catch(() => {})
   render()
   drawApproval()
@@ -2377,6 +2492,24 @@ const settleApproval = isAllowed => {
   now.resolve(isAllowed)
   render()
   drawApproval()
+}
+// Requests left by the hook: shown while they wait, dropped the moment they are answered in the session's own window.
+const pollAsks = async () => {
+  const askHere = state.ops?.askHere
+  if (!askHere || document.hidden) return
+  await askHere.beat()
+  const waiting = await askHere.waiting()
+  const open = new Set(waiting.map(w => w.ask))
+  let isChanged = false
+  for (let i = approvals.length - 1; i >= 0; i -= 1) {
+    if (approvals[i].ask && !open.has(approvals[i].ask)) { approvals.splice(i, 1)[0].resolve(null); isChanged = true }
+  }
+  for (const w of waiting) {
+    if (approvals.some(a => a.ask === w.ask)) continue
+    const session = state.sessions.find(s => s.id === w.sessionId) ?? { id: w.sessionId, project: w.cwd.split(/[\\/]/).filter(Boolean).pop() || 'A session' }
+    askApproval(session, { tool: w.tool, input: w.input }, w.ask).then(isAllowed => { if (isAllowed !== null) askHere.answer(w.ask, isAllowed) })
+  }
+  if (isChanged) { render(); drawApproval() }
 }
 $('approve-yes').addEventListener('click', () => settleApproval(true))
 $('approve-no').addEventListener('click', () => settleApproval(false))
@@ -2491,6 +2624,7 @@ const closeSheet = async () => {
 }
 $('sheet-close').addEventListener('click', closeSheet)
 
+const justSaid = new Map()
 const renderSheet = now => {
   if (state.open === '') return
   const s = state.sessions.find(x => x.id === state.open)
@@ -2506,7 +2640,7 @@ const renderSheet = now => {
   $('sheet-state').className = `card-state ${look.cls}`
   $('sheet-word').textContent = look.label
   $('sheet-since').textContent = `for ${ago(now - s.since)}`
-  $('sheet-title').replaceChildren(projectTag(s))
+  $('sheet-title').replaceChildren(projectTag(s), ...(s.model ? [el('span', 'kind', shortModel(s.model))] : []))
   $('m-folder').textContent = s.cwd || 'unknown'
   $('m-branch').textContent = s.branch || 'none'
   $('m-name').textContent = s.name
@@ -2520,6 +2654,11 @@ const renderSheet = now => {
     if (at < 0) merged.push(entry)
     else merged.splice(at, 0, entry)
   }
+  // What was just sent shows at once, and gives way to the session's own record of it when that arrives.
+  const said = (justSaid.get(s.id) ?? []).filter(m => Date.now() - m.at < 120000 && !read.entries.some(f => f.who === 'you' && (f.at ?? 0) >= m.at - 5000 && f.text.trim().startsWith(m.text.trim().slice(0, 60))))
+  if (said.length > 0) justSaid.set(s.id, said)
+  else justSaid.delete(s.id)
+  merged.push(...said)
   const found = { entries: merged, isCut: read.isCut }
   const lastShell = (shellLog.get(s.id) ?? []).slice(-1)[0]
   const key = [lastShell ? `${lastShell.at}${lastShell.isRunning}` : '', s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, found.isCut, isBusy].join('|')
@@ -2533,6 +2672,15 @@ const renderSheet = now => {
     const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
     li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
     if (f.cmd) li.append(el('code', 'tool-cmd', f.cmd))
+    if (f.who !== 'tool' && f.text) {
+      const copy = el('button', 'md-copy msg-copy', 'Copy')
+      copy.type = 'button'
+      copy.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(f.text); copy.textContent = 'Copied' } catch { copy.textContent = 'Select and copy' }
+        setTimeout(() => { copy.textContent = 'Copy' }, 1600)
+      })
+      li.append(copy)
+    }
     return li
   })
   if (found.isCut) items.unshift(el('li', 'none', state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…'))
@@ -2688,7 +2836,7 @@ const render = () => {
     c.stateWord.textContent = look.label
     c.since.textContent = s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
     c.where.textContent = ''
-    c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', s.app)] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
+    c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
     c.card.setAttribute('aria-label', `${nameOf(s)}, in ${s.project}, ${look.label}. Write to this session.`)
@@ -2777,9 +2925,16 @@ const render = () => {
   const isShell = promptBox.value.trimStart().startsWith('!')
   const route = routeOf(target)
   $('via').hidden = !target || isShell || state.mode !== 'live'
-  $('via').disabled = !(target?.app === 'editor' && !target.owned && !target.tty)
-  $('via').textContent = { pipe: 'straight in', typed: 'typed in its terminal', hand: `through ${target ? editorName(target) : ''}`, turn: target?.app === 'editor' ? 'run from here, ask me here' : 'run from here' }[route] ?? ''
-  $('via').title = $('via').disabled ? 'How your message reaches this session' : 'Switch between handing the message to the editor and running it from here'
+  $('via').disabled = true
+  $('bar-opts').hidden = !target || isShell
+  if (target) {
+    fillPick($('pick-model'), $('pick-effort'), target.id, shortModel(target.model), "session's model")
+    const isFixed = state.mode === 'live' && route !== 'turn'
+    $('pick-model').disabled = $('pick-effort').disabled = isFixed
+    $('bar-opts').title = !isFixed ? 'Used for messages you send to this session from here' : route === 'typed' ? 'This session runs in a terminal: type /model there or send it from here to change it' : 'Set when this session was started'
+  }
+  $('via').textContent = { pipe: 'straight in', typed: 'typed in its terminal', turn: target?.app === 'editor' ? 'run from here, ask me here' : 'run from here' }[route] ?? ''
+  $('via').title = 'How your message reaches this session'
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
   $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && route === 'turn')
@@ -2787,7 +2942,6 @@ const render = () => {
     ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : state.note || (state.mode === 'live'
     ? !target ? ''
-      : route === 'hand' ? `Opens ${target.project} in ${editorName(target)} with your message filled in, so it shows there. You press Enter there to send it.`
       : target.owned ? `${target.project} was started here, so your message goes straight into it and it asks you here when it needs permission.`
       : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
       : target.tty ? `Typed straight into ${target.project}'s terminal, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
@@ -2878,7 +3032,7 @@ $('f-new').addEventListener('submit', async e => {
     const project = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder
     const where = prefs.where()
     if (where !== 'fleet') {
-      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task))
+      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task, pickOf('new')))
       $('new-out').textContent = opened.text
       if (opened.ok) {
         $('new-task').value = ''
@@ -2886,7 +3040,7 @@ $('f-new').addEventListener('submit', async e => {
       }
       return
     }
-    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request))
+    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request), pickOf('new'))
     $('new-out').textContent = made.text
     if (made.ok) {
       $('new-task').value = ''
@@ -3064,6 +3218,7 @@ const prepareSlack = async () => {
     : 'Sample data: these settings work in the installed app, where they are shared with the Fleet plugin.'
   $('notify').checked = readPref('fleet-notify') === '1'
   $('ai-sum').checked = wantsAiSummary()
+  state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
   drawTheme()
   if (!isLive) {
     $('hook-status').textContent = $('daily-status').textContent = $('team-status').textContent = ''
@@ -3131,6 +3286,12 @@ $('theme').addEventListener('click', e => {
   writePref('fleet-theme', btn.dataset.themePick)
   applyTheme(btn.dataset.themePick)
   drawTheme()
+})
+$('ask-here').addEventListener('change', async () => {
+  const box = $('ask-here')
+  const done = await state.ops.askHere.set(box.checked).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  if (!done.ok) box.checked = !box.checked
+  $('ask-here-out').textContent = done.text
 })
 $('ai-sum').addEventListener('change', () => {
   writePref('fleet-ai-summary', $('ai-sum').checked ? '1' : '0')
@@ -3288,6 +3449,8 @@ $('bar').addEventListener('submit', e => {
   if (state.mode === 'live') {
     const { id, project } = target
     const message = withShellNotes(id, text)
+    justSaid.set(id, [...(justSaid.get(id) ?? []), { who: 'you', text, at: Date.now() }])
+    sheetKey = ''
     promptBox.value = ''
     promptBox.style.height = 'auto'
     $('send').classList.remove('fire')
@@ -3314,19 +3477,8 @@ $('bar').addEventListener('submit', e => {
     const asTurn = why => runTurn(
       why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
       // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-      () => state.ops.sendLive(target, message, request => askApproval(target, request)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message) : sent)),
+      () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message, pickOf(id)) : sent)),
     )
-    if (routeOf(target) === 'hand') {
-      state.note = `Opening ${project} in ${editorName(target)}…`
-      render()
-      state.ops.handToEditor(target, message).then(handed => {
-        state.note = handed.ok
-          ? `Opened in ${handed.editor} with your message filled in. Press Enter there to send it.`
-          : `${editorName(target)} did not open, so nothing was sent. Use the switch beside the send button to run it from here instead.`
-        render()
-      })
-      return
-    }
     if (!target.tty) {
       asTurn('')
       return
@@ -3645,6 +3797,7 @@ const startLive = async desktop => {
   state.note = ''
   $('src-tag').className = 'tag'
   $('src-tag').textContent = 'This computer'
+  setInterval(() => { pollAsks().catch(() => {}) }, 1500)
   let isScanning = false
   const tick = async () => {
     if (isScanning || document.hidden) return
@@ -3658,7 +3811,7 @@ const startLive = async desktop => {
       }
       for (const s of state.sessions) {
         if (!state.sending.has(s.id)) continue
-        const waiting = approvals.find(a => a.id === s.id)
+        const waiting = approvals.find(a => a.id === s.id && !a.ask)
         s.tone = waiting ? 'attention' : 'working'
         if (waiting) s.last = `Wants your permission to use ${waiting.tool}.`
       }
