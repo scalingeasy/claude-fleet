@@ -1,7 +1,7 @@
 {
   "name": "claude-fleet",
   "productName": "Claude Fleet",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Every Claude Code session on this computer in one window",
   "author": "Scaling Easy",
   "license": "UNLICENSED",
@@ -44,7 +44,8 @@
       "gatekeeperAssess": false,
       "extendInfo": {
         "NSAppleEventsUsageDescription": "Claude Fleet types the messages you send into the terminal window of the Claude Code session you picked."
-      }
+      },
+      "icon": "build/icon-mac.png"
     },
     "win": {
       "target": [
