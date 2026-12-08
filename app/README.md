@@ -71,6 +71,20 @@ A session is found in three ways. From Claude Code's session register, as the pl
 
 Under the prompt bar you choose the model and effort for messages you send from the app; each card shows the model its session last used. **Slack and alerts → Ask me here when any session needs permission** adds one `PermissionRequest` hook to `~/.claude/settings.json`, so requests from VS Code and terminal sessions also show in the app as Allow or Deny while its window is open (Mac and Linux). The session's own prompt still shows; whichever is answered first decides. Turning the switch off removes the hook.
 
+## For projects with a guard
+
+A message you send from the app to a VS Code session, or to a session started in the app, runs as a non-interactive turn. Claude Code does not label those messages as typed by a person, so a project hook that only trusts labelled messages will refuse them. (Messages to terminal sessions are typed into the real terminal and are labelled as usual.)
+
+So that such a guard can recognise them on purpose, the app records every message it sends, before sending it, in `~/.claude/fleet/sent.jsonl`. One line per message:
+
+```json
+{"at":"2026-12-08T22:41:07.123Z","sessionId":"…","sha256":"<SHA-256 of the exact text, hex>","chars":212,"app":"claude-fleet 0.3.7"}
+```
+
+`sessionId` is empty for the first message of a session started in the app. The text itself is never stored. A guard can accept an unlabelled message when the SHA-256 of its text matches a line written within a few minutes before the message's own timestamp.
+
+This record is a file in your home folder, so it is only as trustworthy as what can write there. A guard that relies on it should also refuse any tool call from a session that touches `~/.claude/fleet/sent.jsonl`.
+
 ## Themes
 
 System, Light, Dark and Night Watch (black and yellow, with searchlights sweeping a night sky), under Slack and alerts.

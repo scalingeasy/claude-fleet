@@ -794,7 +794,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.6'
+const APP_VERSION = '0.3.7'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1384,6 +1384,24 @@ exit 0
   }
   // A session held open over Claude Code's stream, the way an editor holds one: messages go in on one pipe,
   // and replies, and requests for permission, come back on it. `onAsk` answers each permission request.
+  // A record of every message the person sends from this app: when, to which session, and a SHA-256 of the exact
+  // text (never the text). A project's own guard can use it to tell a message the person typed here from one
+  // nobody typed, since Claude Code does not label these as typed by a person. The record is made before the
+  // message goes out. See README, "For projects with a guard".
+  const sentPath = `${fleetDir}${sep}sent.jsonl`
+  let sentQueue = Promise.resolve()
+  const noteSent = (text, sessionId) => {
+    sentQueue = sentQueue.then(async () => {
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+      const sha256 = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('')
+      const had = await desktop.fs.readFile(sentPath, 'utf8').catch(() => '')
+      const lines = had.split('\n').filter(Boolean).slice(-199)
+      lines.push(JSON.stringify({ at: new Date().toISOString(), sessionId, sha256, chars: text.length, app: `claude-fleet ${APP_VERSION}` }))
+      await desktop.fs.mkdir(fleetDir, { recursive: true })
+      await desktop.fs.writeFile(sentPath, `${lines.join('\n')}\n`, 'utf8')
+    }).catch(() => {})
+    return sentQueue
+  }
   const openStream = async ({ cwd, resumeId = '', via = null, permission = '', pick = null }, onAsk) => {
     const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
     const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, errors: '', waiters: [], idWaiters: [] }
@@ -1445,7 +1463,7 @@ exit 0
     stream.say = text => new Promise(resolve => {
       if (stream.isClosed) return resolve({ ok: false, text: oneLine(stream.errors, 220) || 'that session is no longer open in this app.', isUnsupported: !stream.hasSpoken })
       stream.waiters.push(resolve)
-      write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
+      noteSent(text, stream.id).then(() => write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }))
     })
     stream.whenId = ms => new Promise(resolve => {
       if (stream.id !== '' || stream.isClosed) return resolve(stream.id)
@@ -1488,6 +1506,7 @@ exit 0
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
     let code = null
     const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
+    await noteSent(text, s.id)
     const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s), ...engineArgs(pick)], {
       cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c },
       ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}),
