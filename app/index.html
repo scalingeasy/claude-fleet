@@ -295,6 +295,9 @@ button, textarea { font: inherit; color: inherit; }
 .target-name.swap { animation: wordin .6s var(--ease) both; }
 #prompt { flex: 1 1 160px; min-width: 0; resize: none; min-height: 40px; max-height: 132px; background: transparent; border: 0; padding: 9px 6px; line-height: 1.5; outline: none; font-size: 15px; }
 #prompt::placeholder { color: var(--muted); opacity: .8; }
+#stop { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; flex: none; background: transparent; border: 1.5px solid var(--ink); }
+#stop span { width: 12px; height: 12px; border-radius: 3px; background: var(--ink); }
+#stop:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
 #send { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; flex: none; overflow: hidden; }
 #send svg { width: 18px; height: 18px; }
 #send.fire svg { animation: launch .7s var(--ease); }
@@ -780,6 +783,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
     <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span></div>
     <textarea id="prompt" rows="1" aria-label="Message to the selected session" placeholder="Click a session, then write to it"></textarea>
     <button id="via" class="via" type="button" hidden></button>
+    <button id="stop" class="btn stop-btn" type="button" aria-label="Stop" title="Stop what this session is doing now" hidden><span aria-hidden="true"></span></button>
     <button id="send" class="btn" type="submit" aria-label="Send"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"></path></svg></button>
   </div>
   <div class="bar-opts" id="bar-opts" hidden>
@@ -800,7 +804,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.8'
+const APP_VERSION = '0.3.9'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1134,6 +1138,23 @@ if application "Terminal" is running then
 end if
 return "none"
 end run`
+  const ITERM_ESC_SCRIPT = `on run argv
+set theTty to item 1 of argv
+if application "iTerm" is not running and application "iTerm2" is not running then return "none"
+tell application "iTerm"
+  repeat with w in windows
+    repeat with t in tabs of w
+      repeat with s in sessions of t
+        if (tty of s) is theTty then
+          tell s to write text (character id 27) newline no
+          return "sent"
+        end if
+      end repeat
+    end repeat
+  end repeat
+end tell
+return "none"
+end run`
   const ITERM_SCRIPT = `on run argv
 set theTty to item 1 of argv
 set theText to item 2 of argv
@@ -1440,6 +1461,7 @@ exit 0
           ? { behavior: 'allow', updatedInput: ask.input ?? {} }
           : { behavior: 'deny', message: 'The person said no to this in Claude Fleet. Do not retry it; carry on without it or ask what they would prefer.' } } })
       } else if (got.type === 'result') {
+        if (stream.isStopping) { stream.isStopping = false; stream.waiters.shift()?.({ ok: true, text: 'Stopped.' }); return }
         stream.waiters.shift()?.(got.is_error ? { ok: false, text: oneLine(String(got.result ?? 'the turn ended with an error'), 220) } : { ok: true, text: '' })
       }
     }
@@ -1471,6 +1493,13 @@ exit 0
       stream.waiters.push(resolve)
       noteSent(text, stream.id).then(() => write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }))
     })
+    // Asks Claude Code to break off the turn in hand, as Esc does in its own window. The session stays usable.
+    stream.stop = () => {
+      if (stream.isClosed || stream.waiters.length === 0) return false
+      stream.isStopping = true
+      write({ type: 'control_request', request_id: `fleet-stop-${Date.now()}`, request: { subtype: 'interrupt' } })
+      return true
+    }
     stream.whenId = ms => new Promise(resolve => {
       if (stream.id !== '' || stream.isClosed) return resolve(stream.id)
       stream.idWaiters.push(resolve)
@@ -1588,9 +1617,34 @@ exit 0
   const sendLive = async (s, text, onAsk, pick = null) => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
     const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: s.via, permission: s.permission, pick }, request => onAsk(request))
+    turnStreams.set(s.id, stream)
     const sent = await Promise.race([stream.say(text), new Promise(resolve => setTimeout(() => resolve({ ok: false, text: 'it took longer than 30 minutes.' }), 1800000))])
+    turnStreams.delete(s.id)
     stream.close()
     return sent
+  }
+  // Stops whatever a session is doing now. A turn run from here is broken off directly; a terminal session
+  // gets the Esc key; a turn running inside an editor can only be stopped there.
+  const turnStreams = new Map()
+  const stop = async s => {
+    const stream = isOwned(s.id) ? owned.get(s.id).stream : turnStreams.get(s.id)
+    if (stream) {
+      if (!stream.stop()) return { ok: false, text: 'nothing is running there now.' }
+      // a turn that does not answer the request is ended the hard way
+      if (!isOwned(s.id)) setTimeout(() => { if (turnStreams.get(s.id) === stream) { for (const done of stream.waiters.splice(0)) done({ ok: true, text: 'Stopped.' }); stream.close() } }, 4000)
+      return { ok: true, text: 'Stopping.' }
+    }
+    if (s.tty) {
+      const panes = await run('tmux', ['list-panes', '-a', '-F', '#{pane_tty} #{pane_id}'])
+      const pane = (panes ?? '').split('\n').map(l => l.trim().split(' ')).find(part => part[0] === s.tty)?.[1]
+      if (pane) { await run('tmux', ['send-keys', '-t', pane, 'Escape']); return { ok: true, text: 'Sent Esc to its terminal.' } }
+      if (platform === 'darwin') {
+        const out = await run('osascript', ['-e', ITERM_ESC_SCRIPT, s.tty], { ms: 15000, withErr: true })
+        if (out !== null && out.trim() === 'sent') return { ok: true, text: 'Sent Esc to its iTerm tab.' }
+      }
+      return { ok: false, text: 'press Esc in its terminal. This app can send Esc to tmux and iTerm only.' }
+    }
+    return { ok: false, text: s.app === 'editor' ? 'this turn was started in the editor, so stop it there. Turns you send from here can be stopped here.' : 'it was not started from here, so stop it in its own window.' }
   }
 
   // Runs a line the person typed after `!`, in the session's folder, through their own login shell so their
@@ -1954,7 +2008,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2407,6 +2461,13 @@ const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty ? '
 fillPick($('new-model'), $('new-effort'), 'new', '', 'Your default model')
 $('new-model').addEventListener('change', e => setPick('new', { model: e.target.value }))
 $('new-effort').addEventListener('change', e => setPick('new', { effort: e.target.value }))
+$('stop').addEventListener('click', async () => {
+  const target = state.sessions.find(s => s.id === state.selected)
+  if (!target || !state.ops?.stop) return
+  const done = await state.ops.stop(target).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  state.note = done.ok ? `${target.project}: ${done.text}` : `Could not stop ${target.project} from here: ${done.text}`
+  render()
+})
 $('pick-model').addEventListener('change', e => { if (state.selected) setPick(state.selected, { model: e.target.value }) })
 $('pick-effort').addEventListener('change', e => { if (state.selected) setPick(state.selected, { effort: e.target.value }) })
 const WHERE_HINT = {
@@ -3006,6 +3067,7 @@ const render = () => {
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
   $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && route === 'turn')
+  $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
     ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : state.note || (state.mode === 'live'
@@ -3532,7 +3594,7 @@ $('bar').addEventListener('submit', e => {
       turn().then(
         sent => {
           noteAuth(sent.ok, sent.text)
-          state.note = sent.ok ? `${project} replied.` : `${project} could not take the message: ${sent.text}`
+          state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${sent.text}`
         },
         error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
       ).finally(() => settleTurn(id))
