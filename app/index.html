@@ -740,7 +740,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.2.8'
+const APP_VERSION = '0.2.9'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3095,7 +3095,9 @@ $('notify').addEventListener('change', async () => {
 })
 
 // What changed since the last look, said as desktop notifications when they are on.
-const told = { tones: new Map(), quiet: new Set(), hasLooked: false }
+// Which quiet sessions have been announced is remembered across reloads, so each quiet spell is announced once.
+const told = { tones: new Map(), quiet: new Set(readList('fleet-quiet-told')), hasLooked: false }
+const saveQuietTold = () => { try { localStorage.setItem('fleet-quiet-told', JSON.stringify([...told.quiet].slice(-200))) } catch { /* not kept */ } }
 const announce = sessions => {
   const lines = []
   for (const s of sessions) {
@@ -3103,8 +3105,10 @@ const announce = sessions => {
     told.tones.set(s.id, s.tone)
     if (s.quietMs > 0 && !told.quiet.has(s.id)) {
       told.quiet.add(s.id)
-      lines.push(`${s.project} has been quiet for ${ago(s.quietMs)}. It may be stuck.`)
-    } else if (!(s.quietMs > 0)) told.quiet.delete(s.id)
+      saveQuietTold()
+      // one that was already quiet when the app opened is marked on its card, not announced
+      if (told.hasLooked) lines.push(`${s.project} has been quiet for ${ago(s.quietMs)}. It may be stuck.`)
+    } else if (!(s.quietMs > 0) && told.quiet.delete(s.id)) saveQuietTold()
     if (!told.hasLooked || was === undefined || was === s.tone) continue
     if (s.tone === 'attention') lines.push(`${s.project} needs you${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)
     else if (s.tone === 'ready' && was === 'working') lines.push(`${s.project} finished${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)
