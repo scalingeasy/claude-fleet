@@ -794,7 +794,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.4'
+const APP_VERSION = '0.3.5'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3581,6 +3581,10 @@ document.addEventListener('keydown', e => {
     { x: .82, sweep: .3, mid: -.36, sp: .16, ph: 2.4, reach: .26, wide: .045 },
     { x: .56, sweep: .22, mid: -.05, sp: .11, ph: 4.4, reach: .14, wide: .035 },
   ]
+  // a few bats crossing the sky, each on its own slow wavering line
+  const bats = Array.from({ length: 7 }, (_, i) => ({
+    x: Math.random(), y: .1 + Math.random() * .5, v: (.018 + Math.random() * .022) * (i % 3 === 0 ? -1 : 1), size: 7 + Math.random() * 9, flap: 7 + Math.random() * 4, ph: Math.random() * 6,
+  }))
   const skyline = Array.from({ length: 46 }, () => .03 + Math.random() * Math.random() * .13)
   const aim = { x: 0, y: 0 }
   const lean = { x: 0, y: 0 }
@@ -3671,6 +3675,28 @@ document.addEventListener('keydown', e => {
         a.restore()
       }
       a.globalCompositeOperation = 'source-over'
+      for (const b of bats) {
+        b.x += b.v * dt
+        if (b.x > 1.08) b.x = -.08
+        if (b.x < -.08) b.x = 1.08
+        const size = b.size * dpr
+        const x = b.x * W
+        const y = (b.y + Math.sin(t * 9 + b.ph) * .025) * H
+        const lift = Math.sin(t * 60 * b.flap / 10 + b.ph)
+        a.fillStyle = 'rgba(150,152,170,.55)'
+        a.beginPath()
+        for (const side of [-1, 1]) {
+          const tipX = x + side * size * (1.5 - .35 * Math.abs(lift))
+          const tipY = y - lift * size * .9
+          a.moveTo(x, y - size * .18)
+          a.quadraticCurveTo(x + side * size * .7, y - size * .5 - lift * size * .6, tipX, tipY)
+          a.quadraticCurveTo(x + side * size * 1.05, y + size * .1 - lift * size * .3, x + side * size * .8, y + size * .28 - lift * size * .25)
+          a.quadraticCurveTo(x + side * size * .55, y - size * .02, x + side * size * .35, y + size * .3)
+          a.quadraticCurveTo(x + side * size * .15, y + size * .05, x, y + size * .32)
+        }
+        a.ellipse(x, y, size * .16, size * .34, 0, 0, 6.3)
+        a.fill()
+      }
       // the city along the bottom edge, with a few lit windows
       a.fillStyle = 'rgba(4,4,6,.92)'
       const step = W / skyline.length
