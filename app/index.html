@@ -794,7 +794,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.3'
+const APP_VERSION = '0.3.4'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1074,6 +1074,29 @@ const makeLive = async desktop => {
   })
 
   // Which terminal each process is attached to, if any. A session in an editor has none.
+  // When a session's own record does not say where it runs, its process does: a terminal if it has one,
+  // otherwise whichever app started it, found by walking up its parents.
+  const family = { at: 0, map: new Map() }
+  const parentsOf = async () => {
+    if (isWin) return family.map
+    if (Date.now() - family.at < 5000) return family.map
+    const out = await run('ps', ['-axo', 'pid=,ppid=,args='])
+    family.at = Date.now()
+    family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), args: m[3] }]))
+    return family.map
+  }
+  const whereRuns = async (pid, tty, entrypoint) => {
+    if (tty) return 'terminal'
+    const map = await parentsOf()
+    let at = map.get(pid)
+    for (let depth = 0; at && depth < 8; depth += 1) {
+      if (/Visual Studio Code|Code Helper|\.vscode|vscode-server|Cursor|Windsurf|JetBrains|IntelliJ|PyCharm|WebStorm|Zed\.app/i.test(at.args)) return 'editor'
+      if (/Claude\.app|Claude Helper/i.test(at.args)) return 'desktop'
+      if (/Terminal\.app|iTerm|tmux|Warp|kitty|alacritty|ghostty|wezterm|screen/i.test(at.args)) return 'terminal'
+      at = map.get(at.ppid)
+    }
+    return /^sdk/.test(entrypoint) ? 'a script' : entrypoint ? `background (${entrypoint})` : 'background, no window'
+  }
   const ttyMap = async pids => {
     const map = new Map()
     if (isWin || pids.length === 0) return map
@@ -1680,7 +1703,7 @@ exit 0
       if (raw.fleetRoot !== root) foundAt.set(raw.sessionId, [raw.fleetRoot, 'projects', slug(cwd), `${raw.sessionId}.jsonl`].join(sep))
       const seen = await peek(raw.sessionId, cwd)
       const tone = toneOf(status, seen.asks)
-      const app = appOf(raw.entrypoint ?? '')
+      const app = appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
       const label = labelOf(raw, app)
       return {
         id: raw.sessionId,
@@ -1842,7 +1865,7 @@ exit 0
         name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
         project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
-        app: isOwned(id) ? 'this app' : appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : ''),
+        app: isOwned(id) ? 'this app' : appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
@@ -2644,7 +2667,7 @@ const renderSheet = now => {
   $('m-folder').textContent = s.cwd || 'unknown'
   $('m-branch').textContent = s.branch || 'none'
   $('m-name').textContent = s.name
-  $('m-app').textContent = s.app === 'this app' ? 'Claude Fleet (started here)' : s.app === 'editor' ? editorName(s) : s.app || 'not known'
+  $('m-app').textContent = s.app === 'this app' ? 'Claude Fleet (started here)' : s.app === 'editor' ? editorName(s) : s.app === 'terminal' ? `Terminal${s.tty ? ` (${s.tty.replace('/dev/', '')})` : ''}` : s.app === 'desktop' ? 'Claude desktop app' : s.app || 'not known'
   $('m-open').textContent = ago(now - s.startedAt)
   const read = threadOf(s)
   // Shell entries go where they happened: before the first message written after them.
