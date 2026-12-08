@@ -47,7 +47,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Plugin feature | In the app |
 | --- | --- |
 | Live count and list of sessions, with where each runs | Yes |
-| Start a session (`/fleet new`) | Yes, under New session. The session stays connected to the app while the app is open: messages go straight into it and its permission requests come to the app. It is not a `claude --bg` session, so `claude attach` does not apply; `claude --resume` opens it in a terminal |
+| Start a session (`/fleet new`) | Yes, under New session, in one of three places, remembered: inside Claude Fleet (stays connected to the app, which shows its permission requests), in VS Code (opens the folder with the task filled in), or in a terminal window |
 | Brief (`/fleet brief`) | Yes, under Brief; one button posts it to Slack |
 | Slack alerts: set, test, turn off | Yes, under Slack and alerts |
 | Daily update: time, zone, team channel | Yes, as settings; the plugin does the sending |
@@ -56,7 +56,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
 | A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list. A closed session can be removed from the list, one at a time or all at once; nothing is stopped or deleted, and it returns if it writes anything new |
-| Answer a session, `/fleet tell` | Yes, from the bar at the bottom. A session in a terminal gets the message typed into that terminal (tmux anywhere; Terminal and iTerm on a Mac), so it lands in the live session and shows in its window. Any other session, an editor's among them, gets one more turn run with `claude -p --resume` in the mode the session is in; the reply shows in the app, and the session's own panel shows it only after it is reopened |
+| Answer a session, `/fleet tell` | Yes, from the bar at the bottom, by whichever way reaches the live session. A session in a terminal gets the message typed into that terminal (tmux anywhere; Terminal and iTerm on a Mac). A session in VS Code or another editor is opened in its own tab with the message filled in, through the extension's `vscode://anthropic.claude-code/open` link, and you press Enter there; a switch beside the send button runs it from the app instead, as a separate turn the editor shows only after reopening. A session started in the app takes the message straight in |
 | Permission prompts | Yes: when that turn wants to do something the project's saved permissions do not cover, the app shows what it is with Allow and Deny, and the session shows as needing you until you answer |
 | A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Slack and alerts); otherwise it is put together from the transcript |
 | Shell mode | Yes: a line that starts with `!` is run in that session's folder, as you, like Claude Code's own shell mode. Its output shows in the conversation and is handed to the session with your next message |

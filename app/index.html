@@ -245,6 +245,12 @@ button, textarea { font: inherit; color: inherit; }
 .approve h2 { margin: 0; font: 700 18px/1.25 var(--font-display); letter-spacing: -.01em; }
 .approve .md-pre pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
 
+/* How the message will travel, and the choice of where a new session starts */
+.via { align-self: center; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 11px; font-size: 12px; white-space: nowrap; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
+.via:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
+.via:disabled { cursor: default; opacity: .8; }
+.seg.pick { align-self: flex-start; border: 1px solid var(--line); }
+
 /* Prompt bar */
 .bar { z-index: 4; padding: 4px 24px 16px; animation: rise 1.1s var(--ease) .35s both; }
 .bar-row {
@@ -536,6 +542,13 @@ button, textarea { font: inherit; color: inherit; }
       <label for="new-folder">Project folder</label>
       <input class="field" id="new-folder" placeholder="~/my-app" autocomplete="off" spellcheck="false">
       <div class="chips" id="new-chips"></div>
+      <label id="new-where-label">Start it in</label>
+      <div class="seg pick" id="new-where" role="radiogroup" aria-labelledby="new-where-label">
+        <button type="button" role="radio" data-where="fleet">Claude Fleet</button>
+        <button type="button" role="radio" data-where="editor">VS Code</button>
+        <button type="button" role="radio" data-where="terminal">Terminal</button>
+      </div>
+      <p class="hint" id="new-where-hint"></p>
       <label for="new-task">What to do</label>
       <textarea class="field" id="new-task" rows="3" placeholder="Fix the invite email"></textarea>
       <div class="row"><button class="btn" type="submit" id="new-go">Start session</button><span class="result" id="new-out" aria-live="polite"></span></div>
@@ -632,6 +645,7 @@ button, textarea { font: inherit; color: inherit; }
   <div class="bar-row glass">
     <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span></div>
     <textarea id="prompt" rows="1" aria-label="Message to the selected session" placeholder="Click a session, then write to it"></textarea>
+    <button id="via" class="via" type="button" hidden></button>
     <button id="send" class="btn" type="submit" aria-label="Send"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"></path></svg></button>
   </div>
   <p class="bar-note" id="bar-note" aria-live="polite"></p>
@@ -642,7 +656,7 @@ button, textarea { font: inherit; color: inherit; }
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.2.3'
+const APP_VERSION = '0.2.4'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1213,7 +1227,7 @@ end run`
       const how = await Promise.race([first, new Promise(resolve => setTimeout(() => resolve({ text: '' }), 2000))])
       return { ok: false, text: `Could not start a session: ${how.text || 'Claude Code did not answer. Check that it is installed and signed in.'}` }
     }
-    owned.set(id, { stream, cwd, startedAt: Date.now() })
+    owned.set(id, { stream, cwd, startedAt: Date.now(), task: oneLine(task, 80) })
     return { ok: true, id, first, text: 'Started. It shows here in a few seconds.' }
   }
   const isOwned = id => owned.has(id) && !owned.get(id).stream.isClosed
@@ -1237,6 +1251,65 @@ end run`
   // so it can do what the person already lets that session do, and no more.
   const modeArgs = s => (/^(default|acceptEdits|plan|bypassPermissions|auto|dontAsk)$/.test(s.permission ?? '') && s.permission !== 'default' ? ['--permission-mode', s.permission] : [])
   // Opens a terminal window that runs Claude Code's own sign-in.
+  // Which editor a session's process belongs to, read from where its program lives.
+  const editorOf = s => {
+    const where = `${s.via?.bin ?? ''}`
+    return /\.cursor\//.test(where) ? { scheme: 'cursor', app: 'Cursor' }
+      : /\.windsurf\//.test(where) ? { scheme: 'windsurf', app: 'Windsurf' }
+      : /\.vscode-insiders\//.test(where) ? { scheme: 'vscode-insiders', app: 'Visual Studio Code - Insiders' }
+      : { scheme: 'vscode', app: 'Visual Studio Code' }
+  }
+  const openUrl = url => (isWin ? run('rundll32', ['url.dll,FileProtocolHandler', url]) : run(platform === 'darwin' ? 'open' : 'xdg-open', [url]))
+  // Opens a session's own tab in its editor with a message filled in, using the extension's own link.
+  // The editor sends nothing by itself: the person presses Enter there, and the session runs it as its own turn.
+  const handToEditor = async (s, text) => {
+    const editor = editorOf(s)
+    const folder = s.via?.cwd || s.cwd
+    // the link opens in whichever editor window is in front, and a session only resumes in its own folder's window
+    if (platform === 'darwin' && folder) {
+      await run('open', ['-a', editor.app, folder])
+      await new Promise(resolve => setTimeout(resolve, 1200))
+    }
+    const out = await openUrl(`${editor.scheme}://anthropic.claude-code/open?session=${encodeURIComponent(s.id)}&prompt=${encodeURIComponent(text)}`)
+    return { ok: out !== null, editor: editor.app }
+  }
+  const startInEditor = async (folder, task) => {
+    const cwd = await resolveFolder(folder)
+    if (cwd === '') return { ok: false, text: `There is no folder at ${folder}.` }
+    if (platform === 'darwin') {
+      await run('open', ['-a', 'Visual Studio Code', cwd])
+      await new Promise(resolve => setTimeout(resolve, 2500))
+    }
+    const out = await openUrl(`vscode://anthropic.claude-code/open?prompt=${encodeURIComponent(task)}`)
+    return out === null
+      ? { ok: false, text: 'VS Code did not open. Check that it and the Claude Code extension are installed.' }
+      : { ok: true, text: 'Opened in VS Code with the task filled in. Press Enter there to start it; it then shows here.' }
+  }
+  // A terminal window running Claude Code on the task, in that folder.
+  const startInTerminal = async (folder, task) => {
+    const cwd = await resolveFolder(folder)
+    if (cwd === '') return { ok: false, text: `There is no folder at ${folder}.` }
+    if (platform !== 'darwin') {
+      const out = await openUrl(`claude-cli://open?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(task)}`)
+      return out === null ? { ok: false, text: 'No terminal opened. Run claude once in a terminal and send it anything, then try again.' }
+        : { ok: true, text: 'Opened in a terminal with the task filled in. Press Enter there to start it; it then shows here.' }
+    }
+    const quote = text => `'${String(text).replace(/'/g, `'\\''`)}'`
+    const path = `${fleetDir}${sep}start-session.command`
+    await desktop.fs.mkdir(fleetDir, { recursive: true })
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\ncd ${quote(cwd)} || exit 1\nclaude ${quote(task)}\n`, 'utf8')
+    await run('chmod', ['+x', path])
+    return (await run('open', [path])) === null
+      ? { ok: false, text: 'Terminal did not open.' }
+      : { ok: true, text: 'Started in a Terminal window. It shows here in a few seconds.' }
+  }
+  const resolveFolder = async folder => {
+    let cwd = folder.trim()
+    if (cwd === '~') cwd = home
+    else if (/^~[\\/]/.test(cwd)) cwd = `${home}${sep}${cwd.slice(2)}`
+    else if (!(cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(cwd))) cwd = `${home}${sep}${cwd}`
+    return (await desktop.fs.exists(cwd).catch(() => false)) ? cwd : ''
+  }
   const signIn = async () => {
     if (platform !== 'darwin') return false
     const path = `${fleetDir}${sep}sign-in.command`
@@ -1552,23 +1625,23 @@ end run`
       const tone = toneOf(isBusy ? 'busy' : 'idle', seen.asks)
       sessions.push({
         id,
-        name: id.slice(0, 8),
+        name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
         project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
-        app: appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : ''),
+        app: isOwned(id) ? 'this app' : appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : ''),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
         startedAt: seen.birthtimeMs || seen.mtimeMs || now,
         branch: cwd === '' ? '' : await branchOf(cwd, now),
-        title: seen.title,
+        title: seen.title || owned.get(id)?.task || '',
         last: seen.last,
         feed: seen.feed,
         ask: seen.ask,
         doing: seen.doing,
         size: seen.size,
         permission: seen.permission,
-        via: proc ? { bin: proc.bin, config: proc.config } : null,
+        via: proc ? { bin: proc.bin, config: proc.config, cwd: proc.cwd } : null,
         owned: isOwned(id),
         pid: proc?.sessionId === id ? proc.pid : 0,
         tty: proc?.sessionId === id ? (await ttyMap([proc.pid])).get(proc.pid) ?? '' : '',
@@ -1616,7 +1689,7 @@ end run`
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, isOwned, ownedSay, typeInto, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, isOwned, ownedSay, typeInto, handToEditor, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2013,6 +2086,41 @@ const renderMd = text => {
   return frag
 }
 
+// ---------- where you work ----------
+// Each session already says where it runs. Two things are a matter of preference, and are remembered:
+// where a new session starts, and whether a message to an editor session is handed to the editor (it shows
+// there, and you press Enter there) or run from here (it does not show there until reopened).
+const editorName = s => state.ops?.editorOf?.(s).app ?? 'an editor'
+const prefs = {
+  where: () => readPref('fleet-new-where') || (state.sessions.filter(s => s.app === 'editor').length > state.sessions.filter(s => s.app === 'terminal').length ? 'editor' : 'fleet'),
+  editorRoute: () => (readPref('fleet-editor-route') === 'turn' ? 'turn' : 'hand'),
+}
+const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty ? 'typed' : target.app === 'editor' && state.mode === 'live' ? prefs.editorRoute() : 'turn')
+$('via').addEventListener('click', () => {
+  writePref('fleet-editor-route', prefs.editorRoute() === 'hand' ? 'turn' : 'hand')
+  state.note = ''
+  render()
+})
+const WHERE_HINT = {
+  fleet: 'It runs inside Claude Fleet. Messages go straight into it and it asks you here when it needs permission. It stops when you quit the app.',
+  editor: 'VS Code opens on that folder with the task filled in. Press Enter there to start; it then shows here like your other VS Code sessions.',
+  terminal: 'A terminal window opens and starts on the task. Messages you send from here are typed into that window.',
+}
+const drawWhere = () => {
+  const now = prefs.where()
+  for (const btn of $('new-where').children) {
+    btn.classList.toggle('on', btn.dataset.where === now)
+    btn.setAttribute('aria-checked', String(btn.dataset.where === now))
+  }
+  $('new-where-hint').textContent = WHERE_HINT[now]
+}
+$('new-where').addEventListener('click', e => {
+  const where = e.target.closest('button')?.dataset.where
+  if (!where) return
+  writePref('fleet-new-where', where)
+  drawWhere()
+})
+
 // ---------- signed in or not ----------
 // Claude Code's saved login can run out. That is known from something that has just failed for that reason,
 // and forgotten as soon as something works again; an old session that once failed this way says nothing.
@@ -2272,11 +2380,11 @@ const renderSheet = now => {
   $('sheet-state').className = `card-state ${look.cls}`
   $('sheet-word').textContent = look.label
   $('sheet-since').textContent = `for ${ago(now - s.since)}`
-  $('sheet-title').textContent = s.title || 'No title yet'
+  $('sheet-title').textContent = s.title || s.ask || 'No title yet'
   $('m-folder').textContent = s.cwd || 'unknown'
   $('m-branch').textContent = s.branch || 'none'
   $('m-name').textContent = s.name
-  $('m-app').textContent = s.app || 'unknown'
+  $('m-app').textContent = s.app === 'this app' ? 'Claude Fleet (started here)' : s.app === 'editor' ? editorName(s) : s.app || 'not known'
   $('m-open').textContent = ago(now - s.startedAt)
   const read = threadOf(s)
   // Shell entries go where they happened: before the first message written after them.
@@ -2393,7 +2501,7 @@ const setHero = (s, now) => {
   $('hero-proj').textContent = s.project
   $('hero-state').textContent = look.label
   $('hero-since').textContent = s.quietMs > 0 ? `and quiet for ${ago(s.quietMs)}` : `for ${ago(now - s.since)}`
-  const title = s.title || 'No title yet'
+  const title = s.title || s.ask || 'No title yet'
   const last = (s.tone === 'attention' ? '' : summaries.get(s.id)?.done) || s.last || 'Nothing written yet.'
   const key = `${s.id}\n${title}\n${last}`
   if (key === heroKey) return
@@ -2537,13 +2645,19 @@ const render = () => {
   promptBox.placeholder = target ? `Write to ${target.project}, / for commands, ! to run a shell command` : 'Click a session, then write to it'
   const isBusy = Boolean(target) && (target.tone === 'working' || target.tone === 'shell')
   const isShell = promptBox.value.trimStart().startsWith('!')
+  const route = routeOf(target)
+  $('via').hidden = !target || isShell || state.mode !== 'live'
+  $('via').disabled = !(target?.app === 'editor' && !target.owned && !target.tty)
+  $('via').textContent = { pipe: 'straight in', typed: 'typed in its terminal', hand: `through ${target ? editorName(target) : ''}`, turn: 'run from here' }[route] ?? ''
+  $('via').title = $('via').disabled ? 'How your message reaches this session' : 'Switch between handing the message to the editor and running it from here'
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
-  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && !target.tty && !target.owned)
+  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && route === 'turn')
   $('bar-note').textContent = isShell && target
     ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : state.note || (state.mode === 'live'
     ? !target ? ''
+      : route === 'hand' ? `Opens ${target.project} in ${editorName(target)} with your message filled in, so it shows there. You press Enter there to send it.`
       : target.owned ? `${target.project} was started here, so your message goes straight into it and it asks you here when it needs permission.`
       : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
       : target.tty ? `Typed straight into ${target.project}'s terminal, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
@@ -2600,6 +2714,7 @@ const prepareNew = () => {
     return chip
   }))
   $('new-out').textContent = ''
+  drawWhere()
   $('new-folder').focus()
 }
 $('f-new').addEventListener('submit', async e => {
@@ -2629,6 +2744,16 @@ $('f-new').addEventListener('submit', async e => {
   $('new-out').textContent = 'Starting…'
   try {
     const project = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder
+    const where = prefs.where()
+    if (where !== 'fleet') {
+      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task))
+      $('new-out').textContent = opened.text
+      if (opened.ok) {
+        $('new-task').value = ''
+        setTimeout(() => state.rescan?.(), 4000)
+      }
+      return
+    }
     const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request))
     $('new-out').textContent = made.text
     if (made.ok) {
@@ -3040,6 +3165,17 @@ $('bar').addEventListener('submit', e => {
       // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
       () => state.ops.sendLive(target, message, request => askApproval(target, request)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message) : sent)),
     )
+    if (routeOf(target) === 'hand') {
+      state.note = `Opening ${project} in ${editorName(target)}…`
+      render()
+      state.ops.handToEditor(target, message).then(handed => {
+        state.note = handed.ok
+          ? `Opened in ${handed.editor} with your message filled in. Press Enter there to send it.`
+          : `${editorName(target)} did not open, so nothing was sent. Use the switch beside the send button to run it from here instead.`
+        render()
+      })
+      return
+    }
     if (!target.tty) {
       asTurn('')
       return
