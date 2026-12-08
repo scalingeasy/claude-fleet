@@ -730,7 +730,7 @@ button, textarea { font: inherit; color: inherit; }
               <button type="button" role="radio" data-theme-pick="">System</button>
               <button type="button" role="radio" data-theme-pick="light">Light</button>
               <button type="button" role="radio" data-theme-pick="dark">Dark</button>
-              <button type="button" role="radio" data-theme-pick="midnight">Midnight</button>
+              <button type="button" role="radio" data-theme-pick="midnight">Night Watch</button>
             </div>
           </div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
@@ -776,7 +776,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.1'
+const APP_VERSION = '0.3.2'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3395,7 +3395,18 @@ document.addEventListener('keydown', e => {
   let silk = []
   let ink = '230,233,238'
   let isDark = true
+  let night = false
   let dpr = 1
+  // Night Watch has its own sky: banks of cloud drifting over a dark city, and searchlights sweeping across them.
+  const clouds = Array.from({ length: 9 }, (_, i) => ({
+    x: Math.random(), y: .08 + Math.random() * .34, r: .16 + Math.random() * .2, v: .004 + Math.random() * .006, a: .22 + Math.random() * .2,
+  }))
+  const beams = [
+    { x: .16, sweep: .34, mid: .38, sp: .21, ph: 0, reach: .2, wide: .05 },
+    { x: .82, sweep: .3, mid: -.36, sp: .16, ph: 2.4, reach: .26, wide: .045 },
+    { x: .56, sweep: .22, mid: -.05, sp: .11, ph: 4.4, reach: .14, wide: .035 },
+  ]
+  const skyline = Array.from({ length: 46 }, () => .03 + Math.random() * Math.random() * .13)
   const aim = { x: 0, y: 0 }
   const lean = { x: 0, y: 0 }
   const triple = (css, name) => css.getPropertyValue(name).trim().split(/\s+/).join(',')
@@ -3405,6 +3416,7 @@ document.addEventListener('keydown', e => {
     silk = [1, 2, 3].map(i => triple(css, `--silk-${i}`))
     ink = triple(css, '--mote')
     isDark = css.colorScheme.includes('dark')
+    night = document.documentElement.dataset.theme === 'midnight'
   }
   const fit = () => {
     dpr = Math.min(1.5, devicePixelRatio || 1)
@@ -3431,12 +3443,74 @@ document.addEventListener('keydown', e => {
       g.fillStyle = glow
       g.fillRect(0, 0, w, h)
     })
+    if (night) {
+      for (const c of clouds) {
+        c.x += c.v * dt
+        if (c.x - c.r > 1.1) c.x = -c.r - .1
+        const x = (c.x + lean.x * .03) * w
+        const y = c.y * h
+        const puff = g.createRadialGradient(x, y, 0, x, y, c.r * w)
+        puff.addColorStop(0, `rgba(96,98,112,${c.a})`)
+        puff.addColorStop(1, 'rgba(96,98,112,0)')
+        g.fillStyle = puff
+        g.save(); g.translate(0, y); g.scale(1, .42); g.translate(0, -y)
+        g.fillRect(0, 0, w, h * 3)
+        g.restore()
+      }
+    }
 
     const W = air.width
     const H = air.height
     a.clearRect(0, 0, W, H)
     a.lineWidth = dpr
-    for (const r of ribbons) {
+    if (night) {
+      a.globalCompositeOperation = 'lighter'
+      for (const b of beams) {
+        const ang = b.mid + b.sweep * Math.sin(t * b.sp * 6 + b.ph) + lean.x * .05
+        const ox = b.x * W
+        const oy = H * 1.04
+        const len = H * (1.04 - b.reach)
+        const ex = ox + Math.sin(ang) * len
+        const ey = oy - Math.cos(ang) * len
+        const nx = Math.cos(ang) * b.wide * W
+        const ny = Math.sin(ang) * b.wide * W
+        const shaft = a.createLinearGradient(ox, oy, ex, ey)
+        shaft.addColorStop(0, `rgba(${silk[2]},.2)`)
+        shaft.addColorStop(.7, `rgba(${silk[2]},.07)`)
+        shaft.addColorStop(1, `rgba(${silk[2]},.03)`)
+        a.fillStyle = shaft
+        a.beginPath()
+        a.moveTo(ox - nx * .06, oy - ny * .06)
+        a.lineTo(ex - nx, ey - ny)
+        a.lineTo(ex + nx, ey + ny)
+        a.lineTo(ox + nx * .06, oy + ny * .06)
+        a.fill()
+        // where the beam meets the cloud it spreads into a soft pool of light
+        const pool = a.createRadialGradient(ex, ey, 0, ex, ey, b.wide * W * 1.9)
+        pool.addColorStop(0, `rgba(${silk[2]},.16)`)
+        pool.addColorStop(.55, `rgba(${silk[2]},.06)`)
+        pool.addColorStop(1, `rgba(${silk[2]},0)`)
+        a.fillStyle = pool
+        a.save(); a.translate(ex, ey); a.scale(1, .5); a.translate(-ex, -ey)
+        a.beginPath(); a.arc(ex, ey, b.wide * W * 1.9, 0, 6.3); a.fill()
+        a.restore()
+      }
+      a.globalCompositeOperation = 'source-over'
+      // the city along the bottom edge, with a few lit windows
+      a.fillStyle = 'rgba(4,4,6,.92)'
+      const step = W / skyline.length
+      skyline.forEach((v, i) => {
+        a.fillRect(Math.floor(i * step), H - v * H, Math.ceil(step) + 1, v * H)
+      })
+      a.fillStyle = `rgba(${silk[2]},.5)`
+      skyline.forEach((v, i) => {
+        for (let k = 0; k < 3; k += 1) {
+          if ((i * 7 + k * 13) % 5 > 1) continue
+          a.fillRect(i * step + step * (.25 + .25 * k), H - v * H * (.3 + .25 * k), 2 * dpr, 2 * dpr)
+        }
+      })
+    }
+    for (const r of night ? [] : ribbons) {
       const fade = a.createLinearGradient(0, 0, W, 0)
       const strength = isDark ? .2 : .13
       fade.addColorStop(0, `rgba(${silk[r.c]},0)`)

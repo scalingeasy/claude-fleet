@@ -69,7 +69,7 @@ A session is found in three ways. From Claude Code's session register, as the pl
 
 ## Themes
 
-System, Light, Dark and Midnight (black, with yellow for whatever involves you), under Slack and alerts.
+System, Light, Dark and Night Watch (black and yellow, with searchlights sweeping a night sky), under Slack and alerts.
 
 ## Dot colours
 
