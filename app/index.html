@@ -60,6 +60,15 @@
   color-scheme: dark;
 }
 
+:root[data-theme="galaxy"] {
+  --bg: #06051A; --surface: rgb(190 180 255 / .05); --surface-on: rgb(190 180 255 / .1);
+  --ink: #ECEAFB; --muted: #9A98BE; --line: rgb(200 190 255 / .14); --edge: rgb(255 255 255 / .08); --shade: rgb(0 0 12 / .8);
+  --sun: #FFC46B; --sun-ink: #FFD08A; --on-sun: #120D05; --live: #6EE7B7; --work: #7CC4FF; --off: #5B5980;
+  --sky-1: 64 44 150; --sky-2: 24 60 150; --sky-3: 150 50 130; --sky-4: 30 130 140; --mote: 235 235 255;
+  --silk-1: 200 190 255; --silk-2: 120 200 255; --silk-3: 255 170 220; --grain: .08; --vignette: rgb(2 0 14 / .7);
+  color-scheme: dark;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -769,6 +778,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
               <button type="button" role="radio" data-theme-pick="light">Light</button>
               <button type="button" role="radio" data-theme-pick="dark">Dark</button>
               <button type="button" role="radio" data-theme-pick="midnight">Night Watch</button>
+              <button type="button" role="radio" data-theme-pick="galaxy">Galaxy</button>
             </div>
           </div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
@@ -821,7 +831,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.24'
+const APP_VERSION = '0.3.25'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3963,6 +3973,46 @@ document.addEventListener('keydown', e => {
   let ink = '230,233,238'
   let isDark = true
   let night = false
+  let space = false
+  // Galaxy: a field of stars, one slowly turning spiral galaxy, rocks drifting past and a meteor now and then.
+  // The galaxy is painted once onto its own small canvas and only turned and placed each frame.
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo)
+  const stars = Array.from({ length: 220 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() < .12 ? 2.2 : Math.random() < .5 ? 1.4 : .9, ph: rand(0, 6.3), sp: rand(.6, 2.2), tint: Math.random() < .2 ? '255,214,190' : Math.random() < .3 ? '190,210,255' : '255,255,255' }))
+  const rocks = Array.from({ length: 6 }, () => ({
+    x: Math.random(), y: rand(.08, .9), vx: rand(.004, .012) * (Math.random() < .5 ? -1 : 1), vy: rand(-.003, .003), size: rand(5, 13), spin: rand(-.5, .5), turn: rand(0, 6.3),
+    shape: Array.from({ length: 8 }, (_, i) => ({ a: (i / 8) * 6.283, r: rand(.62, 1) })),
+  }))
+  const meteors = []
+  let nextMeteor = 2.5
+  const spiral = (() => {
+    const size = 520
+    const c = document.createElement('canvas')
+    c.width = c.height = size
+    const x = c.getContext('2d')
+    const mid = size / 2
+    const core = x.createRadialGradient(mid, mid, 0, mid, mid, size * .46)
+    core.addColorStop(0, 'rgba(255,244,225,.95)')
+    core.addColorStop(.07, 'rgba(255,226,200,.55)')
+    core.addColorStop(.22, 'rgba(170,160,235,.16)')
+    core.addColorStop(.6, 'rgba(110,120,220,.05)')
+    core.addColorStop(1, 'rgba(110,120,220,0)')
+    x.fillStyle = core
+    x.fillRect(0, 0, size, size)
+    x.globalCompositeOperation = 'lighter'
+    for (let n = 0; n < 3400; n += 1) {
+      const arm = n % 2
+      const along = Math.pow(Math.random(), .75)
+      const angle = along * 9.4 + arm * Math.PI + rand(-.34, .34) * (1.15 - along * .5)
+      const radius = (12 + along * (size * .44)) * rand(.94, 1.06)
+      const px = mid + Math.cos(angle) * radius
+      const py = mid + Math.sin(angle) * radius
+      const knot = Math.random() < .07
+      x.fillStyle = knot ? `rgba(255,${Math.round(rand(120, 170))},${Math.round(rand(170, 210))},${rand(.5, .9)})` : `rgba(${Math.round(rand(190, 255))},${Math.round(rand(200, 240))},255,${rand(.1, .5) * (1.1 - along * .6)})`
+      const dot = knot ? rand(1.2, 2.4) : rand(.5, 1.5)
+      x.fillRect(px, py, dot, dot)
+    }
+    return c
+  })()
   let dpr = 1
   // Night Watch has its own sky: banks of cloud drifting over a dark city, and searchlights sweeping across them.
   const clouds = Array.from({ length: 9 }, (_, i) => ({
@@ -3988,6 +4038,7 @@ document.addEventListener('keydown', e => {
     ink = triple(css, '--mote')
     isDark = css.colorScheme.includes('dark')
     night = document.documentElement.dataset.theme === 'midnight'
+    space = document.documentElement.dataset.theme === 'galaxy'
   }
   const fit = () => {
     dpr = Math.min(1.5, devicePixelRatio || 1)
@@ -4034,6 +4085,77 @@ document.addEventListener('keydown', e => {
     const H = air.height
     a.clearRect(0, 0, W, H)
     a.lineWidth = dpr
+    if (space) {
+      const sec = ms / 1000
+      for (const st of stars) {
+        const glint = .45 + .55 * Math.sin(sec * st.sp + st.ph)
+        a.fillStyle = `rgba(${st.tint},${.25 + .6 * glint})`
+        const r = st.r * dpr
+        a.fillRect((st.x + lean.x * .012) * W, (st.y + lean.y * .012) * H, r, r)
+      }
+      // the galaxy: tilted, turning once in about four minutes
+      const gx = (.74 + lean.x * .02) * W
+      const gy = (.3 + lean.y * .02) * H
+      const span = Math.min(W, H) * .78
+      a.save()
+      a.translate(gx, gy)
+      a.rotate(-.42)
+      a.scale(1, .5)
+      a.rotate(sec * .026)
+      a.globalAlpha = .9
+      a.drawImage(spiral, -span / 2, -span / 2, span, span)
+      a.restore()
+      a.globalAlpha = 1
+      for (const rock of rocks) {
+        rock.x += rock.vx * dt
+        rock.y += rock.vy * dt
+        rock.turn += rock.spin * dt
+        if (rock.x > 1.06) rock.x = -.06
+        if (rock.x < -.06) rock.x = 1.06
+        if (rock.y > 1.06) rock.y = -.06
+        if (rock.y < -.06) rock.y = 1.06
+        const size = rock.size * dpr
+        a.save()
+        a.translate(rock.x * W, rock.y * H)
+        a.rotate(rock.turn)
+        a.beginPath()
+        rock.shape.forEach((pt, i) => { const px = Math.cos(pt.a) * pt.r * size; const py = Math.sin(pt.a) * pt.r * size; if (i === 0) a.moveTo(px, py); else a.lineTo(px, py) })
+        a.closePath()
+        const shade = a.createLinearGradient(-size, -size, size, size)
+        shade.addColorStop(0, 'rgba(150,146,170,.85)')
+        shade.addColorStop(1, 'rgba(38,36,58,.85)')
+        a.fillStyle = shade
+        a.fill()
+        a.restore()
+      }
+      nextMeteor -= dt
+      if (nextMeteor <= 0) {
+        nextMeteor = rand(3.5, 9)
+        const angle = rand(.35, .75)
+        meteors.push({ x: rand(.05, .8), y: rand(-.05, .35), dx: Math.cos(angle), dy: Math.sin(angle), speed: rand(.55, .9), life: 0, span: rand(.9, 1.5), tail: rand(.09, .16) })
+      }
+      for (let i = meteors.length - 1; i >= 0; i -= 1) {
+        const m = meteors[i]
+        m.life += dt
+        if (m.life > m.span) { meteors.splice(i, 1); continue }
+        const far = m.life * m.speed
+        const hx = (m.x + m.dx * far) * W
+        const hy = m.y * H + m.dy * far * W
+        const tx = hx - m.dx * m.tail * W
+        const ty = hy - m.dy * m.tail * W
+        const fade = Math.sin(Math.PI * Math.min(1, m.life / m.span))
+        const streak = a.createLinearGradient(hx, hy, tx, ty)
+        streak.addColorStop(0, `rgba(255,255,255,${.95 * fade})`)
+        streak.addColorStop(.25, `rgba(190,215,255,${.5 * fade})`)
+        streak.addColorStop(1, 'rgba(160,190,255,0)')
+        a.strokeStyle = streak
+        a.lineWidth = 1.6 * dpr
+        a.beginPath(); a.moveTo(hx, hy); a.lineTo(tx, ty); a.stroke()
+        a.fillStyle = `rgba(255,255,255,${fade})`
+        a.beginPath(); a.arc(hx, hy, 1.6 * dpr, 0, 6.3); a.fill()
+      }
+      a.lineWidth = dpr
+    }
     if (night) {
       a.globalCompositeOperation = 'lighter'
       for (const b of beams) {
@@ -4103,7 +4225,7 @@ document.addEventListener('keydown', e => {
         }
       })
     }
-    for (const r of night ? [] : ribbons) {
+    for (const r of night || space ? [] : ribbons) {
       const fade = a.createLinearGradient(0, 0, W, 0)
       const strength = isDark ? .2 : .13
       fade.addColorStop(0, `rgba(${silk[r.c]},0)`)

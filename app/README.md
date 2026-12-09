@@ -87,7 +87,7 @@ This record is a file in your home folder, so it is only as trustworthy as what 
 
 ## Themes
 
-System, Light, Dark and Night Watch (black and yellow, with searchlights sweeping a night sky), under Slack and alerts.
+System, Light, Dark and Night Watch (black and yellow, with searchlights sweeping a night sky) and Galaxy (deep space with a turning spiral galaxy, drifting rocks and meteors), under Slack and alerts.
 
 ## Dot colours
 
