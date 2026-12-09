@@ -122,7 +122,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -133,8 +133,8 @@ const live = async () => {
   fs.writeFileSync(logFile, '')
   const kids = []
   const slug = folder => folder.replace(/[^A-Za-z0-9]/g, '-')
-  const transcript = (name, ask, reply) => {
-    const cwd = path.join(home, 'work', name)
+  const transcript = (name, ask, reply, folder = name) => {
+    const cwd = path.join(home, 'work', folder)
     fs.mkdirSync(cwd, { recursive: true })
     const dir = path.join(home, '.claude', 'projects', slug(cwd))
     fs.mkdirSync(dir, { recursive: true })
@@ -145,9 +145,9 @@ const live = async () => {
     ].map(row => JSON.stringify(row)).join('\n') + '\n')
     return cwd
   }
-  const register = (name, pid, entrypoint) => {
+  const register = (name, pid, entrypoint, folder = name) => {
     fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true })
-    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID[name], cwd: path.join(home, 'work', name), status: 'idle', startedAt: Date.now(), statusUpdatedAt: Date.now(), entrypoint }))
+    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID[name], cwd: path.join(home, 'work', folder), status: 'idle', startedAt: Date.now(), statusUpdatedAt: Date.now(), entrypoint }))
   }
   const idle = (cwd, env = {}, argv0 = 'sleep') => {
     const kid = spawn('bash', ['-c', `exec -a ${argv0} sleep 900`], { cwd, env: { ...process.env, ...env }, detached: true, stdio: 'ignore' })
@@ -157,6 +157,9 @@ const live = async () => {
   // two sessions an editor registered, each with a live process
   register('shop', idle(transcript('shop', 'Fix the checkout rounding', 'Rounding is fixed and the marmalade invoice test passes.')), 'claude-vscode')
   register('blog', idle(transcript('blog', 'Write the launch post', 'Draft is ready for review.')), 'claude-vscode')
+  // one working in a hidden subfolder of the blog repository: it belongs to the blog app, not to an app called ".ai"
+  spawnSync('git', ['init', '-q', path.join(home, 'work', 'blog')])
+  register('nested', idle(transcript('nested', 'Check the prompt files', 'Prompt files are fine.', path.join('blog', '.ai'))), 'claude-vscode', path.join('blog', '.ai'))
   // one with no register entry: found only as a running `claude` process in its folder, as on a Mac with VS Code.
   // That process keeps its settings somewhere else, which must not leak into turns sent to the session.
   fs.mkdirSync(path.join(home, 'elsewhere', 'projects'), { recursive: true })
@@ -172,7 +175,7 @@ const live = async () => {
     const pane = Number(spawnSync('tmux', ['list-panes', '-a', '-F', '#{pane_pid}'], { env: tmuxEnv, encoding: 'utf8' }).stdout.trim().split('\n')[0])
     register('api', pane, 'cli')
   }
-  const expected = hasTmux ? 4 : 3
+  const expected = hasTmux ? 5 : 4
 
   const port = 9400 + Math.floor(Math.random() * 400)
   const electron = require('electron')
@@ -200,9 +203,13 @@ const live = async () => {
 
     const found = await until(async () => (await page.locator('.cardwrap').count()) === expected, 30000)
     check(`live: all ${expected} sessions are found`, Boolean(found), `${await page.locator('.cardwrap').count()} cards: ${(await page.locator('.side-row').allInnerTexts()).join(' | ')}`)
-    check('live: the session with no register entry is found by its process', (await cardOf('Tidy the install guide').count()) === 1)
+    check('live: the session with no register entry is found by its process', Boolean(await until(async () => (await cardOf('Tidy the install guide').count()) === 1, 10000)), (await page.locator('.cardwrap h3, .cardwrap .card-name').allInnerTexts()).join(' | '))
     // a transcript written seconds ago reads as possibly busy; wait until every card has settled
     await until(async () => (await page.locator('.cardwrap').filter({ hasText: /\bdone\b/ }).count()) === expected, 40000)
+
+    const nestedTag = await page.locator('.cardwrap', { hasText: 'Check the prompt files' }).locator('.ptag, .project-tag, [class*="tag"]').first().innerText().catch(() => '')
+    const pills = await page.locator('#scope').innerText()
+    check('live: a session in a hidden subfolder counts with its repository', /blog/.test(nestedTag) && !pills.includes('.ai'), `tag "${nestedTag}", pills "${pills}"`)
 
     // search inside conversations
     await page.keyboard.press(`${mod}+k`)
@@ -222,8 +229,8 @@ const live = async () => {
     await page.keyboard.press(`${mod}+Shift+A`)
     check('live: the shortcut picks every card', new RegExp(`and ${expected - 1} more`).test(await text('#target')), await text('#target'))
     await send('Please check this picture')
-    const turns = await until(() => { const rows = logged().filter(r => r.event === 'message'); return rows.length === 3 ? rows : null }, 15000)
-    check('live: each editor session got one turn', Boolean(turns) && new Set(turns.map(r => r.id)).size === 3, `${logged().length} logged`)
+    const turns = await until(() => { const rows = logged().filter(r => r.event === 'message'); return rows.length === 4 ? rows : null }, 15000)
+    check('live: each editor session got one turn', Boolean(turns) && new Set(turns.map(r => r.id)).size === 4, `${logged().length} logged`)
     check('live: the message names the saved file', Boolean(turns) && turns.every(r => r.text.includes('Please check this picture') && r.text.includes(path.join(attachDir, String(saved)))))
     check('live: no turn borrowed another process\'s settings folder', Boolean(turns) && turns.every(r => r.config === ''), JSON.stringify((turns ?? []).map(r => r.config)))
     if (hasTmux) {
@@ -232,8 +239,8 @@ const live = async () => {
       check('live: the terminal session had it typed in', Boolean(typed))
     }
     const sent = fs.readFileSync(path.join(home, '.claude', 'fleet', 'sent.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    check('live: sent.jsonl has one line per turn, in the agreed format', sent.length === 3 && sent.every(r => Object.keys(r).join() === 'at,sessionId,sha256,chars,app' && /^[0-9a-f]{64}$/.test(r.sha256)), `${sent.length} lines`)
-    await until(async () => (await page.locator('.cardwrap').filter({ hasText: /\bdone\b/ }).count()) >= 3, 30000)
+    check('live: sent.jsonl has one line per turn, in the agreed format', sent.length === 4 && sent.every(r => Object.keys(r).join() === 'at,sessionId,sha256,chars,app' && /^[0-9a-f]{64}$/.test(r.sha256)), `${sent.length} lines`)
+    await until(async () => (await page.locator('.cardwrap').filter({ hasText: /\bdone\b/ }).count()) >= 4, 30000)
 
     // a permission request is asked here and the answer goes back
     await pick('Write the launch post')

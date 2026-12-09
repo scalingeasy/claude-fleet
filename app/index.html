@@ -1917,6 +1917,28 @@ exit 0
     return name
   }
 
+  // Which app a folder belongs to: the name of the repository it is in, so a session working in a subfolder, a
+  // hidden folder such as .ai, or a git worktree is still counted with its app. Outside a repository it is the
+  // folder's own name; a name starting with a dot is never used, the folder above it is.
+  const apps = new Map()
+  const lastName = folder => {
+    const parts = folder.split(/[\\/]/).filter(Boolean)
+    while (parts.length > 1 && parts.at(-1).startsWith('.')) parts.pop()
+    return parts.at(-1) ?? 'unknown folder'
+  }
+  const projectFor = async (cwd, now) => {
+    if (!cwd) return 'unknown folder'
+    const had = apps.get(cwd)
+    if (had && now - had.at < 300000) return had.name
+    const out = await run('git', ['-C', cwd, 'rev-parse', '--show-toplevel', '--git-common-dir'], 2000)
+    const [top = '', common = ''] = out === null ? [] : out.trim().split('\n').map(line => line.trim())
+    // a worktree's shared .git folder is the main repository's, named in full; otherwise the top folder is the app
+    const shared = /^(?:[A-Za-z]:)?[\\/].*[\\/]\.git[\\/]?$/.test(common) ? common.replace(/[\\/]\.git[\\/]?$/, '') : ''
+    const name = lastName(shared || top || cwd)
+    apps.set(cwd, { at: now, name })
+    return name
+  }
+
   // ---- Where sessions are looked for ----
   // Claude Code keeps its sessions under one settings folder, ~/.claude unless a session was started with
   // CLAUDE_CONFIG_DIR set, as an editor extension may do. Every such folder found is searched.
@@ -1984,7 +2006,7 @@ exit 0
         id: raw.sessionId,
         name: label.name,
         cwd,
-        project: label.project,
+        project: label.project === 'desktop' ? 'desktop' : await projectFor(cwd, now),
         app,
         tone,
         quietMs: tone === 'working' ? await quietFor(raw.sessionId, cwd, seen.mtimeMs, now) : 0,
@@ -2176,7 +2198,7 @@ exit 0
         id,
         name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
-        project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
+        project: await projectFor(cwd, now),
         isOld: Boolean(isOld) && !(proc?.sessionId === id),
         app: isOwned(id) ? 'this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background job' : '') || appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
         tone,
