@@ -83,6 +83,8 @@ const createWindow = () => {
   return win
 }
 
+// How many sessions wait on the person, shown on the dock icon (macOS, and Linux desktops that support it).
+ipcMain.handle('set-badge', (_event, count) => { try { app.setBadgeCount(Math.max(0, Math.min(99, Number(count) || 0))) } catch { /* not supported here */ } })
 ipcMain.handle('pick-folder', async event => {
   const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openDirectory'] })
   return picked.canceled ? '' : picked.filePaths[0] ?? ''

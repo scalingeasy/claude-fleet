@@ -138,6 +138,7 @@ contextBridge.exposeInMainWorld('claude', {
 // Only the standalone app has these: the system's own folder picker, and fetching a newer index.html.
 contextBridge.exposeInMainWorld('fleetNative', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  setBadge: count => ipcRenderer.invoke('set-badge', count),
   checkUpdate: () => ipcRenderer.invoke('update-check'),
   applyUpdate: () => ipcRenderer.invoke('update-apply'),
 })

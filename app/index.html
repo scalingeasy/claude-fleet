@@ -383,6 +383,13 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .sheet-head { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 14px; }
 .sheet-head h2 { margin: 0; min-width: 0; font: 700 19px/1.3 var(--font-display); letter-spacing: -.012em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-head .card-state { flex: none; white-space: nowrap; }
+.sheet-head h2.editing { white-space: nowrap; text-overflow: clip; outline: 2px solid color-mix(in srgb, var(--sun) 70%, transparent); outline-offset: 4px; border-radius: 6px; cursor: text; }
+.name-edit { flex: none; align-self: center; border: 0; background: transparent; color: var(--muted); padding: 4px; margin-left: -8px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
+.name-edit:hover { color: var(--ink); background: var(--surface-on); }
+.quick { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 2px; }
+.quick button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 14px; font: 600 12.5px var(--font-ui); cursor: pointer; }
+.quick button:first-child { background: var(--sun); color: var(--on-sun); border-color: transparent; }
+.quick button:hover { filter: brightness(1.08); }
 .sheet-head .card-state { margin: 0; }
 .round {
   flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--surface-on); color: var(--muted);
@@ -581,6 +588,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
   <header class="sheet-top">
     <div class="sheet-head">
       <h2 id="sheet-proj"></h2>
+      <button class="name-edit" id="sheet-rename" type="button" aria-label="Rename this session" title="Rename this session. Leave it empty to go back to its own name."><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5l2.5 2.5L6 12.5 3 13l.5-3z"/></svg></button>
       <div class="card-state" id="sheet-state"><span class="dot"></span><b id="sheet-word"></b><span id="sheet-since"></span></div>
     </div>
     <button class="round" id="sheet-close" type="button" aria-label="Close session"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"></path></svg></button>
@@ -808,7 +816,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.18'
+const APP_VERSION = '0.3.19'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2472,7 +2480,16 @@ const shortName = text => { const line = text.replace(/\s+/g, ' ').trim(); retur
 // A session without a title of its own is named after the first message this app saw in it, and keeps that
 // name: it does not change with every new message, or fall back to the folder when the latest one is out of view.
 const givenNames = (() => { try { return JSON.parse(localStorage.getItem('fleet-names') ?? '{}') ?? {} } catch { return {} } })()
+// A name the person typed for a session wins over everything else.
+const ownNames = (() => { try { return JSON.parse(localStorage.getItem('fleet-own-names') ?? '{}') ?? {} } catch { return {} } })()
+const rename = (id, name) => {
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (clean === '') delete ownNames[id]
+  else ownNames[id] = clean
+  try { localStorage.setItem('fleet-own-names', JSON.stringify(ownNames)) } catch { /* not kept */ }
+}
 const nameOf = s => {
+  if (ownNames[s.id]) return ownNames[s.id]
   if (s.title) return s.title
   if (!givenNames[s.id] && s.ask && !/^[/!<]/.test(s.ask)) {
     givenNames[s.id] = shortName(s.ask)
@@ -2540,6 +2557,32 @@ $('stop').addEventListener('click', async () => {
   state.note = done.ok ? `${target.project}: ${done.text}` : `Could not stop ${target.project} from here: ${done.text}`
   render()
 })
+// Renaming: the title becomes a text box in place. Enter keeps it, Esc leaves it as it was.
+const startRename = () => {
+  const box = $('sheet-proj')
+  const id = state.open
+  if (!id || box.isContentEditable) return
+  const was = box.textContent
+  box.contentEditable = 'plaintext-only'
+  box.classList.add('editing')
+  box.focus()
+  getSelection()?.selectAllChildren(box)
+  const finish = isKept => {
+    if (!box.isContentEditable) return
+    box.contentEditable = 'false'
+    box.classList.remove('editing')
+    if (isKept && box.textContent.trim() !== was.trim()) rename(id, box.textContent)
+    sheetKey = ''
+    render()
+  }
+  box.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true) }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false) }
+  }
+  box.onblur = () => finish(true)
+}
+$('sheet-rename').addEventListener('click', startRename)
+$('sheet-proj').addEventListener('dblclick', startRename)
 $('pick-model').addEventListener('change', e => { if (state.selected) setPick(state.selected, { model: e.target.value }) })
 $('pick-effort').addEventListener('change', e => { if (state.selected) setPick(state.selected, { effort: e.target.value }) })
 const WHERE_HINT = {
@@ -2630,6 +2673,16 @@ const summarise = async () => {
   } finally {
     summing.isBusy = false
   }
+}
+// A question that can be answered with yes or no: the last sentence asks one, and offers no either/or.
+const isYesNo = text => {
+  const last = String(text ?? '').trim().split(/(?<=[.!?])\s+/).pop() ?? ''
+  return /\?$/.test(last) && /^(should|shall|do|does|did|can|could|may|is|are|was|would|will|have|has|want|ok|okay|ready|proceed|go ahead)\b/i.test(last) && !/\bor\b|\bwhich\b|\bwhat\b|\bhow\b/i.test(last)
+}
+const answer = (id, text) => {
+  if (state.selected !== id) select(id)
+  promptBox.value = text
+  $('bar').requestSubmit()
 }
 const summaryOf = s => {
   const ai = wantsAiSummary() ? summaries.get(s.id) : null
@@ -2837,8 +2890,10 @@ const renderSheet = now => {
   }
   const look = LOOK[s.tone]
   const isBusy = s.tone === 'working' || s.tone === 'shell'
-  $('sheet-proj').textContent = nameOf(s)
-  $('sheet-proj').title = nameOf(s)
+  if (!$('sheet-proj').isContentEditable) {
+    $('sheet-proj').textContent = nameOf(s)
+    $('sheet-proj').title = `${nameOf(s)} (double-click to rename)`
+  }
   $('sheet-state').className = `card-state ${look.cls}`
   $('sheet-word').textContent = look.label
   $('sheet-since').textContent = `for ${ago(now - s.since)}`
@@ -3071,7 +3126,8 @@ const render = () => {
     const rows = ran && now - ran.at < 600000
       ? [...sum.rows, { k: 'You ran', v: `$ ${oneLine(ran.cmd, 110)}${ran.isRunning ? '  …' : ran.code === 0 ? '' : `  (exit ${ran.code})`}`, cls: 'now' }]
       : sum.rows
-    const feedKey = JSON.stringify([rows, isBusy, sum.isByClaude])
+    const hasQuick = s.tone === 'attention' && isYesNo(s.last) && state.mode !== 'gate'
+    const feedKey = JSON.stringify([rows, isBusy, sum.isByClaude, hasQuick])
     if (feedKey !== c.feedKey) {
       const isUpdate = c.feedKey !== null
       c.feedKey = feedKey
@@ -3085,6 +3141,18 @@ const render = () => {
         typing.setAttribute('aria-label', 'Working')
         typing.append(el('i'), el('i'), el('i'))
         items.push(typing)
+      }
+      if (hasQuick) {
+        const quick = el('li', 'quick')
+        for (const word of ['Yes', 'No']) {
+          const btn = el('button', '', word)
+          btn.type = 'button'
+          btn.title = `Send "${word}" to this session`
+          btn.addEventListener('click', e => { e.stopPropagation(); answer(s.id, word) })
+          btn.addEventListener('dblclick', e => e.stopPropagation())
+          quick.append(btn)
+        }
+        items.push(quick)
       }
       if (sum.isByClaude) items.push(el('li', 'sum-by', 'Summary written by Claude'))
       c.feed.replaceChildren(...items)
@@ -3552,13 +3620,15 @@ const announce = sessions => {
       told.quiet.add(s.id)
       saveQuietTold()
       // one that was already quiet when the app opened is marked on its card, not announced
-      if (told.hasLooked) lines.push(`${s.project} has been quiet for ${ago(s.quietMs)}. It may be stuck.`)
+      if (told.hasLooked) lines.push(`${nameOf(s)} (${s.project}) has been quiet for ${ago(s.quietMs)}. It may be stuck.`)
     } else if (!(s.quietMs > 0) && told.quiet.delete(s.id)) saveQuietTold()
     if (!told.hasLooked || was === undefined || was === s.tone) continue
-    if (s.tone === 'attention') lines.push(`${s.project} needs you${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)
-    else if (s.tone === 'ready' && was === 'working') lines.push(`${s.project} finished${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)
+    if (s.tone === 'attention') lines.push(`${nameOf(s)} (${s.project}) needs you${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)
+    else if (s.tone === 'ready' && was === 'working') lines.push(`${nameOf(s)} (${s.project}) finished${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)
   }
   told.hasLooked = true
+  // the dock icon carries how many sessions wait on the person, where the installed app can show it
+  try { window.fleetNative?.setBadge?.(sessions.filter(s => s.tone === 'attention').length) } catch { /* older installs */ }
   if (readPref('fleet-notify') !== '1' || !state.desktop?.notification) return
   for (const body of lines.slice(0, 4)) state.desktop.notification.show({ body: body.slice(0, 300) }).catch(() => {})
 }
