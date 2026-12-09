@@ -50,7 +50,7 @@ const sample = async () => {
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
   const text = sel => page.locator(sel).innerText()
-  const mod = 'Control'
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
   await page.goto(`file://${path.join(appDir, 'index.html').replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')}`)
   await page.waitForSelector('.cardwrap')
   await sleep(1200)
@@ -59,7 +59,7 @@ const sample = async () => {
   const rows = await page.locator('.side-row').count()
 
   await page.keyboard.press(`${mod}+k`)
-  check('sample: Ctrl+K focuses search', await page.evaluate(() => document.activeElement?.id === 'find'))
+  check('sample: the search shortcut focuses search', await page.evaluate(() => document.activeElement?.id === 'find'))
   const word = (await page.evaluate(() => document.querySelector('.side-name').textContent)).split(/\s+/).find(w => w.length > 3).toLowerCase()
   await page.keyboard.type(word)
   await sleep(900)
@@ -72,9 +72,9 @@ const sample = async () => {
 
   await page.click('#prompt')
   await page.keyboard.press(`${mod}+2`)
-  check('sample: Ctrl+2 picks the second card', await page.evaluate(() => document.querySelectorAll('.cardwrap')[1].classList.contains('col-on')))
+  check('sample: the card shortcut picks the second card', await page.evaluate(() => document.querySelectorAll('.cardwrap')[1].classList.contains('col-on')))
   await page.keyboard.press(`${mod}+/`)
-  check('sample: Ctrl+/ opens help', await page.locator('#f-help').isVisible())
+  check('sample: the help shortcut opens help', await page.locator('#f-help').isVisible())
   await page.keyboard.press('Escape')
 
   await page.locator('.cardwrap .card').nth(0).click()
@@ -88,7 +88,7 @@ const sample = async () => {
   check('sample: sent to two', /Shown on 2 cards only/.test(await text('#bar-note')), await text('#bar-note'))
   check('sample: back to one recipient', (await page.locator('.cardwrap.col-on').count()) === 1)
   await page.locator('.cardwrap .card').nth(2).click({ modifiers: [mod] })
-  check('sample: Ctrl+click adds a card', /and 1 more/.test(await text('#target')))
+  check('sample: modifier+click adds a card', /and 1 more/.test(await text('#target')))
   await page.fill('#prompt', '!ls')
   check('sample: a shell command is refused for several', /one session at a time/.test(await text('#bar-note')))
   await page.fill('#prompt', '')
