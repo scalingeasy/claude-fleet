@@ -61,11 +61,11 @@
 }
 
 :root[data-theme="galaxy"] {
-  --bg: #06051A; --surface: rgb(190 180 255 / .05); --surface-on: rgb(190 180 255 / .1);
-  --ink: #ECEAFB; --muted: #9A98BE; --line: rgb(200 190 255 / .14); --edge: rgb(255 255 255 / .08); --shade: rgb(0 0 12 / .8);
+  --bg: #020205; --surface: rgb(255 255 255 / .04); --surface-on: rgb(255 255 255 / .08);
+  --ink: #ECECF4; --muted: #9496A8; --line: rgb(255 255 255 / .11); --edge: rgb(255 255 255 / .07); --shade: rgb(0 0 0 / .85);
   --sun: #FFC46B; --sun-ink: #FFD08A; --on-sun: #120D05; --live: #6EE7B7; --work: #7CC4FF; --off: #5B5980;
-  --sky-1: 64 44 150; --sky-2: 24 60 150; --sky-3: 150 50 130; --sky-4: 30 130 140; --mote: 235 235 255;
-  --silk-1: 200 190 255; --silk-2: 120 200 255; --silk-3: 255 170 220; --grain: .08; --vignette: rgb(2 0 14 / .7);
+  --sky-1: 16 14 40; --sky-2: 8 18 42; --sky-3: 30 12 34; --sky-4: 6 26 34; --mote: 235 235 255;
+  --silk-1: 200 190 255; --silk-2: 120 200 255; --silk-3: 255 170 220; --grain: .06; --vignette: rgb(0 0 0 / .75);
   color-scheme: dark;
 }
 
@@ -719,7 +719,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
     <div id="f-doctor" hidden>
       <div class="tool-part">
         <h3>Folders to watch</h3>
-        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Every session written to in the last week under it then shows, running or not.</p>
+        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Each project inside it then shows its five newest sessions as cards, and its older ones in the panel on the left, running or not.</p>
         <div class="row">
           <input class="field" id="pin-path" placeholder="~/Downloads/Work" autocomplete="off" spellcheck="false" aria-label="Folder to watch">
           <button class="btn quiet" type="button" id="pin-pick" hidden>Choose…</button>
@@ -831,7 +831,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.25'
+const APP_VERSION = '0.3.26'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1988,7 +1988,7 @@ exit 0
           for (const pin of workPins) {
             const out = await run('sh', ['-c', 'find "$0"/"$1" "$0"/"$1"-* -maxdepth 1 -name "*.jsonl" -mmin -10080 2>/dev/null | head -400', `${r}/projects`, slug(pin)], 8000)
             pinned.paths.push(...(out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f)))
-            const newest = await run('sh', ['-c', 'for d in "$0"/"$1" "$0"/"$1"-*; do ls -t "$d"/*.jsonl 2>/dev/null | head -2; done | head -120', `${r}/projects`, slug(pin)], 8000)
+            const newest = await run('sh', ['-c', 'for d in "$0"/"$1" "$0"/"$1"-*; do ls -t "$d"/*.jsonl 2>/dev/null | head -10; done | head -200', `${r}/projects`, slug(pin)], 8000)
             for (const f of (newest ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f))) { pinned.paths.push(f); pinned.always.add(f) }
           }
         }
@@ -2024,10 +2024,10 @@ exit 0
     for (const c of pinnedOnes) {
       const n = perDir.get(c.dir) ?? 0
       perDir.set(c.dir, n + 1)
-      if (n < 2) firsts.push(c)
+      if (n < 10) firsts.push(c)
       else rest.push(c)
     }
-    for (const c of [...firsts.slice(0, 40), ...rest.slice(0, Math.max(0, 20 - firsts.filter(f => !f.isOld).length))]) if (!chosen.includes(c)) chosen.push(c)
+    for (const c of [...firsts.slice(0, 50), ...rest.slice(0, Math.max(0, 50 - firsts.length))]) if (!chosen.includes(c)) chosen.push(c)
 
     const sessions = []
     for (const { id, seen, dir, isOld } of chosen) {
@@ -2199,17 +2199,25 @@ const hidden = new Set(readList('fleet-hidden'))
 const leaving = new Set()
 const saveHidden = () => { try { localStorage.setItem('fleet-hidden', JSON.stringify([...hidden].slice(-400))) } catch { /* not kept */ } }
 const metOld = new Set(readList('fleet-met-old'))
+const CARDS_PER_PROJECT = 5
+// A session seen for the first time gets a card only if it is among its project's five newest, or is working or
+// waiting on the person. The rest arrive closed: they are in the panel, one click from a card.
 const shelveOld = list => {
   let isChanged = false
-  for (const s of list) {
-    if (!s.isOld || metOld.has(s.id)) continue
-    metOld.add(s.id)
-    hidden.add(s.id)
-    isChanged = true
+  const byProject = new Map()
+  for (const s of list) byProject.set(s.project, [...(byProject.get(s.project) ?? []), s])
+  for (const group of byProject.values()) {
+    group.slice().sort((x, y) => y.since - x.since).forEach((s, rank) => {
+      if (metOld.has(s.id)) return
+      metOld.add(s.id)
+      isChanged = true
+      const isActive = s.tone === 'working' || s.tone === 'attention' || s.tone === 'shell' || s.owned
+      if ((s.isOld || rank >= CARDS_PER_PROJECT) && !isActive && s.id !== state.selected) hidden.add(s.id)
+    })
   }
   if (isChanged) {
     saveHidden()
-    try { localStorage.setItem('fleet-met-old', JSON.stringify([...metOld].slice(-400))) } catch { /* not kept */ }
+    try { localStorage.setItem('fleet-met-old', JSON.stringify([...metOld].slice(-800))) } catch { /* not kept */ }
   }
   return list
 }
