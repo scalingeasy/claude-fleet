@@ -542,6 +542,33 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
+.side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
+.side-find-note { color: var(--muted); font-size: 11.5px; padding: 0 4px; }
+.side-find-note:empty { display: none; }
+.more { flex: none; margin-left: auto; }
+.to-row { grid-template-columns: 18px minmax(0, 300px) minmax(0, 1fr); }
+.to-check { color: var(--sun-ink); font-weight: 700; }
+.to-row .cmd-name { font-family: var(--font-ui); font-size: 13.5px; }
+.attach-list { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.attach-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 280px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 2px 4px 2px 11px; font-size: 12.5px; color: var(--ink); }
+.attach-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip.bad { border-color: color-mix(in srgb, var(--sun) 70%, transparent); color: var(--sun-ink); max-width: 100%; }
+.attach-chip button { flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 50%; }
+.attach-chip button:hover { color: var(--ink); background: var(--surface-on); }
+.attach-btn { align-self: center; flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
+.attach-btn:hover { background: var(--surface-on); color: var(--ink); }
+.attach-btn svg { width: 17px; height: 17px; }
+.bar.dropping .bar-row { border-color: var(--sun); box-shadow: inset 0 1px 0 var(--edge), 0 0 0 4px color-mix(in srgb, var(--sun) 22%, transparent); }
+.app-colors { display: grid; gap: 6px; }
+.app-colors:empty { display: none; }
+.color-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); align-items: center; gap: 12px; }
+.color-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swatches { display: flex; flex-wrap: wrap; gap: 7px; }
+.swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: var(--c); background-clip: padding-box; cursor: pointer; transition: transform .3s var(--spring); }
+.swatch:hover:not(:disabled) { transform: scale(1.15); }
+.swatch[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--bg); }
+.help kbd { font: 600 12px var(--font-ui); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; background: var(--surface); white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -580,6 +607,10 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 <div class="frame">
 <aside class="side glass" id="side" aria-label="All sessions">
   <div class="side-head"><span>Sessions</span><span id="side-count"></span></div>
+  <div class="side-find">
+    <input class="field" id="find" type="search" placeholder="Search sessions" autocomplete="off" spellcheck="false" aria-label="Search every session, by name or by what was said in it" title="Looks in every app: names, folders, and the recent part of each conversation">
+    <span class="side-find-note" id="find-note" aria-live="polite"></span>
+  </div>
   <div class="scope" id="scope" role="tablist" aria-label="Which app to show"></div>
   <ul class="side-list" id="side-list"></ul>
 </aside>
@@ -682,6 +713,10 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
       <div class="tool-part">
         <h3>Sending a message</h3>
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
+        <ul>
+          <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>Attach</b> press the paperclip, paste a screenshot, or drop a file on the window. Fleet saves a copy and tells Claude where it is.</li>
+        </ul>
         <div class="md-table-wrap"><table class="md-table">
           <tr><th>Session runs in</th><th>Your message</th><th>Permission is asked</th></tr>
           <tr><td><b>VS Code</b></td><td>Runs from this app</td><td>Here, as Allow or Deny</td></tr>
@@ -698,6 +733,20 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
           <li><b>/</b> opens your commands and skills for that project.</li>
           <li><b>!</b> runs a shell command yourself in that project's folder. Claude is told what it printed with your next message.</li>
         </ul>
+      </div>
+
+      <div class="tool-part">
+        <h3>Search and keyboard</h3>
+        <ul>
+          <li><b>Search</b> the box above the list looks in every app: names, folders and the recent part of each conversation.</li>
+          <li><kbd><span class="mod"></span>K</kbd> search</li>
+          <li><kbd><span class="mod"></span>1</kbd> to <kbd><span class="mod"></span>9</kbd> go to that card, even while typing</li>
+          <li><kbd><span class="mod"></span>N</kbd> new session</li>
+          <li><kbd><span class="mod"></span>Shift A</kbd> send to every card on screen, or back to one</li>
+          <li><kbd><span class="mod"></span>/</kbd> this help</li>
+          <li><kbd>Esc</kbd> close what is open</li>
+        </ul>
+        <p class="hint">Each app's colour can be changed under <b>Slack and alerts → On this computer</b>.</p>
       </div>
 
       <div class="tool-part">
@@ -788,6 +837,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
               <button type="button" role="radio" data-theme-pick="galaxy">Galaxy</button>
             </div>
           </div>
+          <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
           <span class="result" id="ask-here-out" aria-live="polite"></span>
@@ -803,6 +853,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 
 <form class="bar" id="bar">
   <div class="cmd-menu" id="cmd-menu" role="listbox" aria-label="Commands" hidden></div>
+  <div class="cmd-menu" id="to-menu" role="listbox" aria-multiselectable="true" aria-label="Sessions that get your message" hidden></div>
   <section class="approve" id="approve" role="alertdialog" aria-labelledby="approve-h" hidden>
     <h2 id="approve-h"></h2>
     <div id="approve-what"></div>
@@ -814,8 +865,11 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
     </div>
   </section>
   <div class="bar-row glass">
-    <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span></div>
+    <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span><button id="more" class="via more" type="button" title="Send the same message to several sessions" hidden>+ Add sessions</button></div>
+    <div class="attach-list" id="attach-list" hidden></div>
     <textarea id="prompt" rows="1" aria-label="Message to the selected session" placeholder="Click a session, then write to it"></textarea>
+    <button id="attach" class="attach-btn" type="button" aria-label="Attach a file or screenshot" title="Attach a file or screenshot. You can also paste a screenshot or drop a file here."><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 9.5 9.2 14.8a3 3 0 0 1-4.3-4.3l6-6a2 2 0 0 1 2.9 2.9l-5.9 5.9a1 1 0 0 1-1.5-1.5l5.2-5.2"></path></svg></button>
+    <input id="attach-file" type="file" multiple hidden>
     <button id="via" class="via" type="button" hidden></button>
     <button id="stop" class="btn stop-btn" type="button" aria-label="Stop" title="Stop what this session is doing now" hidden><span aria-hidden="true"></span></button>
     <button id="send" class="btn" type="submit" aria-label="Send"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"></path></svg></button>
@@ -838,7 +892,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.28'
+const APP_VERSION = '0.3.29'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1316,6 +1370,18 @@ end run`
   const fleetDir = `${root}${sep}fleet`
   const readText = async name => {
     try { return (await desktop.fs.readFile(`${fleetDir}${sep}${name}`, 'utf8')).trim() } catch { return '' }
+  }
+  // A file or screenshot attached to a message is copied into ~/.claude/fleet/attachments and the message names
+  // the copy, so Claude Code reads it like any other file on this computer. Copies older than two weeks are cleared.
+  const attachDir = `${fleetDir}${sep}attachments`
+  let isAttachSwept = false
+  const saveAttachment = async (name, bytes) => {
+    await desktop.fs.mkdir(attachDir, { recursive: true })
+    if (!isAttachSwept && !isWin) { isAttachSwept = true; run('find', [attachDir, '-type', 'f', '-mtime', '+14', '-delete'], 8000) }
+    const safe = String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '').slice(-80) || 'file'
+    const path = `${attachDir}${sep}${Date.now().toString(36)}-${safe}`
+    await desktop.fs.writeFile(path, bytes)
+    return path
   }
   const writePrivate = async (name, text) => {
     await desktop.fs.mkdir(fleetDir, { recursive: true })
@@ -2114,7 +2180,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, saveAttachment, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2281,6 +2347,16 @@ const colorOf = project => {
   }
   return APP_COLORS[map[project] % APP_COLORS.length]
 }
+// The person can give an app any of the colours; it is kept like the ones handed out.
+const setColor = (project, index) => {
+  colorOf(project)
+  const map = state.mode === 'live' ? appColors : sampleColors
+  map[project] = index
+  if (map === appColors) { try { localStorage.setItem('fleet-app-colors', JSON.stringify(appColors)) } catch { /* not kept */ } }
+  $('scope').dataset.key = ''
+  sheetKey = ''
+  render()
+}
 const closeCard = id => {
   if (leaving.has(id) || hidden.has(id)) return
   if (state.open === id) { sheet.hidden = true; state.open = ''; $('mid').classList.remove('open') }
@@ -2339,10 +2415,61 @@ const sideGroups = new Map()
 const folded = new Set(readList('fleet-folded'))
 const CLOSE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path></svg>'
 const OPEN_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8"></path></svg>'
+// Search: what is typed above the list is looked for in every session of every app. Names, folders and what the
+// cards show are matched at once; the recent part of each conversation is read a moment later.
+const find = { q: '', deep: new Map(), run: 0, timer: 0, isBusy: false }
+const hayOf = s => [nameOf(s), s.project, s.title, s.last, s.ask, s.branch, s.cwd, s.app, ...(s.feed ?? []).map(f => f.text)].filter(x => typeof x === 'string').join('\n').toLowerCase()
+const isFound = s => hayOf(s).includes(find.q) || find.deep.has(s.id)
+const snippetOf = (text, q) => {
+  const flat = text.replace(/\s+/g, ' ')
+  const at = flat.toLowerCase().indexOf(q)
+  const from = Math.max(0, at - 24)
+  return `${from > 0 ? '…' : ''}${flat.slice(from, at + q.length + 70)}`
+}
+const searchDeep = async () => {
+  const { q, run } = find
+  for (const s of state.sessions.slice().sort((x, y) => y.since - x.since)) {
+    let entries = []
+    try { entries = state.mode === 'live' ? (await state.readThread(s.id, s.cwd)).entries : (s.thread ?? s.feed ?? []) } catch { /* unreadable just now */ }
+    if (run !== find.run) return
+    const hit = entries.findLast(f => typeof f?.text === 'string' && f.text.toLowerCase().includes(q))
+    if (hit) { find.deep.set(s.id, snippetOf(hit.text, q)); renderSide() }
+  }
+  find.isBusy = false
+  renderSide()
+}
+const foundNow = () => state.sessions.filter(isFound).sort((x, y) => y.since - x.since)
+const focusFind = () => {
+  $('side').classList.remove('shut')
+  $('find').focus()
+  $('find').select()
+}
+$('find').addEventListener('input', () => {
+  find.q = $('find').value.trim().toLowerCase()
+  find.deep = new Map()
+  find.run += 1
+  clearTimeout(find.timer)
+  find.isBusy = find.q.length >= 2
+  if (find.isBusy) find.timer = setTimeout(searchDeep, 300)
+  renderSide()
+})
+$('find').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    const first = find.q === '' ? null : foundNow()[0]
+    if (first) openCard(first.id)
+  } else if (e.key === 'Escape' && $('find').value !== '') {
+    e.preventDefault()
+    e.stopPropagation()
+    $('find').value = ''
+    $('find').dispatchEvent(new Event('input'))
+  }
+})
 const renderSide = now => {
   const all = state.sessions
   const cardIds = new Set(shown().map(s => s.id))
-  $('side-count').textContent = String(scoped(all).length)
+  const isFinding = find.q !== ''
+  $('side-count').textContent = String(isFinding ? all.filter(isFound).length : scoped(all).length)
   for (const [id, row] of sideRows) {
     if (all.some(s => s.id === id)) continue
     row.li.remove()
@@ -2379,7 +2506,8 @@ const renderSide = now => {
     row.li.style.setProperty('--app', colorOf(s.project))
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
     row.name.textContent = nameOf(s)
-    row.sub.replaceChildren(el('span', '', [scopeNow() === '' ? s.project : '', s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')))
+    const said = isFinding ? find.deep.get(s.id) : undefined
+    row.sub.replaceChildren(el('span', '', said ? `${s.project}: ${said}` : [scopeNow() === '' || isFinding ? s.project : '', s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')))
     row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
       row.isClosed = isClosed
@@ -2411,7 +2539,8 @@ const renderSide = now => {
     $('scope').hidden = projects.length < 2
   }
   // Two sections, each folding by itself: the sessions with a card, and the rest.
-  const inScope = scoped(all)
+  const inScope = isFinding ? all.filter(isFound) : scoped(all)
+  $('find-note').textContent = !isFinding ? '' : find.isBusy ? `${inScope.length} found so far. Reading conversations…` : inScope.length === 0 ? 'No session matches, in any app.' : `${inScope.length} found, across every app. Enter opens the newest.`
   const rank = new Map(inScope.slice().sort((x, y) => x.project.localeCompare(y.project) || y.since - x.since).map((s, i) => [s.id, i]))
   const counts = { open: inScope.filter(s => cardIds.has(s.id)).length, closed: inScope.filter(s => !cardIds.has(s.id)).length }
   for (const [key, label, order] of [['open', 'Open', 0], ['closed', 'Closed', 50000]]) {
@@ -2435,8 +2564,8 @@ const renderSide = now => {
       sideGroups.set(key, sec)
     }
     sec.li.hidden = counts[key] === 0
-    sec.li.classList.toggle('folded', folded.has(key))
-    sec.fold.setAttribute('aria-expanded', String(!folded.has(key)))
+    sec.li.classList.toggle('folded', !isFinding && folded.has(key))
+    sec.fold.setAttribute('aria-expanded', String(isFinding || !folded.has(key)))
     sec.fold.title = `${folded.has(key) ? 'Show' : 'Hide'} the ${label.toLowerCase()} sessions`
     sec.count.textContent = String(counts[key])
   }
@@ -2445,7 +2574,7 @@ const renderSide = now => {
     const isMine = rank.has(s.id)
     const isOpen = cardIds.has(s.id)
     row.li.style.order = String((isOpen ? 1 : 50001) + (rank.get(s.id) ?? 0))
-    row.li.hidden = !isMine || folded.has(isOpen ? 'open' : 'closed')
+    row.li.hidden = !isMine || (!isFinding && folded.has(isOpen ? 'open' : 'closed'))
   }
   const closedCount = inScope.filter(s => hidden.has(s.id)).length
   let clear = $('side-clear')
@@ -2460,7 +2589,7 @@ const renderSide = now => {
     li.append(clear)
     $('side-list').append(li)
   }
-  clear.parentElement.hidden = closedCount === 0
+  clear.parentElement.hidden = closedCount === 0 || isFinding
   clear.textContent = `Remove the ${closedCount} closed from this list`
 }
 $('side-toggle').addEventListener('click', () => {
@@ -2495,7 +2624,33 @@ const setSpot = id => {
   flowId = ''
   render()
 }
+// The same message can go to several sessions: the selected one, plus any added from the "+ Add sessions" list or
+// by holding Cmd or Ctrl and clicking a card. Picking a session in any ordinary way goes back to one.
+const also = new Set()
+const recipients = () => {
+  const cards = shown()
+  const main = cards.find(s => s.id === state.selected)
+  return main ? [main, ...cards.filter(s => also.has(s.id) && s.id !== main.id)] : []
+}
+const toggleAlso = id => {
+  if (id === state.selected) {
+    const next = shown().find(s => also.has(s.id))
+    if (!next) return
+    also.delete(next.id)
+    state.selected = next.id
+  } else if (!also.delete(id)) also.add(id)
+  state.note = ''
+  render()
+}
+const toggleEveryone = () => {
+  const cards = shown()
+  if (recipients().length === cards.length) also.clear()
+  else for (const s of cards) if (s.id !== state.selected) also.add(s.id)
+  state.note = ''
+  render()
+}
 const select = id => {
+  also.clear()
   if (hidden.delete(id)) saveHidden()
   const picked = state.sessions.find(s => s.id === id)
   if (picked && scopeNow() !== '' && picked.project !== state.scope) state.scope = picked.project
@@ -2871,6 +3026,7 @@ const isYesNo = text => {
   return /\?$/.test(last) && /^(should|shall|do|does|did|can|could|may|is|are|was|would|will|have|has|want|ok|okay|ready|proceed|go ahead)\b/i.test(last) && !/\bor\b|\bwhich\b|\bwhat\b|\bhow\b/i.test(last)
 }
 const answer = (id, text) => {
+  also.clear()
   if (state.selected !== id) select(id)
   promptBox.value = text
   $('bar').requestSubmit()
@@ -3209,7 +3365,11 @@ const makeCol = (s, index) => {
   card.append(top, stateRow, branch, feed)
   wrap.append(card)
 
-  card.addEventListener('click', () => { select(s.id); promptBox.focus() })
+  card.addEventListener('click', e => {
+    if ((e.metaKey || e.ctrlKey) && state.selected !== '') toggleAlso(s.id)
+    else select(s.id)
+    promptBox.focus()
+  })
   card.addEventListener('dblclick', () => openSheet(s.id))
   card.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return
@@ -3284,6 +3444,7 @@ const render = () => {
 
   if (!sessions.some(s => s.id === state.selected)) state.selected = sessions[0]?.id ?? ''
   if (!sessions.some(s => s.id === state.spot)) state.spot = state.selected
+  for (const id of [...also]) if (id === state.selected || !sessions.some(s => s.id === id)) also.delete(id)
 
   for (const [id, c] of cols) {
     if (sessions.some(s => s.id === id)) continue
@@ -3303,7 +3464,7 @@ const render = () => {
     cols.set(s.id, c)
     isles.set(s.id, isle)
     const look = LOOK[s.tone]
-    const isOn = s.id === state.selected
+    const isOn = s.id === state.selected || also.has(s.id)
     const isBusy = s.tone === 'working' || s.tone === 'shell'
     c.wrap.style.gridColumn = String(i + 1)
     c.wrap.style.setProperty('--app', colorOf(s.project))
@@ -3403,7 +3564,8 @@ const render = () => {
 
   const target = sessions.find(s => s.id === state.selected)
   $('target').className = `target ${target ? LOOK[target.tone].cls : 'off'}`
-  $('target-name').replaceChildren(target ? oneLine(nameOf(target), 46) : 'no session', ...(target ? [el('span', 'kind', [target.project, target.app].filter(Boolean).join(', '))] : []))
+  const extra = target ? sessions.filter(s => also.has(s.id)) : []
+  $('target-name').replaceChildren(target ? oneLine(nameOf(target), 46) : 'no session', ...(target ? [el('span', 'kind', extra.length > 0 ? `and ${extra.length} more: ${oneLine(extra.map(nameOf).join(', '), 70)}` : [target.project, target.app].filter(Boolean).join(', '))] : []))
   if (targetId !== state.selected) {
     targetId = state.selected
     $('target-name').classList.remove('swap')
@@ -3414,7 +3576,12 @@ const render = () => {
   const isBusy = Boolean(target) && (target.tone === 'working' || target.tone === 'shell')
   const isShell = promptBox.value.trimStart().startsWith('!')
   const route = routeOf(target)
-  $('via').hidden = !target || isShell || state.mode !== 'live'
+  $('via').hidden = !target || isShell || state.mode !== 'live' || extra.length > 0
+  $('more').hidden = !target || isShell || state.mode === 'gate' || sessions.length < 2
+  $('more').textContent = extra.length > 0 ? 'Change' : '+ Add sessions'
+  $('attach').hidden = !target || isShell || state.mode === 'gate'
+  if ($('more').hidden) toMenu.hidden = true
+  if (!toMenu.hidden) drawTo()
   $('via').disabled = true
   $('bar-opts').hidden = !target || isShell
   if (target) {
@@ -3427,11 +3594,12 @@ const render = () => {
   $('via').title = 'How your message reaches this session'
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
-  $('send').disabled = !target || state.mode === 'gate' || (state.mode === 'live' && isBusy && !isShell && route === 'turn')
+  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && isBusy && !isShell && route === 'turn')
   $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
-    ? `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
-    : state.note || (state.mode === 'live'
+    ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
+    : state.note || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
+    : state.mode === 'live'
     ? !target ? ''
       : target.owned ? `${target.project} was started here, so your message goes straight into it and it asks you here when it needs permission.`
       : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
@@ -3723,6 +3891,25 @@ $('doctor-copy').addEventListener('click', async () => {
 
 const readPref = key => { try { return localStorage.getItem(key) } catch { return null } }
 const writePref = (key, value) => { try { localStorage.setItem(key, value) } catch { /* not kept */ } }
+const drawColors = () => {
+  const projects = [...new Set(state.sessions.map(s => s.project))].sort((x, y) => x.localeCompare(y))
+  $('app-colors').replaceChildren(...(projects.length > 0 ? [el('span', '', 'App colours')] : []), ...projects.map(name => {
+    const row = el('div', 'color-row')
+    const swatches = el('div', 'swatches')
+    APP_COLORS.forEach((color, i) => {
+      const btn = el('button', 'swatch')
+      btn.type = 'button'
+      btn.style.setProperty('--c', color)
+      btn.setAttribute('aria-pressed', String(colorOf(name) === color))
+      btn.setAttribute('aria-label', `Colour ${i + 1} for ${name}`)
+      btn.title = `Use this colour for ${name}`
+      btn.addEventListener('click', () => { setColor(name, i); drawColors() })
+      swatches.append(btn)
+    })
+    row.append(el('span', 'color-name', name), swatches)
+    return row
+  }))
+}
 const prepareSlack = async () => {
   const isLive = state.mode === 'live'
   $('slack-set').disabled = !isLive
@@ -3733,6 +3920,7 @@ const prepareSlack = async () => {
   $('ai-sum').checked = wantsAiSummary()
   state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
   drawTheme()
+  drawColors()
   if (!isLive) {
     $('hook-status').textContent = $('daily-status').textContent = $('team-status').textContent = ''
     return
@@ -3941,6 +4129,93 @@ promptBox.addEventListener('input', () => {
   const isShell = promptBox.value.trimStart().startsWith('!')
   if (isShell !== $('bar').querySelector('.bar-row').classList.contains('is-shell')) render()
 })
+// ---------- who gets the message ----------
+const toMenu = $('to-menu')
+const drawTo = () => {
+  const cards = shown()
+  const picked = new Set(recipients().map(s => s.id))
+  const row = (label, about, isOn, onPick) => {
+    const btn = el('button', 'cmd-row to-row')
+    btn.type = 'button'
+    btn.setAttribute('role', 'option')
+    btn.setAttribute('aria-selected', String(isOn))
+    btn.append(el('span', 'to-check', isOn ? '✓' : ''), el('span', 'cmd-name', label), el('span', 'cmd-about', about))
+    btn.addEventListener('mousedown', e => e.preventDefault())
+    btn.addEventListener('click', onPick)
+    return btn
+  }
+  toMenu.replaceChildren(
+    el('div', 'cmd-head', 'Tick every session that should get your next message. Each gets it in its own way.'),
+    row('Every card on screen', `${cards.length} sessions`, picked.size === cards.length, toggleEveryone),
+    ...cards.map(s => row(oneLine(nameOf(s), 60), [s.project, LOOK[s.tone].label].join(', '), picked.has(s.id), () => toggleAlso(s.id))))
+}
+$('more').addEventListener('click', () => {
+  toMenu.hidden = !toMenu.hidden
+  if (!toMenu.hidden) { hideMenu(); drawTo() }
+})
+document.addEventListener('pointerdown', e => {
+  if (!toMenu.hidden && !toMenu.contains(e.target) && e.target !== $('more')) toMenu.hidden = true
+})
+
+// ---------- attachments ----------
+// A file or screenshot is copied into Fleet's own folder as soon as it is added; the message then names the copy.
+const attached = []
+const MAX_ATTACH = 25 * 1048576
+const drawAttached = () => {
+  $('attach-list').hidden = attached.length === 0
+  $('attach-list').replaceChildren(...attached.map(item => {
+    const chip = el('span', `attach-chip${item.error ? ' bad' : ''}`)
+    const drop = el('button', '', '×')
+    drop.type = 'button'
+    drop.title = 'Take this off the message'
+    drop.setAttribute('aria-label', `Remove ${item.name}`)
+    drop.addEventListener('click', () => { attached.splice(attached.indexOf(item), 1); drawAttached() })
+    chip.append(el('span', '', item.error ? `${item.name} was not attached: ${item.error}` : item.isBusy ? `${item.name}, saving…` : item.name), drop)
+    chip.title = item.path || item.name
+    return chip
+  }))
+}
+const addFiles = async files => {
+  if (state.mode === 'gate' || !state.sessions.some(s => s.id === state.selected)) return
+  for (const file of [...files].slice(0, Math.max(0, 10 - attached.length))) {
+    const item = { name: file.name || 'file', path: '', isBusy: true, error: '' }
+    attached.push(item)
+    drawAttached()
+    try {
+      if (file.size > MAX_ATTACH) throw new Error('it is larger than 25 MB')
+      item.path = state.mode === 'live' ? await state.ops.saveAttachment(item.name, new Uint8Array(await file.arrayBuffer())) : `sample/${item.name}`
+    } catch (error) { item.error = String(error?.message ?? error) }
+    item.isBusy = false
+    drawAttached()
+  }
+  promptBox.focus()
+}
+$('attach').addEventListener('click', () => $('attach-file').click())
+$('attach-file').addEventListener('change', () => {
+  addFiles($('attach-file').files)
+  $('attach-file').value = ''
+})
+promptBox.addEventListener('paste', e => {
+  const files = [...(e.clipboardData?.files ?? [])]
+  // text copied from some apps brings a picture of itself along; that is still a paste of text
+  if (files.length === 0 || e.clipboardData.getData('text/plain') !== '') return
+  e.preventDefault()
+  addFiles(files)
+})
+const hasFiles = e => [...(e.dataTransfer?.types ?? [])].includes('Files')
+document.addEventListener('dragover', e => {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  $('bar').classList.add('dropping')
+})
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('bar').classList.remove('dropping') })
+document.addEventListener('drop', e => {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  $('bar').classList.remove('dropping')
+  addFiles(e.dataTransfer.files)
+})
+
 promptBox.addEventListener('focus', () => { if (state.selected) setSpot(state.selected) })
 promptBox.addEventListener('blur', syncFlow)
 promptBox.addEventListener('keydown', e => {
@@ -3949,81 +4224,142 @@ promptBox.addEventListener('keydown', e => {
     $('bar').requestSubmit()
   }
 })
+// A session that is working and can only be reached by running a turn of it cannot take a message yet.
+const canTake = s => !(state.mode === 'live' && (s.tone === 'working' || s.tone === 'shell') && routeOf(s) === 'turn')
+// Sends one message to one live session, by whichever route reaches it. With several recipients the notes about
+// routes are left out; the bar says once who got it.
+const deliver = (target, text, isOneOfMany) => {
+  const { id, project } = target
+  const message = withShellNotes(id, text)
+  const echo = { who: 'you', text, at: Date.now() }
+  justSaid.set(id, [...(justSaid.get(id) ?? []).filter(m => !m.failed), echo])
+  const runTurn = (why, turn) => {
+    state.sending.add(id)
+    target.tone = 'working'
+    if (why || !isOneOfMany) state.note = why || `Sent to ${project}. Its reply will show on its card.`
+    render()
+    turn().then(
+      sent => {
+        noteAuth(sent.ok, sent.text)
+        state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${sent.text}`
+        // a message that did not get through says so under itself, and stays until it is sent again or dismissed
+        if (!sent.ok) { echo.failed = String(sent.text || 'no reason was given'); sheetKey = '' }
+      },
+      error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = '' },
+    ).finally(() => settleTurn(id))
+  }
+  // a session this app started is still open on its own pipe: the message goes straight into it
+  if (target.owned && state.ops.isOwned(id)) {
+    runTurn('', () => state.ops.ownedSay(id, message))
+    return
+  }
+  const asTurn = why => runTurn(
+    why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
+    // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
+    () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message, pickOf(id)) : sent)),
+  )
+  if (!target.tty) {
+    asTurn('')
+    return
+  }
+  // A session in a terminal gets the message typed into that terminal: it lands in the live session.
+  if (!isOneOfMany) {
+    state.note = `Typing it into ${project}'s terminal…`
+    render()
+  }
+  state.ops.typeInto(target, message).then(typed => {
+    if (!typed.ok) return asTurn(`Could not type into ${project}'s terminal: ${typed.why}.`)
+    if (!isOneOfMany) state.note = `Typed into ${project}'s ${typed.where} window. It shows there, and here as the session works.`
+    render()
+    setTimeout(() => state.rescan?.(), 1500)
+  }, () => asTurn(`Could not type into ${project}'s terminal.`))
+}
 $('bar').addEventListener('submit', e => {
   e.preventDefault()
-  const text = promptBox.value.trim()
-  const target = state.sessions.find(s => s.id === state.selected)
-  if (!target || text === '' || $('send').disabled) return
-  if (text.startsWith('!')) {
-    const command = text.slice(1).trim()
+  const typed = promptBox.value.trim()
+  const to = recipients()
+  const target = to[0]
+  const files = attached.filter(item => item.path && !item.error)
+  if (!target || (typed === '' && files.length === 0) || $('send').disabled) return
+  if (typed.startsWith('!')) {
+    const command = typed.slice(1).trim()
     if (command === '') return
+    if (to.length > 1) {
+      state.note = 'A shell command runs in one session at a time. Click one card first.'
+      render()
+      return
+    }
     promptBox.value = ''
     promptBox.style.height = 'auto'
     runShell(target, command)
     return
   }
-  if (state.mode === 'live') {
-    const { id, project } = target
-    const message = withShellNotes(id, text)
-    const echo = { who: 'you', text, at: Date.now() }
-    justSaid.set(id, [...(justSaid.get(id) ?? []).filter(m => !m.failed), echo])
-    sheetKey = ''
-    promptBox.value = ''
-    promptBox.style.height = 'auto'
-    $('send').classList.remove('fire')
-    void $('send').offsetWidth
-    $('send').classList.add('fire')
-    const runTurn = (why, turn) => {
-      state.sending.add(id)
-      target.tone = 'working'
-      state.note = why || `Sent to ${project}. Its reply will show on its card.`
-      render()
-      turn().then(
-        sent => {
-          noteAuth(sent.ok, sent.text)
-          state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${sent.text}`
-          // a message that did not get through says so under itself, and stays until it is sent again or dismissed
-          if (!sent.ok) { echo.failed = String(sent.text || 'no reason was given'); sheetKey = '' }
-        },
-        error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = '' },
-      ).finally(() => settleTurn(id))
-    }
-    // a session this app started is still open on its own pipe: the message goes straight into it
-    if (target.owned && state.ops.isOwned(id)) {
-      runTurn('', () => state.ops.ownedSay(id, message))
-      return
-    }
-    const asTurn = why => runTurn(
-      why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
-      // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-      () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message, pickOf(id)) : sent)),
-    )
-    if (!target.tty) {
-      asTurn('')
-      return
-    }
-    // A session in a terminal gets the message typed into that terminal: it lands in the live session.
-    state.note = `Typing it into ${project}'s terminal…`
+  if (attached.some(item => item.isBusy)) {
+    state.note = 'The attachment is still being saved. Send again in a moment.'
     render()
-    state.ops.typeInto(target, message).then(typed => {
-      if (!typed.ok) return asTurn(`Could not type into ${project}'s terminal: ${typed.why}.`)
-      state.note = `Typed into ${project}'s ${typed.where} window. It shows there, and here as the session works.`
-      render()
-      setTimeout(() => state.rescan?.(), 1500)
-    }, () => asTurn(`Could not type into ${project}'s terminal.`))
     return
   }
-  target.feed = [...target.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
-  target.thread = [...(target.thread ?? []), { who: 'you', text }]
-  state.note = `Shown on the ${target.project} card only. Sample data: nothing was sent.`
+  const able = to.filter(canTake)
+  const busy = to.filter(s => !canTake(s))
+  if (able.length === 0) {
+    state.note = 'Every one of those sessions is working. You can write to them when they have finished.'
+    render()
+    return
+  }
+  const isOne = files.length === 1
+  const text = files.length === 0 ? typed
+    : `${typed || `See the attached ${isOne ? 'file' : 'files'}.`}\n\nAttached ${isOne ? 'file' : 'files'}, saved on this computer. Read ${isOne ? 'it' : 'them'}:\n${files.map(item => `- ${item.path}`).join('\n')}`
+  attached.length = 0
+  drawAttached()
+  sheetKey = ''
   promptBox.value = ''
   promptBox.style.height = 'auto'
   $('send').classList.remove('fire')
   void $('send').offsetWidth
   $('send').classList.add('fire')
+  const isMany = to.length > 1
+  if (state.mode === 'live') {
+    for (const s of able) deliver(s, text, isMany)
+  } else {
+    for (const s of able) {
+      s.feed = [...s.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
+      s.thread = [...(s.thread ?? []), { who: 'you', text }]
+    }
+    state.note = isMany ? `Shown on ${able.length} cards only. Sample data: nothing was sent.` : `Shown on the ${target.project} card only. Sample data: nothing was sent.`
+  }
+  if (isMany) {
+    if (state.mode === 'live') state.note = `Sent to ${able.length} ${able.length === 1 ? 'session' : 'sessions'}: ${oneLine(able.map(nameOf).join(', '), 90)}.${busy.length > 0 ? ` Not sent to ${oneLine(busy.map(nameOf).join(', '), 60)}: still working.` : ''}`
+    also.clear()
+  }
   render()
 })
+const isMac = /Mac|iPhone|iPad/i.test(navigator.platform)
+for (const key of document.querySelectorAll('.mod')) key.textContent = isMac ? '⌘' : 'Ctrl '
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !toMenu.hidden) {
+    e.preventDefault()
+    toMenu.hidden = true
+    return
+  }
+  // Shortcuts held with Cmd (Ctrl on Windows and Linux) work everywhere, the message box included.
+  if ((isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && state.mode !== 'gate') {
+    const key = e.key.toLowerCase()
+    const card = !e.shiftKey && /^[1-9]$/.test(e.key) ? shown()[Number(e.key) - 1] : null
+    const job = card ? () => {
+      if (state.tool) closeTool()
+      if (state.open) openSheet(card.id)
+      else { select(card.id); promptBox.focus() }
+    } : !e.shiftKey && key === 'k' ? focusFind
+      : !e.shiftKey && key === 'n' ? () => { if (state.tool !== 'new') openTool('new') }
+      : !e.shiftKey && key === '/' ? () => openTool('help')
+      : e.shiftKey && key === 'a' ? () => { if (!state.tool && shown().length > 1) { toggleEveryone(); promptBox.focus() } }
+      : null
+    if (job) {
+      e.preventDefault()
+      job()
+      return
+    }
+  }
   if (e.key === 'Escape' && (state.tool || state.open)) {
     e.preventDefault()
     if (state.tool) closeTool()
