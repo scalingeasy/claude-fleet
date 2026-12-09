@@ -808,7 +808,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.17'
+const APP_VERSION = '0.3.18'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1467,7 +1467,11 @@ exit 0
           : { behavior: 'deny', message: 'The person said no to this in Claude Fleet. Do not retry it; carry on without it or ask what they would prefer.' } } })
       } else if (got.type === 'result') {
         if (stream.isStopping) { stream.isStopping = false; stream.waiters.shift()?.({ ok: true, text: 'Stopped.' }); return }
-        stream.waiters.shift()?.(got.is_error ? { ok: false, text: oneLine(String(got.result ?? 'the turn ended with an error'), 220) } : { ok: true, text: '' })
+        if (!got.is_error) { stream.waiters.shift()?.({ ok: true, text: '' }); return }
+        // say everything Claude Code said about why: its own words, its list of errors, the kind of ending
+        const why = [typeof got.result === 'string' ? got.result : '', ...(Array.isArray(got.errors) ? got.errors.map(e => (typeof e === 'string' ? e : e?.message ?? JSON.stringify(e))) : []), stream.errors].map(t => String(t ?? '').trim()).filter(Boolean)
+        const kind = { error_max_turns: 'it reached its limit of steps for one turn', error_during_execution: 'Claude Code hit an error while running the turn', error_max_budget_usd: 'it reached its spending limit' }[got.subtype] ?? (got.subtype ? `ended as ${got.subtype}` : '')
+        stream.waiters.shift()?.({ ok: false, text: oneLine([kind, ...why].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
       }
     }
     try {
