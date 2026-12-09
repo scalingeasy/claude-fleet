@@ -707,7 +707,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
     <div id="f-doctor" hidden>
       <div class="tool-part">
         <h3>Folders to watch</h3>
-        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Every session written to in the last two days under it then shows, running or not.</p>
+        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Every session written to in the last week under it then shows, running or not.</p>
         <div class="row">
           <input class="field" id="pin-path" placeholder="~/Downloads/Work" autocomplete="off" spellcheck="false" aria-label="Folder to watch">
           <button class="btn quiet" type="button" id="pin-pick" hidden>Choose…</button>
@@ -817,7 +817,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.20'
+const APP_VERSION = '0.3.21'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1919,6 +1919,7 @@ exit 0
 
   // Transcripts written to in the last `minutes`, newest first, from every settings folder.
   const recent = { at: 0, minutes: 0, paths: [] }
+  const pinned = { at: 0, paths: [] }
   const recentTranscripts = async (now, minutes) => {
     if (isWin) return []
     if (now - recent.at < 10000 && recent.minutes === minutes) return recent.paths
@@ -1962,6 +1963,21 @@ exit 0
       }
     }
     for (const path of await recentTranscripts(now, minutes)) add(path)
+    // Everything written in the last week under a folder the person asked to watch: that folder itself and every
+    // project inside it, whether or not anything is running there now.
+    if (workPins.length > 0) {
+      if (now - pinned.at > 15000) {
+        pinned.at = now
+        pinned.paths = []
+        for (const r of allRoots()) {
+          for (const pin of workPins) {
+            const out = await run('sh', ['-c', 'find "$0"/"$1" "$0"/"$1"-* -maxdepth 1 -name "*.jsonl" -mmin -10080 2>/dev/null | head -400', `${r}/projects`, slug(pin)], 8000)
+            pinned.paths.push(...(out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f)))
+          }
+        }
+      }
+      for (const path of pinned.paths) add(path)
+    }
 
     const named = new Set(procs.map(q => q.sessionId).filter(Boolean))
     const procSlugs = procs.filter(q => q.cwd).map(q => slug(q.cwd))
@@ -1975,13 +1991,25 @@ exit 0
       const dir = path.split('/').slice(-2)[0]
       // 3: a process names it. 2: it is in a process's folder or one inside it. 1: written since those processes started.
       const score = named.has(id) ? 3 : under(dir, procSlugs) ? 2 : seen.mtimeMs >= firstStart - 60000 && procs.length > 0 ? 1 : 0
-      const isPinned = under(dir, pinSlugs) && now - seen.mtimeMs < 2880 * 60000
+      const isPinned = under(dir, pinSlugs) && now - seen.mtimeMs < 10080 * 60000
       scored.push({ id, seen, score, isPinned, dir })
     }))
     scored.sort((x, y) => y.score - x.score || y.seen.mtimeMs - x.seen.mtimeMs)
     // One session per running process at most, plus whatever is under a folder the person asked to watch.
     const chosen = scored.filter(c => c.score > 0).slice(0, procs.length)
-    for (const c of scored.filter(x => x.isPinned).slice(0, 12)) if (!chosen.includes(c)) chosen.push(c)
+    // Every project under a watched folder gets its two newest sessions first, so a busy project cannot crowd
+    // out a quiet one; the rest of the room goes to whatever is newest.
+    const pinnedOnes = scored.filter(x => x.isPinned).sort((x, y) => y.seen.mtimeMs - x.seen.mtimeMs)
+    const perDir = new Map()
+    const firsts = []
+    const rest = []
+    for (const c of pinnedOnes) {
+      const n = perDir.get(c.dir) ?? 0
+      perDir.set(c.dir, n + 1)
+      if (n < 2) firsts.push(c)
+      else rest.push(c)
+    }
+    for (const c of [...firsts, ...rest].slice(0, 20)) if (!chosen.includes(c)) chosen.push(c)
 
     const sessions = []
     for (const { id, seen, dir } of chosen) {

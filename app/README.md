@@ -65,7 +65,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Check-ins (`/fleet status`) | Not yet |
 | Send the daily update now | Not yet |
 
-A session is found in three ways. From Claude Code's session register, as the plugin does. On Mac and Linux, from running `claude` processes: each one's folder (and the projects inside it), its start time, the settings folder it was started with (`CLAUDE_CONFIG_DIR`) and, when its command names one, its session. And from any folder you add under Find sessions: every session written to in the last two days under it shows, running or not. The second way is what shows sessions opened in VS Code, which leave the register empty.
+A session is found in three ways. From Claude Code's session register, as the plugin does. On Mac and Linux, from running `claude` processes: each one's folder (and the projects inside it), its start time, the settings folder it was started with (`CLAUDE_CONFIG_DIR`) and, when its command names one, its session. And from any folder you add under Find sessions: every session written to in the last week under it shows, running or not. The second way is what shows sessions opened in VS Code, which leave the register empty.
 
 ## Model, effort and permissions
 
