@@ -122,19 +122,19 @@ button, textarea { font: inherit; color: inherit; }
 .hero-float { animation: hover 9s ease-in-out infinite; }
 @keyframes hover { 0%, 100% { transform: translateY(-3px); } 50% { transform: translateY(4px); } }
 .hero-text {
-  height: 132px; max-width: 860px; display: flex; flex-direction: column; justify-content: center; gap: 6px; overflow: hidden;
+  height: 118px; max-width: 860px; display: flex; flex-direction: column; justify-content: center; gap: 6px; overflow: hidden;
   transition: opacity .22s ease, filter .22s ease, transform .22s ease;
 }
 .hero-text.out { opacity: 0; filter: blur(8px); transform: translateY(-8px); }
-.hero-who { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.hero-who { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .hero-who b { color: var(--ink); font-weight: 600; }
 .hero-who i { font-style: normal; color: var(--c, var(--muted)); }
 .hero-title {
-  margin: 0; font: 700 32px/1.14 var(--font-display); letter-spacing: -.024em; text-wrap: balance; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 0; flex: none; max-width: 100%; font: 700 28px/1.2 var(--font-display); letter-spacing: -.02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .hero-last {
-  margin: 0; color: var(--muted); font-size: 16px; line-height: 1.45; text-wrap: balance; overflow-wrap: anywhere;
+  margin: 0; flex: none; color: var(--muted); font-size: 15px; line-height: 1.45; text-wrap: balance; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   animation: wordin .9s var(--ease) both;
 }
@@ -497,7 +497,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 @media (max-height: 720px) {
   .hero { gap: 8px; padding-top: 0; }
   .hero-text { height: 66px; }
-  .hero-title { font-size: 22px; -webkit-line-clamp: 1; }
+  .hero-title { font-size: 22px; }
   .hero-last { display: none; }
   .stage { padding-top: 8px; }
   .bar-note { display: none; }
@@ -808,7 +808,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.16'
+const APP_VERSION = '0.3.17'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
