@@ -1,7 +1,7 @@
 {
   "name": "claude-fleet",
   "productName": "Claude Fleet",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "description": "Every Claude Code session on this computer in one window",
   "author": "Scaling Easy",
   "license": "UNLICENSED",
