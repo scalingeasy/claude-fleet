@@ -838,7 +838,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.27'
+const APP_VERSION = '0.3.28'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2205,6 +2205,14 @@ const readList = key => { try { return JSON.parse(localStorage.getItem(key) ?? '
 const hidden = new Set(readList('fleet-hidden'))
 const leaving = new Set()
 const saveHidden = () => { try { localStorage.setItem('fleet-hidden', JSON.stringify([...hidden].slice(-400))) } catch { /* not kept */ } }
+// When the number of cards per app changes, every session is looked at afresh once, so the new number applies
+// to sessions already on screen and not only to ones that arrive later.
+try {
+  if (localStorage.getItem('fleet-cards-per-app') !== '4') {
+    localStorage.removeItem('fleet-met-old')
+    localStorage.setItem('fleet-cards-per-app', '4')
+  }
+} catch { /* not kept */ }
 const metOld = new Set(readList('fleet-met-old'))
 const CARDS_PER_PROJECT = 4
 // A session seen for the first time gets a card only if it is among its project's five newest, or is working or
