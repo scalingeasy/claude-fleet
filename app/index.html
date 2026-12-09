@@ -195,9 +195,9 @@ button, textarea { font: inherit; color: inherit; }
 .card:hover::before { opacity: 1; }
 .card:hover { --lift: -3px; --grow: 1.012; }
 .col-on .card { --lift: -2px; }
-.card.glass { box-shadow: inset 0 1px 0 var(--edge), 0 14px 26px -20px var(--shade); }
-.spot .card.glass { border-color: color-mix(in srgb, var(--ink) 26%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 16px 28px -18px var(--shade); }
-.col-on .card.glass { border-color: color-mix(in srgb, var(--sun) 70%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 0 0 1px color-mix(in srgb, var(--sun) 22%, transparent), 0 14px 28px -16px color-mix(in srgb, var(--sun) 60%, transparent); }
+.card.glass { border: 1.5px solid color-mix(in srgb, var(--app, var(--line)) 58%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 14px 26px -20px var(--shade); }
+.spot .card.glass { border-color: color-mix(in srgb, var(--app, var(--ink)) 80%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 16px 28px -18px var(--shade); }
+.col-on .card.glass { border-color: var(--app, var(--sun)); box-shadow: inset 0 1px 0 var(--edge), 0 0 0 3px color-mix(in srgb, var(--app, var(--sun)) 22%, transparent), 0 14px 28px -16px color-mix(in srgb, var(--app, var(--sun)) 55%, transparent); }
 .busy .card::after {
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; opacity: .8;
   background: linear-gradient(90deg, transparent, var(--c), transparent) no-repeat; background-size: 50% 100%;
@@ -347,6 +347,12 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .side-group .side-fold { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--ink); text-align: left; }
 .side-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-group .side-count { margin-left: auto; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.scope { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 10px; }
+.scope-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 11px; font: 600 12px var(--font-ui); cursor: pointer; transition: background .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-pill:hover { color: var(--ink); }
+.scope-pill.on { color: var(--ink); background: color-mix(in srgb, var(--app, var(--ink)) 18%, transparent); border-color: color-mix(in srgb, var(--app, var(--ink)) 70%, transparent); }
+.app-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--app); }
+.side-row { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--app, transparent) 80%, transparent); }
 .side-foot { display: flex; justify-content: center; padding: 12px 6px 2px; }
 .side-clear { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 999px; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
 .side-fold { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 3px 8px 3px 2px; border-radius: 999px; cursor: pointer; }
@@ -455,7 +461,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .bar-row.is-shell { border-color: color-mix(in srgb, var(--work) 55%, transparent); }
 .bar-row.is-shell #prompt { font-family: var(--font-mono); font-size: 13.5px; }
 .kind { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
-.tag-proj { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--work) 45%, transparent); color: var(--ink); background: color-mix(in srgb, var(--work) 14%, transparent); border-radius: 999px; padding: 0 9px; font: 600 11.5px/1.7 var(--font-ui); letter-spacing: 0; }
+.tag-proj { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--app, var(--work)) 55%, transparent); color: var(--ink); background: color-mix(in srgb, var(--app, var(--work)) 16%, transparent); border-radius: 999px; padding: 0 9px; font: 600 11.5px/1.7 var(--font-ui); letter-spacing: 0; }
 .card-proj { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .side-sub { display: flex; align-items: center; gap: 6px; }
 .side-sub .tag-proj { font-size: 10.5px; padding: 0 7px; }
@@ -574,6 +580,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 <div class="frame">
 <aside class="side glass" id="side" aria-label="All sessions">
   <div class="side-head"><span>Sessions</span><span id="side-count"></span></div>
+  <div class="scope" id="scope" role="tablist" aria-label="Which app to show"></div>
   <ul class="side-list" id="side-list"></ul>
 </aside>
 <div class="mid" id="mid">
@@ -831,7 +838,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.26'
+const APP_VERSION = '0.3.27'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2199,7 +2206,7 @@ const hidden = new Set(readList('fleet-hidden'))
 const leaving = new Set()
 const saveHidden = () => { try { localStorage.setItem('fleet-hidden', JSON.stringify([...hidden].slice(-400))) } catch { /* not kept */ } }
 const metOld = new Set(readList('fleet-met-old'))
-const CARDS_PER_PROJECT = 5
+const CARDS_PER_PROJECT = 4
 // A session seen for the first time gets a card only if it is among its project's five newest, or is working or
 // waiting on the person. The rest arrive closed: they are in the panel, one click from a card.
 const shelveOld = list => {
@@ -2221,7 +2228,51 @@ const shelveOld = list => {
   }
   return list
 }
-const shown = () => state.sessions.filter(s => !hidden.has(s.id))
+// Which app the window is on: one project's name, or '' for Multi-app, which shows the two newest sessions of
+// every app, anything working or waiting on the person, and whatever the person opened on top of that.
+const scopeNow = () => {
+  if (state.scope === undefined) { try { state.scope = localStorage.getItem('fleet-scope') ?? '' } catch { state.scope = '' } }
+  if (state.scope !== '' && state.sessions.length > 0 && !state.sessions.some(s => s.project === state.scope)) state.scope = ''
+  return state.scope
+}
+const setScope = name => {
+  state.scope = name
+  try { localStorage.setItem('fleet-scope', name) } catch { /* not kept */ }
+  render()
+}
+const scoped = list => (scopeNow() === '' ? list : list.filter(s => s.project === state.scope))
+const isActive = s => s.tone === 'working' || s.tone === 'attention' || s.tone === 'shell'
+const multiExtra = new Set()
+const MULTI_PER_APP = 2
+const shown = () => {
+  const open = scoped(state.sessions).filter(s => !hidden.has(s.id))
+  if (scopeNow() !== '') return open
+  const taken = new Map()
+  const keep = new Set()
+  for (const s of open.slice().sort((x, y) => y.since - x.since)) {
+    const n = taken.get(s.project) ?? 0
+    if (n < MULTI_PER_APP || isActive(s) || multiExtra.has(s.id) || state.sending.has(s.id)) { keep.add(s.id); taken.set(s.project, n + 1) }
+  }
+  return open.filter(s => keep.has(s.id))
+}
+// Every app keeps one colour, on its cards' borders, its pill and its rows. The app with the most sessions
+// when colours are first handed out gets the first one.
+const APP_COLORS = ['#5B9BFF', '#C3C9D4', '#3FD0C0', '#B48CFF', '#FF8FB0', '#8BD46E', '#FF9F5A', '#E3CF62', '#6FD3FF', '#D0A47C']
+const appColors = (() => { try { return JSON.parse(localStorage.getItem('fleet-app-colors') ?? '{}') ?? {} } catch { return {} } })()
+const sampleColors = {}
+const colorOf = project => {
+  // sample data hands out its own colours, so your real apps start from the first one
+  const map = state.mode === 'live' ? appColors : sampleColors
+  if (map[project] === undefined) {
+    const counts = new Map()
+    for (const s of state.sessions) counts.set(s.project, (counts.get(s.project) ?? 0) + 1)
+    for (const name of [...counts].sort((x, y) => y[1] - x[1]).map(x => x[0]).concat(project)) {
+      if (map[name] === undefined) map[name] = Object.keys(map).length
+    }
+    if (map === appColors) { try { localStorage.setItem('fleet-app-colors', JSON.stringify(appColors)) } catch { /* not kept */ } }
+  }
+  return APP_COLORS[map[project] % APP_COLORS.length]
+}
 const closeCard = id => {
   if (leaving.has(id) || hidden.has(id)) return
   if (state.open === id) { sheet.hidden = true; state.open = ''; $('mid').classList.remove('open') }
@@ -2229,6 +2280,7 @@ const closeCard = id => {
   render()
   setTimeout(() => {
     leaving.delete(id)
+    multiExtra.delete(id)
     hidden.add(id)
     saveHidden()
     hovered = ''
@@ -2237,6 +2289,7 @@ const closeCard = id => {
   }, still.matches ? 0 : 250)
 }
 const openCard = id => {
+  multiExtra.add(id)
   hidden.delete(id)
   saveHidden()
   if (state.open) openSheet(id)
@@ -2280,7 +2333,8 @@ const CLOSE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" s
 const OPEN_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8"></path></svg>'
 const renderSide = now => {
   const all = state.sessions
-  $('side-count').textContent = String(all.length)
+  const cardIds = new Set(shown().map(s => s.id))
+  $('side-count').textContent = String(scoped(all).length)
   for (const [id, row] of sideRows) {
     if (all.some(s => s.id === id)) continue
     row.li.remove()
@@ -2300,7 +2354,7 @@ const renderSide = now => {
       const act = el('button', 'side-act')
       act.type = 'button'
       item.addEventListener('click', () => openCard(s.id))
-      act.addEventListener('click', () => (hidden.has(s.id) ? openCard(s.id) : closeCard(s.id)))
+      act.addEventListener('click', () => (shown().some(x => x.id === s.id) ? closeCard(s.id) : openCard(s.id)))
       const del = el('button', 'side-act side-del')
       del.type = 'button'
       del.innerHTML = TRASH_ICON
@@ -2313,10 +2367,11 @@ const renderSide = now => {
       sideRows.set(s.id, row)
     }
     const look = LOOK[s.tone]
-    const isClosed = hidden.has(s.id)
+    const isClosed = !cardIds.has(s.id)
+    row.li.style.setProperty('--app', colorOf(s.project))
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
     row.name.textContent = nameOf(s)
-    row.sub.replaceChildren(el('span', '', [s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')))
+    row.sub.replaceChildren(el('span', '', [scopeNow() === '' ? s.project : '', s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')))
     row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
       row.isClosed = isClosed
@@ -2325,47 +2380,66 @@ const renderSide = now => {
       row.act.setAttribute('aria-label', `${isClosed ? 'Open' : 'Close'} the ${s.project} card`)
     }
   }
-  // One group per project: its name and counts on a line that folds it, open sessions first, closed ones after.
+  // The app pills: Multi-app first, then every app in its colour.
   const projects = [...new Set(all.map(s => s.project))].sort((x, y) => x.localeCompare(y))
-  for (const [name, group] of sideGroups) {
-    if (projects.includes(name)) continue
-    group.li.remove()
-    sideGroups.delete(name)
+  const scope = scopeNow()
+  const pillKey = JSON.stringify([projects, scope, projects.map(name => all.filter(s => s.project === name && isActive(s)).length)])
+  if (pillKey !== $('scope').dataset.key) {
+    $('scope').dataset.key = pillKey
+    const pill = (label, value, color, title) => {
+      const btn = el('button', `scope-pill${scope === value ? ' on' : ''}`)
+      btn.type = 'button'
+      btn.setAttribute('role', 'tab')
+      btn.setAttribute('aria-selected', String(scope === value))
+      btn.title = title
+      if (color) { btn.style.setProperty('--app', color); btn.append(el('span', 'app-dot')) }
+      btn.append(label)
+      btn.addEventListener('click', () => setScope(value))
+      return btn
+    }
+    $('scope').replaceChildren(
+      pill('Multi-app', '', '', 'The two newest sessions of every app, plus anything working or waiting on you'),
+      ...projects.map(name => pill(name, name, colorOf(name), `Only ${name}: its sessions and its history`)))
+    $('scope').hidden = projects.length < 2
   }
-  projects.forEach((name, g) => {
-    let group = sideGroups.get(name)
-    if (!group) {
+  // Two sections, each folding by itself: the sessions with a card, and the rest.
+  const inScope = scoped(all)
+  const rank = new Map(inScope.slice().sort((x, y) => x.project.localeCompare(y.project) || y.since - x.since).map((s, i) => [s.id, i]))
+  const counts = { open: inScope.filter(s => cardIds.has(s.id)).length, closed: inScope.filter(s => !cardIds.has(s.id)).length }
+  for (const [key, label, order] of [['open', 'Open', 0], ['closed', 'Closed', 50000]]) {
+    let sec = sideGroups.get(key)
+    if (!sec) {
       const li = el('li', 'side-group')
       const fold = el('button', 'side-fold')
       fold.type = 'button'
       const count = el('span', 'side-count')
-      fold.append(el('span', 'side-chev', '▾'), el('span', 'side-group-name', name), count)
+      fold.append(el('span', 'side-chev', '▾'), el('span', 'side-group-name', label), count)
       fold.addEventListener('click', () => {
-        if (folded.has(name)) folded.delete(name)
-        else folded.add(name)
+        if (folded.has(key)) folded.delete(key)
+        else folded.add(key)
         try { localStorage.setItem('fleet-folded', JSON.stringify([...folded])) } catch { /* not kept */ }
         renderSide()
       })
       li.append(fold)
+      li.style.order = String(order)
       $('side-list').append(li)
-      group = { li, fold, count }
-      sideGroups.set(name, group)
+      sec = { li, fold, count }
+      sideGroups.set(key, sec)
     }
-    const mine = all.filter(s => s.project === name)
-    const open = mine.filter(s => !hidden.has(s.id)).length
-    const isFolded = folded.has(name)
-    group.li.style.order = String(g * 3)
-    group.li.classList.toggle('folded', isFolded)
-    group.fold.setAttribute('aria-expanded', String(!isFolded))
-    group.fold.title = isFolded ? `Show the ${name} sessions` : `Hide the ${name} sessions`
-    group.count.textContent = open === mine.length ? String(open) : `${open} open, ${mine.length - open} closed`
-    for (const s of mine) {
-      const row = sideRows.get(s.id)
-      row.li.style.order = String(g * 3 + (hidden.has(s.id) ? 2 : 1))
-      row.li.hidden = isFolded
-    }
-  })
-  const closedCount = all.filter(s => hidden.has(s.id)).length
+    sec.li.hidden = counts[key] === 0
+    sec.li.classList.toggle('folded', folded.has(key))
+    sec.fold.setAttribute('aria-expanded', String(!folded.has(key)))
+    sec.fold.title = `${folded.has(key) ? 'Show' : 'Hide'} the ${label.toLowerCase()} sessions`
+    sec.count.textContent = String(counts[key])
+  }
+  for (const s of all) {
+    const row = sideRows.get(s.id)
+    const isMine = rank.has(s.id)
+    const isOpen = cardIds.has(s.id)
+    row.li.style.order = String((isOpen ? 1 : 50001) + (rank.get(s.id) ?? 0))
+    row.li.hidden = !isMine || folded.has(isOpen ? 'open' : 'closed')
+  }
+  const closedCount = inScope.filter(s => hidden.has(s.id)).length
   let clear = $('side-clear')
   if (!clear) {
     const li = el('li', 'side-foot')
@@ -2374,7 +2448,7 @@ const renderSide = now => {
     clear.id = 'side-clear'
     clear.type = 'button'
     clear.title = 'Remove every closed session from this list. None is stopped and nothing is deleted. Find sessions can bring them back.'
-    clear.addEventListener('click', () => dismiss(state.sessions.filter(x => hidden.has(x.id)).map(x => x.id)))
+    clear.addEventListener('click', () => dismiss(scoped(state.sessions).filter(x => hidden.has(x.id)).map(x => x.id)))
     li.append(clear)
     $('side-list').append(li)
   }
@@ -2415,6 +2489,9 @@ const setSpot = id => {
 }
 const select = id => {
   if (hidden.delete(id)) saveHidden()
+  const picked = state.sessions.find(s => s.id === id)
+  if (picked && scopeNow() !== '' && picked.project !== state.scope) state.scope = picked.project
+  if (picked && !shown().some(s => s.id === id)) multiExtra.add(id)
   state.selected = id
   state.note = ''
   setSpot(id)
@@ -3221,6 +3298,7 @@ const render = () => {
     const isOn = s.id === state.selected
     const isBusy = s.tone === 'working' || s.tone === 'shell'
     c.wrap.style.gridColumn = String(i + 1)
+    c.wrap.style.setProperty('--app', colorOf(s.project))
     c.wrap.className = `cardwrap ${look.cls}${isOn ? ' col-on' : ''}${s.id === state.spot ? ' spot' : ''}${isBusy ? ' busy' : ''}${s.quietMs > 0 ? ' quiet-mark' : ''}${leaving.has(s.id) ? ' leaving' : ''}`
     c.name.textContent = nameOf(s)
     c.key.textContent = i < 9 ? String(i + 1) : ''
