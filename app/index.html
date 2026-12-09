@@ -332,16 +332,19 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .side-row { display: flex; align-items: center; border-radius: 13px; transition: background .4s var(--ease), opacity .4s var(--ease); min-width: 0; }
 .side-row:hover { background: var(--surface); }
 .side-row.on { background: var(--surface-on); }
-.side-row.closed { order: 2; }
 .side-row.closed .side-item { opacity: .5; }
-.side-label { order: 1; display: flex; align-items: center; justify-content: space-between; padding: 12px 6px 4px 10px; color: var(--muted); font-size: 12px; }
+.side-group { display: flex; padding: 12px 4px 3px 6px; }
+.side-group:first-of-type { padding-top: 2px; }
+.side-group .side-fold { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--ink); text-align: left; }
+.side-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-group .side-count { margin-left: auto; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.side-foot { display: flex; justify-content: center; padding: 12px 6px 2px; }
 .side-clear { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 999px; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
 .side-fold { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 3px 8px 3px 2px; border-radius: 999px; cursor: pointer; }
 .side-fold:hover { color: var(--ink); }
 .side-chev { display: inline-block; font-size: 13px; transition: transform .3s var(--ease); }
 .folded .side-chev { transform: rotate(-90deg); }
 .side-count { opacity: .7; }
-.folded .side-row.closed { display: none; }
 .side-clear:hover { background: var(--surface-on); color: var(--ink); }
 .side-del { display: none; margin-left: -6px; }
 .side-row.closed .side-del { display: grid; }
@@ -714,6 +717,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
           <button class="btn" type="button" id="pin-add">Add folder</button>
         </div>
         <div class="chips" id="pin-list"></div>
+        <button class="btn quiet" type="button" id="pin-restore" hidden></button>
         <span class="result" id="pin-out" aria-live="polite"></span>
       </div>
       <div class="tool-part">
@@ -817,7 +821,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.22'
+const APP_VERSION = '0.3.24'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1919,7 +1923,7 @@ exit 0
 
   // Transcripts written to in the last `minutes`, newest first, from every settings folder.
   const recent = { at: 0, minutes: 0, paths: [] }
-  const pinned = { at: 0, paths: [] }
+  const pinned = { at: 0, paths: [], always: new Set() }
   const recentTranscripts = async (now, minutes) => {
     if (isWin) return []
     if (now - recent.at < 10000 && recent.minutes === minutes) return recent.paths
@@ -1969,10 +1973,13 @@ exit 0
       if (now - pinned.at > 15000) {
         pinned.at = now
         pinned.paths = []
+        pinned.always = new Set()
         for (const r of allRoots()) {
           for (const pin of workPins) {
             const out = await run('sh', ['-c', 'find "$0"/"$1" "$0"/"$1"-* -maxdepth 1 -name "*.jsonl" -mmin -10080 2>/dev/null | head -400', `${r}/projects`, slug(pin)], 8000)
             pinned.paths.push(...(out ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f)))
+            const newest = await run('sh', ['-c', 'for d in "$0"/"$1" "$0"/"$1"-*; do ls -t "$d"/*.jsonl 2>/dev/null | head -2; done | head -120', `${r}/projects`, slug(pin)], 8000)
+            for (const f of (newest ?? '').split('\n').filter(f => /\/[A-Za-z0-9_-]+\.jsonl$/.test(f))) { pinned.paths.push(f); pinned.always.add(f) }
           }
         }
       }
@@ -1991,8 +1998,9 @@ exit 0
       const dir = path.split('/').slice(-2)[0]
       // 3: a process names it. 2: it is in a process's folder or one inside it. 1: written since those processes started.
       const score = named.has(id) ? 3 : under(dir, procSlugs) ? 2 : seen.mtimeMs >= firstStart - 60000 && procs.length > 0 ? 1 : 0
-      const isPinned = under(dir, pinSlugs) && now - seen.mtimeMs < 10080 * 60000
-      scored.push({ id, seen, score, isPinned, dir })
+      const isOld = now - seen.mtimeMs >= 10080 * 60000
+      const isPinned = under(dir, pinSlugs) && (!isOld || pinned.always.has(path))
+      scored.push({ id, seen, score, isPinned, dir, isOld })
     }))
     scored.sort((x, y) => y.score - x.score || y.seen.mtimeMs - x.seen.mtimeMs)
     // One session per running process at most, plus whatever is under a folder the person asked to watch.
@@ -2009,10 +2017,10 @@ exit 0
       if (n < 2) firsts.push(c)
       else rest.push(c)
     }
-    for (const c of [...firsts, ...rest].slice(0, 20)) if (!chosen.includes(c)) chosen.push(c)
+    for (const c of [...firsts.slice(0, 40), ...rest.slice(0, Math.max(0, 20 - firsts.filter(f => !f.isOld).length))]) if (!chosen.includes(c)) chosen.push(c)
 
     const sessions = []
-    for (const { id, seen, dir } of chosen) {
+    for (const { id, seen, dir, isOld } of chosen) {
       const proc = procs.find(q => q.sessionId === id) ?? procs.find(q => q.cwd && under(dir, [slug(q.cwd)])) ?? procs[0]
       const cwd = seen.cwd || (proc && slug(proc.cwd) === dir ? proc.cwd : '')
       const looksBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
@@ -2026,6 +2034,7 @@ exit 0
         name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
         project: cwd.split('/').filter(Boolean).pop() ?? 'unknown folder',
+        isOld: Boolean(isOld) && !(proc?.sessionId === id),
         app: isOwned(id) ? 'this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background job' : '') || appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
@@ -2179,6 +2188,21 @@ const readList = key => { try { return JSON.parse(localStorage.getItem(key) ?? '
 const hidden = new Set(readList('fleet-hidden'))
 const leaving = new Set()
 const saveHidden = () => { try { localStorage.setItem('fleet-hidden', JSON.stringify([...hidden].slice(-400))) } catch { /* not kept */ } }
+const metOld = new Set(readList('fleet-met-old'))
+const shelveOld = list => {
+  let isChanged = false
+  for (const s of list) {
+    if (!s.isOld || metOld.has(s.id)) continue
+    metOld.add(s.id)
+    hidden.add(s.id)
+    isChanged = true
+  }
+  if (isChanged) {
+    saveHidden()
+    try { localStorage.setItem('fleet-met-old', JSON.stringify([...metOld].slice(-400))) } catch { /* not kept */ }
+  }
+  return list
+}
 const shown = () => state.sessions.filter(s => !hidden.has(s.id))
 const closeCard = id => {
   if (leaving.has(id) || hidden.has(id)) return
@@ -2221,8 +2245,19 @@ const dismiss = ids => {
   state.sessions = state.sessions.filter(s => !ids.includes(s.id))
   render()
 }
+// Removing only hides: this brings back everything that was removed from the list.
+const restoreRemoved = () => {
+  const count = dismissed.size
+  for (const id of dismissed.keys()) hidden.delete(id)
+  dismissed.clear()
+  saveDismissed()
+  saveHidden()
+  return count
+}
 const TRASH_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.2h8M4.6 3.2V2h2.8v1.2M3 3.2l.5 6.8h5l.5-6.8"></path></svg>'
 const sideRows = new Map()
+const sideGroups = new Map()
+const folded = new Set(readList('fleet-folded'))
 const CLOSE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path></svg>'
 const OPEN_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8"></path></svg>'
 const renderSide = now => {
@@ -2263,7 +2298,7 @@ const renderSide = now => {
     const isClosed = hidden.has(s.id)
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
     row.name.textContent = nameOf(s)
-    row.sub.replaceChildren(projectTag(s), el('span', '', s.app || look.label))
+    row.sub.replaceChildren(el('span', '', [s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')))
     row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
       row.isClosed = isClosed
@@ -2272,37 +2307,61 @@ const renderSide = now => {
       row.act.setAttribute('aria-label', `${isClosed ? 'Open' : 'Close'} the ${s.project} card`)
     }
   }
-  let label = $('side-label')
-  const hasClosed = all.some(s => hidden.has(s.id))
-  if (hasClosed && !label) {
-    label = el('li', 'side-label')
-    label.id = 'side-label'
-    const clear = el('button', 'side-clear', 'Clear all')
+  // One group per project: its name and counts on a line that folds it, open sessions first, closed ones after.
+  const projects = [...new Set(all.map(s => s.project))].sort((x, y) => x.localeCompare(y))
+  for (const [name, group] of sideGroups) {
+    if (projects.includes(name)) continue
+    group.li.remove()
+    sideGroups.delete(name)
+  }
+  projects.forEach((name, g) => {
+    let group = sideGroups.get(name)
+    if (!group) {
+      const li = el('li', 'side-group')
+      const fold = el('button', 'side-fold')
+      fold.type = 'button'
+      const count = el('span', 'side-count')
+      fold.append(el('span', 'side-chev', '▾'), el('span', 'side-group-name', name), count)
+      fold.addEventListener('click', () => {
+        if (folded.has(name)) folded.delete(name)
+        else folded.add(name)
+        try { localStorage.setItem('fleet-folded', JSON.stringify([...folded])) } catch { /* not kept */ }
+        renderSide()
+      })
+      li.append(fold)
+      $('side-list').append(li)
+      group = { li, fold, count }
+      sideGroups.set(name, group)
+    }
+    const mine = all.filter(s => s.project === name)
+    const open = mine.filter(s => !hidden.has(s.id)).length
+    const isFolded = folded.has(name)
+    group.li.style.order = String(g * 3)
+    group.li.classList.toggle('folded', isFolded)
+    group.fold.setAttribute('aria-expanded', String(!isFolded))
+    group.fold.title = isFolded ? `Show the ${name} sessions` : `Hide the ${name} sessions`
+    group.count.textContent = open === mine.length ? String(open) : `${open} open, ${mine.length - open} closed`
+    for (const s of mine) {
+      const row = sideRows.get(s.id)
+      row.li.style.order = String(g * 3 + (hidden.has(s.id) ? 2 : 1))
+      row.li.hidden = isFolded
+    }
+  })
+  const closedCount = all.filter(s => hidden.has(s.id)).length
+  let clear = $('side-clear')
+  if (!clear) {
+    const li = el('li', 'side-foot')
+    li.style.order = '99999'
+    clear = el('button', 'side-clear', '')
+    clear.id = 'side-clear'
     clear.type = 'button'
-    clear.title = 'Remove every closed session from this list. None is stopped and nothing is deleted.'
+    clear.title = 'Remove every closed session from this list. None is stopped and nothing is deleted. Find sessions can bring them back.'
     clear.addEventListener('click', () => dismiss(state.sessions.filter(x => hidden.has(x.id)).map(x => x.id)))
-    const fold = el('button', 'side-fold')
-    fold.type = 'button'
-    fold.id = 'side-fold'
-    fold.append(el('span', 'side-chev', '▾'), el('span', '', 'Closed'), el('span', 'side-count', ''))
-    fold.addEventListener('click', () => {
-      const isFolded = !$('side-list').classList.contains('folded')
-      try { localStorage.setItem('fleet-closed-folded', isFolded ? '1' : '') } catch { /* not kept */ }
-      renderSide()
-    })
-    label.append(fold, clear)
-    $('side-list').append(label)
+    li.append(clear)
+    $('side-list').append(li)
   }
-  if (label) {
-    label.hidden = !hasClosed
-    let isFolded = false
-    try { isFolded = localStorage.getItem('fleet-closed-folded') === '1' } catch { /* stays open */ }
-    $('side-list').classList.toggle('folded', isFolded && hasClosed)
-    const fold = $('side-fold')
-    fold.setAttribute('aria-expanded', String(!isFolded))
-    fold.title = isFolded ? 'Show the closed sessions' : 'Hide the closed sessions'
-    fold.querySelector('.side-count').textContent = String(all.filter(s => hidden.has(s.id)).length)
-  }
+  clear.parentElement.hidden = closedCount === 0
+  clear.textContent = `Remove the ${closedCount} closed from this list`
 }
 $('side-toggle').addEventListener('click', () => {
   const isShut = $('side').classList.toggle('shut')
@@ -3482,6 +3541,8 @@ const prepareDoctor = () => {
   showPins()
 }
 const showPins = () => {
+  $('pin-restore').hidden = dismissed.size === 0
+  $('pin-restore').textContent = `Show the ${dismissed.size} ${dismissed.size === 1 ? 'session' : 'sessions'} you removed from the list`
   const folders = state.ops?.pins() ?? []
   $('pin-list').replaceChildren(...folders.map(folder => {
     const chip = el('button', 'chip', `${folder}  ×`)
@@ -3508,8 +3569,10 @@ const addPin = async given => {
   const folders = state.ops.pins()
   const isNew = !folders.includes(folder)
   if (isNew) await state.ops.savePins([...folders, folder])
+  // adding a folder is asking to see its sessions, including any removed from the list before
+  const back = restoreRemoved()
   $('pin-path').value = ''
-  $('pin-out').textContent = isNew ? `Watching ${folder}. Its sessions from the last week will show in a few seconds.` : `${folder} is already watched.`
+  $('pin-out').textContent = `${isNew ? `Watching ${folder}. Its sessions from the last week will show in a few seconds.` : `${folder} is already watched.`}${back > 0 ? ` ${back} removed ${back === 1 ? 'session is' : 'sessions are'} back.` : ''}`
   showPins()
   state.rescan?.()
 }
@@ -3522,6 +3585,12 @@ $('pin-add').addEventListener('click', async () => {
     return
   }
   addPin($('pin-path').value).catch(error => { $('pin-out').textContent = `That did not work: ${error?.message ?? error}` })
+})
+$('pin-restore').addEventListener('click', () => {
+  const back = restoreRemoved()
+  $('pin-out').textContent = `${back} ${back === 1 ? 'session is' : 'sessions are'} back in the list.`
+  showPins()
+  state.rescan?.()
 })
 $('pin-path').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('pin-add').click() } })
 $('pin-pick').addEventListener('click', async () => {
@@ -4187,7 +4256,7 @@ const startLive = async desktop => {
     if (isForced !== true && !document.hasFocus() && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
     isScanning = true
     try {
-      state.sessions = withoutDismissed(await scan())
+      state.sessions = shelveOld(withoutDismissed(await scan()))
       if (state.wanted && state.sessions.some(s => s.id === state.wanted)) {
         const id = state.wanted
         state.wanted = ''
