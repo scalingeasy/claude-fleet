@@ -307,6 +307,10 @@ button, textarea { font: inherit; color: inherit; }
 .opt:disabled { opacity: .55; cursor: default; }
 .opt option { color: #111; background: #fff; }
 .field-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.thread li.failed { border-style: dashed; opacity: .9; }
+.fail-why { font-size: 13px; font-weight: 600; }
+.fail-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.fail-row .md-copy { opacity: 1; }
 .msg-copy { display: block; width: fit-content; margin-top: 8px; padding: 1px 10px; font-size: 11.5px; opacity: .6; }
 li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .bar-note { max-width: 880px; margin: 8px auto 0; padding: 0 18px; color: var(--muted); font-size: 12.5px; min-height: 1.5em; text-align: center; }
@@ -804,7 +808,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.15'
+const APP_VERSION = '0.3.16'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2849,7 +2853,7 @@ const renderSheet = now => {
     else merged.splice(at, 0, entry)
   }
   // What was just sent shows at once, and gives way to the session's own record of it when that arrives.
-  const said = (justSaid.get(s.id) ?? []).filter(m => Date.now() - m.at < 120000 && !read.entries.some(f => f.who === 'you' && (f.at ?? 0) >= m.at - 5000 && f.text.trim().startsWith(m.text.trim().slice(0, 60))))
+  const said = (justSaid.get(s.id) ?? []).filter(m => m.failed ? true : Date.now() - m.at < 120000 && !read.entries.some(f => f.who === 'you' && (f.at ?? 0) >= m.at - 5000 && f.text.trim().startsWith(m.text.trim().slice(0, 60))))
   if (said.length > 0) justSaid.set(s.id, said)
   else justSaid.delete(s.id)
   merged.push(...said)
@@ -2866,7 +2870,25 @@ const renderSheet = now => {
     const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
     li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
     if (f.cmd) li.append(el('code', 'tool-cmd', f.cmd))
-    if (f.who !== 'tool' && f.text && !f.isNote) {
+    if (f.failed) {
+      li.classList.add('failed')
+      const again = el('button', 'md-copy', 'Put it back to send again')
+      again.type = 'button'
+      again.addEventListener('click', () => {
+        justSaid.set(s.id, (justSaid.get(s.id) ?? []).filter(m => m !== f))
+        promptBox.value = f.text
+        promptBox.focus()
+        sheetKey = ''
+        render()
+      })
+      const drop = el('button', 'md-copy', 'Dismiss')
+      drop.type = 'button'
+      drop.addEventListener('click', () => { justSaid.set(s.id, (justSaid.get(s.id) ?? []).filter(m => m !== f)); sheetKey = ''; render() })
+      const row = el('span', 'fail-row')
+      row.append(again, drop)
+      li.append(el('span', 'fail-why', `Not delivered: ${f.failed}`), row)
+    }
+    if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
       const copy = el('button', 'md-copy msg-copy', 'Copy')
       copy.type = 'button'
       copy.addEventListener('click', async () => {
@@ -3646,7 +3668,8 @@ $('bar').addEventListener('submit', e => {
   if (state.mode === 'live') {
     const { id, project } = target
     const message = withShellNotes(id, text)
-    justSaid.set(id, [...(justSaid.get(id) ?? []), { who: 'you', text, at: Date.now() }])
+    const echo = { who: 'you', text, at: Date.now() }
+    justSaid.set(id, [...(justSaid.get(id) ?? []).filter(m => !m.failed), echo])
     sheetKey = ''
     promptBox.value = ''
     promptBox.style.height = 'auto'
@@ -3662,8 +3685,10 @@ $('bar').addEventListener('submit', e => {
         sent => {
           noteAuth(sent.ok, sent.text)
           state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${sent.text}`
+          // a message that did not get through says so under itself, and stays until it is sent again or dismissed
+          if (!sent.ok) { echo.failed = String(sent.text || 'no reason was given'); sheetKey = '' }
         },
-        error => { state.note = `${project} could not take the message: ${error?.message ?? error}` },
+        error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = '' },
       ).finally(() => settleTurn(id))
     }
     // a session this app started is still open on its own pipe: the message goes straight into it
