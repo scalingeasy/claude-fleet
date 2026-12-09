@@ -108,3 +108,13 @@ System, Light, Dark and Night Watch (black and yellow, with searchlights sweepin
 On Linux, against real session files with running processes: the session list, states, quiet warning, branch, where each session runs, the full conversation, the doctor, and saving the daily update time. A session whose process had ended was left out.
 
 Not yet run on a real Mac or Windows machine, and not yet tried with a signed-in Claude Code: starting a session, the Slack calls, the brief written by Claude, and the reply to a sent message. Sending was checked as far as the message landing in the session's transcript, and the permission prompt against a stand-in that speaks Claude Code's stream, not against Claude Code deciding to ask. Typing into a terminal was checked with tmux; the Terminal and iTerm route on a Mac has not been run at all.
+
+## Checks
+
+`npm test` (in `app/`) runs `test/run.mjs`: the page with its sample data in Chrome, then, on Mac and Linux, the
+real app against a made-up home folder and a stand-in `claude` (`test/stand-in-claude.js`). It never touches the
+real `~/.claude` and needs no signed-in Claude Code. On Linux run it under `xvfb-run`. The same checks run on
+GitHub for every push, on Mac, Linux and Windows, before the installers are built.
+
+To release a change safely: push it with the version number unchanged, wait for the checks, then push the
+version bump. The Update button only appears for a higher version, so nobody is offered a build that failed.

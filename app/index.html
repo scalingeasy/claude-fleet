@@ -569,6 +569,11 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .swatch:hover:not(:disabled) { transform: scale(1.15); }
 .swatch[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--bg); }
 .help kbd { font: 600 12px var(--font-ui); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; background: var(--surface); white-space: nowrap; }
+.crash-note { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; max-width: min(92vw, 720px); padding: 8px 10px 8px 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--sun) 60%, transparent); background: var(--surface-on); color: var(--ink); font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.crash-note[hidden] { display: none; }
+.report-text { white-space: pre-wrap; font: 12px/1.5 var(--font-mono, ui-monospace, monospace); color: var(--muted); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; max-height: 260px; overflow: auto; margin: 0; user-select: text; }
+.report-text:empty { display: none; }
+.card-blocked { color: var(--sun-ink); font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -747,6 +752,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
           <li><kbd>Esc</kbd> close what is open</li>
         </ul>
         <p class="hint">Each app's colour can be changed under <b>Slack and alerts → On this computer</b>.</p>
+        <p class="hint">If something does not work, open <b>Find sessions</b> and press <b>Copy a problem report</b>.</p>
       </div>
 
       <div class="tool-part">
@@ -784,6 +790,12 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
         <div class="chips" id="pin-list"></div>
         <button class="btn quiet" type="button" id="pin-restore" hidden></button>
         <span class="result" id="pin-out" aria-live="polite"></span>
+      </div>
+      <div class="tool-part" id="report-part">
+        <h3>Report a problem</h3>
+        <p class="hint">Copies what Fleet knows about this computer and what went wrong lately, to paste to whoever looks after the app. It holds no messages and no file contents: only versions, counts, folder names and the reasons things failed.</p>
+        <div class="row"><button class="btn" type="button" id="report-go">Copy a problem report</button><span class="result" id="report-out" aria-live="polite"></span></div>
+        <pre class="report-text" id="report-text"></pre>
       </div>
       <div class="tool-part">
       <h3>Doctor</h3>
@@ -851,6 +863,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 </section>
 </div>
 
+<div class="crash-note" id="crash-note" role="status" hidden><span>Something went wrong inside Fleet. The rest keeps working.</span><button class="btn" type="button" id="crash-report">Report it</button><button class="btn quiet" type="button" id="crash-hide">Hide</button></div>
 <form class="bar" id="bar">
   <div class="cmd-menu" id="cmd-menu" role="listbox" aria-label="Commands" hidden></div>
   <div class="cmd-menu" id="to-menu" role="listbox" aria-multiselectable="true" aria-label="Sessions that get your message" hidden></div>
@@ -889,6 +902,21 @@ const applyTheme = name => {
   else delete document.documentElement.dataset.theme
 }
 try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system look */ }
+// What went wrong lately: a part of the page that broke, or a message that could not be delivered. Kept so
+// "Report a problem" can say it. It never holds a message's text, only the reason and where it happened.
+const problems = (() => { try { const kept = JSON.parse(localStorage.getItem('fleet-problems') ?? '[]'); return Array.isArray(kept) ? kept : [] } catch { return [] } })()
+const noteProblem = (kind, what, where = '') => {
+  const text = String(what ?? 'unknown').replace(/\s+/g, ' ').slice(0, 400)
+  const last = problems.at(-1)
+  if (last && last.kind === kind && last.what === text) { last.n = (last.n ?? 1) + 1; last.at = new Date().toISOString() }
+  else problems.push({ at: new Date().toISOString(), v: APP_VERSION, kind, what: text, where: String(where).slice(0, 160) })
+  problems.splice(0, Math.max(0, problems.length - 40))
+  try { localStorage.setItem('fleet-problems', JSON.stringify(problems)) } catch { /* not kept */ }
+  if (kind === 'crash') { const note = document.getElementById('crash-note'); if (note) note.hidden = false }
+}
+const whereOf = error => String(error?.stack ?? '').split('\n').slice(1, 3).map(line => line.trim().replace(/\(?file:\/\/.*\//, '(')).join(' ')
+window.addEventListener('error', e => noteProblem('crash', e.message, `line ${e.lineno} ${whereOf(e.error)}`))
+window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason?.message ?? e.reason, whereOf(e.reason)))
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
@@ -1319,6 +1347,18 @@ end run`
     if (size < 0) return 'Claude Code could not find this conversation: its saved file is no longer on this computer.'
     const version = oneLine((await run(await claudePath(), ['--version'], 8000)) ?? '', 40)
     return `Claude Code could not find this conversation, although its file is there (${path.replace(home, '~')}, ${Math.max(1, Math.round(size / 1024))} KB, settings folder ${(configFor(s.id) || root).replace(home, '~')}${version ? `, Claude Code ${version}` : ''}). Open it where it was started and write to it there.`
+  }
+  // Checked as sessions are listed, so the person hears that a session cannot take a message before writing one.
+  const reach = new Map()
+  const reachOf = async (id, cwd, now) => {
+    const had = reach.get(id)
+    if (had && now - had.at < 10000) return had.why
+    let why = ''
+    if (!cwd) why = 'Fleet could not tell which folder it belongs to'
+    else if (!(await desktop.fs.exists(cwd).catch(() => false))) why = `its folder is no longer on this computer (${cwd.replace(home, '~')})`
+    else if (foundAt.has(id) && !(await desktop.fs.exists(foundAt.get(id)).catch(() => false))) why = 'its saved conversation is no longer on this computer'
+    reach.set(id, { at: now, why })
+    return why
   }
   const isMissing = sent => !sent.ok && /No conversation found/i.test(sent.text ?? '')
   const pathOf = (id, cwd) => foundAt.get(id) ?? [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`].join(sep)
@@ -1960,6 +2000,7 @@ exit 0
         permission: seen.permission,
         model: seen.model,
         via: raw.fleetRoot === root ? null : { bin: '', config: raw.fleetRoot },
+        blocked: isOwned(raw.sessionId) ? '' : await reachOf(raw.sessionId, cwd, now),
         waitsInWindow: tone === 'attention' && seen.asks === '',
         pid: raw.pid,
         tty: ttys.get(raw.pid) ?? '',
@@ -2153,6 +2194,7 @@ exit 0
         model: seen.model,
         via: proc || configFor(id) ? { bin: proc?.bin ?? '', config: configFor(id, proc?.config ?? ''), cwd: proc?.cwd ?? '' } : null,
         owned: isOwned(id),
+        blocked: isOwned(id) ? '' : await reachOf(id, cwd, now),
         pid: proc?.sessionId === id ? proc.pid : 0,
         tty: proc?.sessionId === id ? (await ttyMap([proc.pid])).get(proc.pid) ?? '' : '',
       })
@@ -3312,8 +3354,13 @@ const renderSheet = now => {
       const drop = el('button', 'md-copy', 'Dismiss')
       drop.type = 'button'
       drop.addEventListener('click', () => { justSaid.set(s.id, (justSaid.get(s.id) ?? []).filter(m => m !== f)); sheetKey = ''; render() })
+      const fresh = el('button', 'md-copy', 'Start a new session with it')
+      fresh.type = 'button'
+      fresh.title = 'Starts a new session in the same folder with this message. It will not remember this conversation.'
+      fresh.hidden = state.mode !== 'live' || !s.cwd
+      fresh.addEventListener('click', () => startFresh(s, f))
       const row = el('span', 'fail-row')
-      row.append(again, drop)
+      row.append(again, fresh, drop)
       li.append(el('span', 'fail-why', `Not delivered: ${f.failed}`), row)
     }
     if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
@@ -3448,6 +3495,9 @@ const setHero = (s, now) => {
 }
 
 const render = () => {
+  try { renderNow() } catch (error) { noteProblem('crash', error?.message ?? error, whereOf(error)) }
+}
+const renderNow = () => {
   const all = state.sessions
   const sessions = shown()
   const now = Date.now()
@@ -3492,7 +3542,8 @@ const render = () => {
     c.key.textContent = i < 9 ? String(i + 1) : ''
     c.stateWord.textContent = look.label
     c.since.textContent = s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
-    c.where.textContent = ''
+    c.where.textContent = s.blocked && routeOf(s) === 'turn' ? `Cannot be written to from here: ${s.blocked}.` : ''
+    c.where.classList.toggle('card-blocked', Boolean(s.blocked))
     c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
@@ -3613,10 +3664,12 @@ const render = () => {
   $('via').title = 'How your message reaches this session'
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
-  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && isBusy && !isShell && route === 'turn')
+  const isBlocked = Boolean(target?.blocked) && route === 'turn' && state.mode === 'live'
+  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && route === 'turn' && (isBusy || isBlocked))
   $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
+    : isBlocked && extra.length === 0 ? `${target.project} cannot be written to from here: ${target.blocked}. Start a new session for this work instead.`
     : state.note || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
     : state.mode === 'live'
     ? !target ? ''
@@ -3739,6 +3792,69 @@ $('f-new').addEventListener('submit', async e => {
 })
 $('new-task').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('f-new').requestSubmit()
+})
+
+// The way out when a session cannot take a message: the same message starts a new session in the same folder.
+const startFresh = async (from, failed) => {
+  state.note = `Starting a new session in ${from.project}…`
+  render()
+  try {
+    const made = await state.ops.startSession(from.cwd, failed.text, (id, request) => askApproval({ id, project: from.project }, request), pickOf(from.id))
+    if (!made.ok) {
+      state.note = `Could not start a new session: ${made.text}`
+      render()
+      return
+    }
+    justSaid.set(from.id, (justSaid.get(from.id) ?? []).filter(m => m !== failed))
+    state.sending.add(made.id)
+    state.wanted = made.id
+    state.note = `A new session was started in ${from.project} with that message. It does not remember the old conversation.`
+    made.first.then(sent => {
+      noteAuth(sent.ok, sent.text)
+      state.note = sent.ok ? `${from.project} finished its first turn.` : `${from.project} stopped: ${sent.text}`
+    }).finally(() => settleTurn(made.id))
+    sheetKey = ''
+    closeSheet()
+    render()
+    setTimeout(() => state.rescan?.(), 1500)
+  } catch (error) {
+    state.note = `Could not start a new session: ${error?.message ?? error}`
+    render()
+  }
+}
+
+// ---------- report a problem ----------
+const buildReport = async () => {
+  const lines = [`Claude Fleet problem report, ${new Date().toISOString()}`, `App: ${APP_VERSION}, ${state.mode} mode`, `System: ${navigator.userAgent}`]
+  if (state.mode === 'live') {
+    try { lines.push(...(await state.ops.doctor()).map(line => `- ${line}`)) } catch (error) { lines.push(`- The check itself failed: ${error?.message ?? error}`) }
+  }
+  const tally = new Map()
+  for (const s of state.sessions) {
+    const key = `${s.app || 'unknown'}, ${s.tone}, sends by ${routeOf(s)}${s.blocked ? ', cannot be reached' : ''}`
+    tally.set(key, (tally.get(key) ?? 0) + 1)
+  }
+  lines.push(`Sessions shown: ${state.sessions.length}`, ...[...tally].map(([key, n]) => `- ${n} × ${key}`))
+  lines.push(`What went wrong lately: ${problems.length === 0 ? 'nothing recorded' : ''}`, ...problems.slice(-25).map(q => `- ${q.at} v${q.v} ${q.kind}${q.n > 1 ? ` ×${q.n}` : ''}: ${q.what}${q.where ? ` [${q.where}]` : ''}`))
+  return lines.join('\n')
+}
+$('report-go').addEventListener('click', async () => {
+  $('report-go').disabled = true
+  $('report-out').textContent = 'Gathering…'
+  const text = await buildReport().catch(error => `The report could not be built: ${error?.message ?? error}`)
+  $('report-text').textContent = text
+  try {
+    await navigator.clipboard.writeText(text)
+    $('report-out').textContent = 'Copied. Paste it to whoever looks after the app.'
+  } catch { $('report-out').textContent = 'Could not copy. Select the text below and copy it.' }
+  $('report-go').disabled = false
+  $('crash-note').hidden = true
+})
+$('crash-hide').addEventListener('click', () => { $('crash-note').hidden = true })
+$('crash-report').addEventListener('click', () => {
+  if (state.tool !== 'doctor') openTool('doctor')
+  $('report-part').scrollIntoView({ block: 'start' })
+  $('report-go').focus()
 })
 
 const plainBrief = () => shown().map(s =>
@@ -4244,7 +4360,7 @@ promptBox.addEventListener('keydown', e => {
   }
 })
 // A session that is working and can only be reached by running a turn of it cannot take a message yet.
-const canTake = s => !(state.mode === 'live' && (s.tone === 'working' || s.tone === 'shell') && routeOf(s) === 'turn')
+const canTake = s => !(state.mode === 'live' && (s.tone === 'working' || s.tone === 'shell' || s.blocked) && routeOf(s) === 'turn')
 // Sends one message to one live session, by whichever route reaches it. With several recipients the notes about
 // routes are left out; the bar says once who got it.
 const deliver = (target, text, isOneOfMany) => {
@@ -4262,9 +4378,9 @@ const deliver = (target, text, isOneOfMany) => {
         noteAuth(sent.ok, sent.text)
         state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${sent.text}`
         // a message that did not get through says so under itself, and stays until it is sent again or dismissed
-        if (!sent.ok) { echo.failed = String(sent.text || 'no reason was given'); sheetKey = '' }
+        if (!sent.ok) { echo.failed = String(sent.text || 'no reason was given'); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) }
       },
-      error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = '' },
+      error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) },
     ).finally(() => settleTurn(id))
   }
   // a session this app started is still open on its own pipe: the message goes straight into it
@@ -4347,7 +4463,7 @@ $('bar').addEventListener('submit', e => {
     state.note = isMany ? `Shown on ${able.length} cards only. Sample data: nothing was sent.` : `Shown on the ${target.project} card only. Sample data: nothing was sent.`
   }
   if (isMany) {
-    if (state.mode === 'live') state.note = `Sent to ${able.length} ${able.length === 1 ? 'session' : 'sessions'}: ${oneLine(able.map(nameOf).join(', '), 90)}.${busy.length > 0 ? ` Not sent to ${oneLine(busy.map(nameOf).join(', '), 60)}: still working.` : ''}`
+    if (state.mode === 'live') state.note = `Sent to ${able.length} ${able.length === 1 ? 'session' : 'sessions'}: ${oneLine(able.map(nameOf).join(', '), 90)}.${busy.length > 0 ? ` Not sent to ${oneLine(busy.map(nameOf).join(', '), 60)}: working, or cannot be reached.` : ''}`
     also.clear()
   }
   render()

@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// A stand-in for the `claude` command, used only by the tests. It speaks just enough of Claude Code's stream
+// protocol for Claude Fleet to send a message, ask permission, stop a turn and start a session, and it writes
+// transcripts where Claude Code would. Every message it gets is logged to $FLEET_TEST_LOG, one JSON line each.
+//
+// Words in a message make it act: NEEDS-PERMISSION asks to run a tool first, SLOW takes 60 seconds,
+// FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation.
+const fs = require('node:fs')
+const path = require('node:path')
+
+const args = process.argv.slice(2)
+const log = row => fs.appendFileSync(process.env.FLEET_TEST_LOG, `${JSON.stringify(row)}\n`)
+const at = args.indexOf('--resume')
+const id = at >= 0 ? args[at + 1] : `new00000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`
+const root = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME, '.claude')
+const file = path.join(root, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`)
+let parent = null
+let count = 0
+const add = row => {
+  count += 1
+  const uuid = `${String(count).padStart(8, '0')}-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.appendFileSync(file, `${JSON.stringify({ parentUuid: parent, isSidechain: false, cwd: process.cwd(), sessionId: id, ...row, uuid, timestamp: new Date().toISOString() })}\n`)
+  parent = uuid
+}
+const out = message => process.stdout.write(`${JSON.stringify(message)}\n`)
+
+if (args.includes('--version')) {
+  console.log('9.9.9 (stand-in for tests)')
+  process.exit(0)
+}
+if (!args.includes('stream-json')) {
+  // a plain `claude -p`: used for summaries and the brief. Answer with nothing useful and leave.
+  process.stdin.resume()
+  process.stdin.on('end', () => { console.log('{}'); process.exit(0) })
+  return
+}
+
+let pending = null
+let timer = null
+const finish = text => {
+  add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: `Stand-in reply to: ${text.slice(0, 60)}` }] } })
+  out({ type: 'result', subtype: 'success', is_error: false, session_id: id })
+}
+let buffer = ''
+process.stdin.on('data', chunk => {
+  buffer += chunk
+  let nl = buffer.indexOf('\n')
+  while (nl >= 0) {
+    const line = buffer.slice(0, nl)
+    buffer = buffer.slice(nl + 1)
+    nl = buffer.indexOf('\n')
+    let got = null
+    try { got = JSON.parse(line) } catch { continue }
+    if (got.type === 'control_request') {
+      if (got.request?.subtype === 'interrupt') {
+        clearTimeout(timer)
+        log({ event: 'interrupt', id })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
+        out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: id })
+      } else {
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { commands: [] } } })
+      }
+      continue
+    }
+    if (got.type === 'control_response' && pending) {
+      const answer = got.response?.response?.behavior ?? 'none'
+      log({ event: 'permission', id, answer })
+      const text = pending
+      pending = null
+      finish(`${text} (permission: ${answer})`)
+      continue
+    }
+    if (got.type !== 'user') continue
+    const text = got.message.content.map(block => block.text).join('')
+    log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', text })
+    if (text.includes('FAIL-TURN')) {
+      out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: id, errors: [`No conversation found with session ID: ${id}`] })
+      continue
+    }
+    add({ type: 'user', message: { role: 'user', content: text } })
+    if (text.includes('NEEDS-PERMISSION')) {
+      pending = text
+      out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
+    } else if (text.includes('SLOW')) {
+      timer = setTimeout(() => finish(text), 60000)
+    } else {
+      timer = setTimeout(() => finish(text), 500)
+    }
+  }
+})
+process.stdin.on('end', () => process.exit(0))
