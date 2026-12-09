@@ -170,24 +170,25 @@ button, textarea { font: inherit; color: inherit; }
 }
 
 /* Cards */
-.stage { display: flex; flex-direction: column; justify-content: flex-start; scroll-snap-type: x proximity; scroll-padding: 0 14px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); overflow: auto hidden; min-height: 0; padding: 18px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.stage { display: flex; flex-direction: column; justify-content: flex-start; scroll-snap-type: x proximity; scroll-padding: 0 14px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); overflow: auto hidden; min-height: 0; padding: 18px 12px 26px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .fleet { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); grid-template-rows: fit-content(100%); align-content: start; height: 100%; min-height: 200px; }
 .cardwrap { container: card / inline-size; scroll-snap-align: start; padding: 8px 10px 14px; min-width: 0; min-height: 0; display: flex; animation: rise .6s var(--ease) both; }
 .card {
   position: relative; overflow: hidden; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px;
   border-radius: 26px; padding: 20px 20px 0; cursor: pointer;
   transform: translateY(var(--lift, 0px)) scale(var(--grow, 1)); transform-origin: 50% 100%;
-  transition: transform .5s var(--ease), border-color .5s var(--ease), box-shadow .5s var(--ease);
+  transition: transform .22s var(--ease), border-color .2s var(--ease), box-shadow .22s var(--ease);
 }
 .card::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s var(--ease);
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s var(--ease);
   background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / .13), transparent 62%);
 }
 .card:hover::before { opacity: 1; }
 .card:hover { --lift: -3px; --grow: 1.012; }
 .col-on .card { --lift: -2px; }
-.spot .card { border-color: color-mix(in srgb, var(--ink) 26%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 40px 70px -40px var(--shade); }
-.col-on .card { border-color: color-mix(in srgb, var(--sun) 70%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 34px 70px -38px color-mix(in srgb, var(--sun) 75%, transparent); }
+.card.glass { box-shadow: inset 0 1px 0 var(--edge), 0 14px 26px -20px var(--shade); }
+.spot .card.glass { border-color: color-mix(in srgb, var(--ink) 26%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 16px 28px -18px var(--shade); }
+.col-on .card.glass { border-color: color-mix(in srgb, var(--sun) 70%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 0 0 1px color-mix(in srgb, var(--sun) 22%, transparent), 0 14px 28px -16px color-mix(in srgb, var(--sun) 60%, transparent); }
 .busy .card::after {
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; opacity: .8;
   background: linear-gradient(90deg, transparent, var(--c), transparent) no-repeat; background-size: 50% 100%;
@@ -196,11 +197,11 @@ button, textarea { font: inherit; color: inherit; }
 @keyframes sweep { from { background-position: -100% 0; } to { background-position: 200% 0; } }
 .card-top { display: flex; align-items: baseline; gap: 10px; }
 .card-proj { margin: 0; font: 700 16.5px/1.25 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.key { flex: none; color: var(--muted); opacity: .55; font-size: 12px; font-variant-numeric: tabular-nums; transition: color .5s var(--ease), opacity .5s var(--ease); }
+.key { flex: none; color: var(--muted); opacity: .55; font-size: 12px; font-variant-numeric: tabular-nums; transition: color .2s var(--ease), opacity .2s var(--ease); }
 .col-on .key { color: var(--sun-ink); opacity: 1; }
 .card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: -4px; }
 .card-state b, .card-state span { white-space: nowrap; }
-.card-state b { color: var(--c, var(--muted)); font-weight: 600; transition: color .6s var(--ease); }
+.card-state b { color: var(--c, var(--muted)); font-weight: 600; transition: color .25s var(--ease); }
 .card-app { margin-left: auto; display: flex; align-items: center; min-width: 0; }
 .card-branch { min-width: 0; margin-top: -4px; display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .card-branch .kind { margin-left: 4px; }
@@ -287,7 +288,7 @@ button, textarea { font: inherit; color: inherit; }
 .bar { z-index: 4; padding: 4px 24px 16px; animation: rise .6s var(--ease) .1s both; }
 .bar-row {
   max-width: 880px; margin: 0 auto; display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; border-radius: 26px; padding: 8px 8px 8px 18px;
-  transition: border-color .6s var(--ease), box-shadow .6s var(--ease), transform .6s var(--ease);
+  transition: border-color .2s var(--ease), box-shadow .25s var(--ease), transform .25s var(--ease);
 }
 .bar-row:focus-within { transform: translateY(-2px); border-color: color-mix(in srgb, var(--sun) 65%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 30px 70px -36px color-mix(in srgb, var(--sun) 80%, transparent); }
 .target { flex: 1 1 100%; display: flex; align-items: center; gap: 9px; padding: 6px 0 0; min-width: 0; max-width: 100%; color: var(--muted); font-size: 13px; }
@@ -362,8 +363,8 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 
 /* Expanded session: the card grows into a sheet over the summary and cards */
 .mid { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
-.mid > .hero, .mid > .stage { transition: opacity .5s var(--ease), transform .7s var(--ease), filter .5s var(--ease); }
-.mid.open > .hero, .mid.open > .stage { opacity: 0; transform: scale(.96); filter: blur(8px); pointer-events: none; }
+.mid > .hero, .mid > .stage { transition: opacity .22s var(--ease), transform .3s var(--ease); }
+.mid.open > .hero, .mid.open > .stage { opacity: 0; transform: scale(.97); pointer-events: none; visibility: hidden; transition: opacity .22s var(--ease), transform .3s var(--ease), visibility 0s .3s; }
 .expand {
   flex: none; width: 28px; height: 28px; margin: -5px -8px -5px 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted);
   display: grid; place-items: center; cursor: pointer; opacity: 0; transform: scale(.7);
@@ -816,7 +817,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.19'
+const APP_VERSION = '0.3.20'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2748,9 +2749,12 @@ const settleApproval = isAllowed => {
   drawApproval()
 }
 // Requests left by the hook: shown while they wait, dropped the moment they are answered in the session's own window.
+const hookSeen = { at: 0, isOn: false }
 const pollAsks = async () => {
   const askHere = state.ops?.askHere
   if (!askHere || document.hidden) return
+  if (Date.now() - hookSeen.at > 30000) { hookSeen.at = Date.now(); hookSeen.isOn = await askHere.isOn() }
+  if (!hookSeen.isOn) return
   await askHere.beat()
   const waiting = await askHere.waiting()
   const open = new Set(waiting.map(w => w.ask))
@@ -3024,12 +3028,17 @@ const makeCol = (s, index) => {
     promptBox.focus()
   })
   card.addEventListener('pointerenter', () => { hovered = s.id; setSpot(s.id) })
+  let box = null
+  let frame = 0
+  card.addEventListener('pointerenter', () => { box = card.getBoundingClientRect() })
   card.addEventListener('pointermove', e => {
-    const box = card.getBoundingClientRect()
-    const x = (e.clientX - box.left) / box.width
-    const y = (e.clientY - box.top) / box.height
-    card.style.setProperty('--mx', `${x * 100}%`)
-    card.style.setProperty('--my', `${y * 100}%`)
+    if (frame || !box) return
+    const { clientX, clientY } = e
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      card.style.setProperty('--mx', `${((clientX - box.left) / box.width) * 100}%`)
+      card.style.setProperty('--my', `${((clientY - box.top) / box.height) * 100}%`)
+    })
   })
   card.addEventListener('pointerleave', () => {
     hovered = ''
@@ -3582,6 +3591,7 @@ $('ask-here').addEventListener('change', async () => {
   const box = $('ask-here')
   const done = await state.ops.askHere.set(box.checked).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
   if (!done.ok) box.checked = !box.checked
+  hookSeen.at = 0
   $('ask-here-out').textContent = done.text
 })
 $('ai-sum').addEventListener('change', () => {
@@ -4131,8 +4141,10 @@ const startLive = async desktop => {
   $('src-tag').textContent = 'This computer'
   setInterval(() => { pollAsks().catch(() => {}) }, 1500)
   let isScanning = false
-  const tick = async () => {
+  let idleTicks = 0
+  const tick = async isForced => {
     if (isScanning || document.hidden) return
+    if (isForced !== true && !document.hasFocus() && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
     isScanning = true
     try {
       state.sessions = withoutDismissed(await scan())
@@ -4159,10 +4171,11 @@ const startLive = async desktop => {
       render()
     }
   }
-  state.rescan = tick
-  await tick()
+  state.rescan = () => tick(true)
+  await tick(true)
   setInterval(tick, POLL_MS)
-  document.addEventListener('visibilitychange', tick)
+  document.addEventListener('visibilitychange', () => tick(true))
+  addEventListener('focus', () => tick(true))
 }
 
 const gate = (desktop, access) => {
