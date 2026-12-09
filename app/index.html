@@ -542,6 +542,48 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* Five more looks, each built from a four-colour palette. They only set colours: no scenery of their own. */
+:root[data-theme="ember"] {
+  --bg: #262422; --surface: rgb(244 243 239 / .05); --surface-on: rgb(244 243 239 / .1);
+  --ink: #F4F3EF; --muted: #B3ACA2; --line: rgb(244 243 239 / .11); --edge: rgb(255 255 255 / .07); --shade: rgb(0 0 0 / .6);
+  --sun: #FF5024; --sun-ink: #FF7B57; --on-sun: #1B0C06; --live: #7BD88F; --work: #8DB8F0; --off: #615C56;
+  --sky-1: 74 44 32; --sky-2: 44 40 37; --sky-3: 92 54 34; --sky-4: 255 80 36; --mote: 244 243 239;
+  --silk-1: 204 114 64; --silk-2: 160 150 140; --silk-3: 255 80 36; --grain: .09; --vignette: rgb(0 0 0 / .55);
+  color-scheme: dark;
+}
+:root[data-theme="amber"] {
+  --bg: #EFE8D6; --surface: rgb(255 255 255 / .42); --surface-on: rgb(255 255 255 / .74);
+  --ink: #643100; --muted: #974900; --line: rgb(100 49 0 / .15); --edge: rgb(255 255 255 / .7); --shade: rgb(100 49 0 / .26);
+  --sun: #CA6302; --sun-ink: #A04E00; --on-sun: #FFF9EE; --live: #1C8A5F; --work: #2C6FC0; --off: #BBAA8C;
+  --sky-1: 240 212 166; --sky-2: 234 224 198; --sky-3: 228 196 158; --sky-4: 202 99 2; --mote: 100 49 0;
+  --silk-1: 151 73 0; --silk-2: 202 99 2; --silk-3: 100 49 0; --grain: .1; --vignette: rgb(100 49 0 / .1);
+  color-scheme: light;
+}
+:root[data-theme="pine"] {
+  --bg: #0C2B22; --surface: rgb(249 247 242 / .05); --surface-on: rgb(249 247 242 / .1);
+  --ink: #F9F7F2; --muted: #A2B6AE; --line: rgb(249 247 242 / .12); --edge: rgb(255 255 255 / .07); --shade: rgb(0 0 0 / .6);
+  --sun: #F9F7F2; --sun-ink: #F9F7F2; --on-sun: #0C2B22; --live: #6FDDAE; --work: #8DC4F0; --off: #3C554E;
+  --sky-1: 22 70 56; --sky-2: 12 50 44; --sky-3: 60 85 78; --sky-4: 0 0 0; --mote: 249 247 242;
+  --silk-1: 120 170 150; --silk-2: 60 85 78; --silk-3: 249 247 242; --grain: .09; --vignette: rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+:root[data-theme="mono"] {
+  --bg: #F2F2F2; --surface: rgb(252 252 245 / .6); --surface-on: rgb(255 255 255 / .92);
+  --ink: #0F0F0F; --muted: #6D6D6D; --line: rgb(15 15 15 / .11); --edge: rgb(255 255 255 / .8); --shade: rgb(15 15 15 / .25);
+  --sun: #0F0F0F; --sun-ink: #0F0F0F; --on-sun: #FCFCF5; --live: #1C9C73; --work: #2C7BE0; --off: #B0B0B0;
+  --sky-1: 224 224 224; --sky-2: 236 236 232; --sky-3: 214 214 214; --sky-4: 109 109 109; --mote: 15 15 15;
+  --silk-1: 109 109 109; --silk-2: 150 150 150; --silk-3: 60 60 60; --grain: .08; --vignette: rgb(15 15 15 / .08);
+  color-scheme: light;
+}
+:root[data-theme="tide"] {
+  --bg: #162323; --surface: rgb(224 234 233 / .05); --surface-on: rgb(224 234 233 / .1);
+  --ink: #FFFFFF; --muted: #A7BCBB; --line: rgb(224 234 233 / .12); --edge: rgb(255 255 255 / .07); --shade: rgb(0 0 0 / .6);
+  --sun: #E0EAE9; --sun-ink: #E0EAE9; --on-sun: #162323; --live: #6FDDAE; --work: #8DC4F0; --off: #376769;
+  --sky-1: 55 103 105; --sky-2: 24 54 56; --sky-3: 40 82 92; --sky-4: 224 234 233; --mote: 224 234 233;
+  --silk-1: 110 172 174; --silk-2: 224 234 233; --silk-3: 55 103 105; --grain: .09; --vignette: rgb(0 0 0 / .55);
+  color-scheme: dark;
+}
+.seg.pick { flex-wrap: wrap; border-radius: 18px; }
 .side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
 .side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
 .side-find-note { color: var(--muted); font-size: 11.5px; padding: 0 4px; }
@@ -847,6 +889,11 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
               <button type="button" role="radio" data-theme-pick="dark">Dark</button>
               <button type="button" role="radio" data-theme-pick="midnight">Night Watch</button>
               <button type="button" role="radio" data-theme-pick="galaxy">Galaxy</button>
+              <button type="button" role="radio" data-theme-pick="ember">Ember</button>
+              <button type="button" role="radio" data-theme-pick="amber">Amber</button>
+              <button type="button" role="radio" data-theme-pick="pine">Pine</button>
+              <button type="button" role="radio" data-theme-pick="mono">Mono</button>
+              <button type="button" role="radio" data-theme-pick="tide">Tide</button>
             </div>
           </div>
           <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>

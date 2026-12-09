@@ -103,6 +103,16 @@ const sample = async () => {
 
   await page.click('[data-tool="slack"]')
   await page.evaluate(() => { document.getElementById('slack-set').disabled = false })
+  const looks = { ember: 'rgb(38, 36, 34)', amber: 'rgb(239, 232, 214)', pine: 'rgb(12, 43, 34)', mono: 'rgb(242, 242, 242)', tide: 'rgb(22, 35, 35)' }
+  const got = {}
+  for (const name of Object.keys(looks)) {
+    await page.click(`[data-theme-pick="${name}"]`)
+    await sleep(900)
+    got[name] = await page.evaluate(() => { const probe = document.createElement('i'); probe.style.background = 'var(--bg)'; document.body.append(probe); const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c })
+    if (process.env.FLEET_TEST_SHOTS) { await page.keyboard.press('Escape'); await sleep(700); await page.screenshot({ path: `${process.env.FLEET_TEST_SHOTS}/theme-${name}.png` }); await page.click('[data-tool="slack"]'); await page.evaluate(() => { document.getElementById('slack-set').disabled = false }) }
+  }
+  check('sample: each palette theme applies its own colours', Object.keys(looks).every(name => got[name] === looks[name]), JSON.stringify(got))
+  await page.click('[data-theme-pick=""]')
   const project = await page.locator('.color-name').first().innerText()
   await page.locator('.color-row').first().locator('.swatch').nth(6).click()
   await sleep(200)
