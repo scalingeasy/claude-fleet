@@ -892,7 +892,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.29'
+const APP_VERSION = '0.3.30'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1303,6 +1303,24 @@ end run`
     return run('tail', ['-c', String(bytes), path], 8000)
   }
   const foundAt = new Map()
+  // Claude Code looks for a conversation only inside its own settings folder. The folder a transcript was found
+  // in is that folder for certain; one borrowed from some other running process may be a different one, and a
+  // turn run with it ends in "No conversation found".
+  const configFor = (id, fallback = '') => {
+    const path = foundAt.get(id) ?? ''
+    const at = path.search(/[\\/]projects[\\/][^\\/]+[\\/][^\\/]+$/)
+    if (at <= 0) return fallback
+    return path.slice(0, at) === root ? '' : path.slice(0, at)
+  }
+  // What to say when Claude Code cannot find a conversation this app can see: the facts that tell why.
+  const whyMissing = async s => {
+    const path = foundAt.get(s.id) ?? ''
+    const size = path ? await desktop.fs.stat(path).then(st => st.size, () => -1) : -1
+    if (size < 0) return 'Claude Code could not find this conversation: its saved file is no longer on this computer.'
+    const version = oneLine((await run(await claudePath(), ['--version'], 8000)) ?? '', 40)
+    return `Claude Code could not find this conversation, although its file is there (${path.replace(home, '~')}, ${Math.max(1, Math.round(size / 1024))} KB, settings folder ${(configFor(s.id) || root).replace(home, '~')}${version ? `, Claude Code ${version}` : ''}). Open it where it was started and write to it there.`
+  }
+  const isMissing = sent => !sent.ok && /No conversation found/i.test(sent.text ?? '')
   const pathOf = (id, cwd) => foundAt.get(id) ?? [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`].join(sep)
 
   // A session's conversation, from the last megabyte of its transcript.
@@ -1567,7 +1585,7 @@ exit 0
         // say everything Claude Code said about why: its own words, its list of errors, the kind of ending
         const why = [typeof got.result === 'string' ? got.result : '', ...(Array.isArray(got.errors) ? got.errors.map(e => (typeof e === 'string' ? e : e?.message ?? JSON.stringify(e))) : []), stream.errors].map(t => String(t ?? '').trim()).filter(Boolean)
         const kind = { error_max_turns: 'it reached its limit of steps for one turn', error_during_execution: 'Claude Code hit an error while running the turn', error_max_budget_usd: 'it reached its spending limit' }[got.subtype] ?? (got.subtype ? `ended as ${got.subtype}` : '')
-        stream.waiters.shift()?.({ ok: false, text: oneLine([kind, ...why].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
+        stream.waiters.shift()?.({ ok: false, text: oneLine([...new Set([kind, ...why])].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
       }
     }
     try {
@@ -1649,9 +1667,10 @@ exit 0
     await noteSent(text, s.id)
     const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s), ...engineArgs(pick)], {
       cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c },
-      ...(s.via?.config ? { env: { CLAUDE_CONFIG_DIR: s.via.config } } : {}),
+      ...(configFor(s.id, s.via?.config ?? '') ? { env: { CLAUDE_CONFIG_DIR: configFor(s.id, s.via?.config ?? '') } } : {}),
     })
     if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than 30 minutes.' }
+    if (code !== 0 && /No conversation found/i.test(out)) return { ok: false, text: await whyMissing(s) }
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
   }
 
@@ -1721,12 +1740,12 @@ exit 0
   // cover, `onAsk` is called and its answer decides; without that the turn would simply be refused.
   const sendLive = async (s, text, onAsk, pick = null) => {
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
-    const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: s.via, permission: s.permission, pick }, request => onAsk(request))
+    const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: { ...(s.via ?? {}), config: configFor(s.id, s.via?.config ?? '') }, permission: s.permission, pick }, request => onAsk(request))
     turnStreams.set(s.id, stream)
     const sent = await Promise.race([stream.say(text), new Promise(resolve => setTimeout(() => resolve({ ok: false, text: 'it took longer than 30 minutes.' }), 1800000))])
     turnStreams.delete(s.id)
     stream.close()
-    return sent
+    return isMissing(sent) ? { ...sent, text: await whyMissing(s) } : sent
   }
   // Stops whatever a session is doing now. A turn run from here is broken off directly; a terminal session
   // gets the Esc key; a turn running inside an editor can only be stopped there.
@@ -2132,7 +2151,7 @@ exit 0
         size: seen.size,
         permission: seen.permission,
         model: seen.model,
-        via: proc ? { bin: proc.bin, config: proc.config, cwd: proc.cwd } : null,
+        via: proc || configFor(id) ? { bin: proc?.bin ?? '', config: configFor(id, proc?.config ?? ''), cwd: proc?.cwd ?? '' } : null,
         owned: isOwned(id),
         pid: proc?.sessionId === id ? proc.pid : 0,
         tty: proc?.sessionId === id ? (await ttyMap([proc.pid])).get(proc.pid) ?? '' : '',
