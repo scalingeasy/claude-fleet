@@ -817,7 +817,7 @@ try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system 
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.21'
+const APP_VERSION = '0.3.22'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3506,16 +3506,28 @@ const addPin = async given => {
     return
   }
   const folders = state.ops.pins()
-  if (!folders.includes(folder)) await state.ops.savePins([...folders, folder])
+  const isNew = !folders.includes(folder)
+  if (isNew) await state.ops.savePins([...folders, folder])
   $('pin-path').value = ''
-  $('pin-out').textContent = `Watching ${folder}.`
+  $('pin-out').textContent = isNew ? `Watching ${folder}. Its sessions from the last week will show in a few seconds.` : `${folder} is already watched.`
   showPins()
   state.rescan?.()
 }
-$('pin-add').addEventListener('click', () => addPin($('pin-path').value).catch(error => { $('pin-out').textContent = `That did not work: ${error?.message ?? error}` }))
+$('pin-add').addEventListener('click', async () => {
+  // with nothing typed, the button opens the folder chooser; where there is none, it says what to do
+  if ($('pin-path').value.trim() === '') {
+    if (state.mode === 'live' && window.fleetNative?.pickFolder) return $('pin-pick').click()
+    $('pin-out').textContent = state.mode === 'live' ? 'Type the folder path in the box first, for example ~/Downloads/Work.' : 'Folders can be added in the installed app.'
+    $('pin-path').focus()
+    return
+  }
+  addPin($('pin-path').value).catch(error => { $('pin-out').textContent = `That did not work: ${error?.message ?? error}` })
+})
 $('pin-path').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('pin-add').click() } })
 $('pin-pick').addEventListener('click', async () => {
-  const folder = await window.fleetNative.pickFolder()
+  $('pin-out').textContent = ''
+  const folder = await window.fleetNative.pickFolder().catch(() => '')
+  if (!folder) { $('pin-out').textContent = 'No folder was chosen.'; return }
   if (folder) addPin(folder).catch(error => { $('pin-out').textContent = `That did not work: ${error?.message ?? error}` })
 })
 $('doctor-go').addEventListener('click', async () => {
