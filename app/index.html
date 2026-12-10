@@ -594,6 +594,13 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .fleet.settling .cardwrap { transition: none !important; }
 .stage.dragging { scroll-snap-type: none; }
 body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.card-bg { margin-top: -4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--work); }
+.card-bg[hidden] { display: none; }
+.m-bg { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.m-bg[hidden] { display: none; }
+.m-bg-h { font-weight: 600; color: var(--work); }
+.m-bg-item { color: var(--ink); }
+.sent-how { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
 .side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
 .side-find-note { color: var(--muted); font-size: 11.5px; padding: 0 4px; }
@@ -709,6 +716,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <div><dt>Runs in</dt><dd id="m-app"></dd></div>
     <div><dt>Open for</dt><dd id="m-open"></dd></div>
   </dl>
+  <div class="m-bg" id="m-bg" aria-live="polite" hidden></div>
   <ol class="thread" id="thread"></ol>
 </section>
 
@@ -772,6 +780,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>Running</b> a card shows what a session has running, such as a command or an agent working in the background, and for how long.</li>
+          <li><b>Under each message you send</b> Fleet says how it was sent and what came of it, also after the app reloads.</li>
+          <li><b>Which sessions get a card</b> one that is working or waiting on you, one that finished in the last half hour, and one you open from the list. Closing a card never brings up another; it comes back only when that session starts working again.</li>
           <li><b>Cards stay</b> until you close them. If the editor or terminal a session ran in is closed, its card stays and says "not running now", and a message from here carries the session on.</li>
           <li><b>A model used up?</b> Pick another model under the message box, or press <b>Send again with…</b> under the message that did not go through.</li>
           <li><b>Attach</b> press the paperclip, paste a screenshot, or drop a file on the window. Fleet saves a copy and tells Claude where it is.</li>
@@ -836,7 +847,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <div id="f-doctor" hidden>
       <div class="tool-part">
         <h3>Folders to watch</h3>
-        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Each project inside it then shows its five newest sessions as cards, and its older ones in the panel on the left, running or not.</p>
+        <p class="hint">Fleet finds sessions by itself. If one is missing, add the folder its project is in, or a folder that holds several projects. Each project inside it then shows up in the panel on the left, running or not.</p>
         <div class="row">
           <input class="field" id="pin-path" placeholder="~/Downloads/Work" autocomplete="off" spellcheck="false" aria-label="Folder to watch">
           <button class="btn quiet" type="button" id="pin-pick" hidden>Choose…</button>
@@ -938,7 +949,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     </div>
   </section>
   <div class="bar-row glass">
-    <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span><button id="more" class="via more" type="button" title="Send the same message to several sessions" hidden>+ Add sessions</button></div>
+    <div class="target off" id="target"><span class="dot"></span><span>To</span><span class="target-name" id="target-name">no session</span><button id="open-attach" class="via more" type="button" title="Opens a Terminal window attached to this background session (claude attach). Messages from here are then typed into that window." hidden>Open in Terminal</button><button id="more" class="via more" type="button" title="Send the same message to several sessions" hidden>+ Add sessions</button></div>
     <div class="attach-list" id="attach-list" hidden></div>
     <textarea id="prompt" rows="1" aria-label="Message to the selected session" placeholder="Click a session, then write to it"></textarea>
     <button id="attach" class="attach-btn" type="button" aria-label="Attach a file or screenshot" title="Attach a file or screenshot. You can also paste a screenshot or drop a file here."><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 9.5 9.2 14.8a3 3 0 0 1-4.3-4.3l6-6a2 2 0 0 1 2.9 2.9l-5.9 5.9a1 1 0 0 1-1.5-1.5l5.2-5.2"></path></svg></button>
@@ -970,6 +981,7 @@ const MODEL_NAMES = { fable: 'Fable', mythos: 'Mythos', opus: 'Opus', sonnet: 'S
 const familyOf = model => /(fable|mythos|opus|sonnet|haiku)/i.exec(String(model ?? ''))?.[1].toLowerCase() ?? ''
 const plainWhy = raw => {
   const text = String(raw ?? '')
+  if (/session is running in the background/i.test(text)) return { text: 'it runs in the background (claude --bg), and Claude Code lets nothing else write to it. Press "Open in Terminal" to attach a window to it, then send again', isBackground: true }
   if (!/hit your\b[^.]*\blimit|usage limit|limit reached/i.test(text)) return { text }
   const family = familyOf(/hit your (\w+) limit/i.exec(text)?.[1] ?? /(\w+)(?: weekly| daily)? limit reached/i.exec(text)?.[1] ?? '')
   const epoch = Number(/\|(\d{10})\b/.exec(text)?.[1] ?? 0)
@@ -1138,6 +1150,44 @@ const promptOf = row => {
   return /^(<|This session is being continued)/.test(rest) ? '' : rest
 }
 
+// Work a session has going on its own: commands and agents Claude started to run in the background, and an agent it
+// is waiting on now. A background one counts until Claude Code's notice that it ended, or a step that stopped it.
+const textOfResult = b => (typeof b?.content === 'string' ? b.content : Array.isArray(b?.content) ? b.content.map(c => (typeof c?.text === 'string' ? c.text : '')).join(' ') : '')
+const backgroundOf = turns => {
+  const tasks = new Map()
+  const byId = new Map()
+  const finish = (id, useId) => { const task = tasks.get(useId) ?? byId.get(id); if (task) task.isDone = true }
+  for (const row of turns) {
+    const blocks = Array.isArray(row.message?.content) ? row.message.content : []
+    if (row.type === 'assistant') {
+      for (const b of blocks) {
+        if (b?.type !== 'tool_use') continue
+        const input = b.input ?? {}
+        const isAgent = /^(Task|Agent)$/.test(b.name ?? '')
+        if (input.run_in_background === true || isAgent) {
+          tasks.set(b.id, { kind: isAgent ? 'agent' : 'command', what: oneLine(input.description || input.command || input.prompt || b.name || 'a task', 90), command: typeof input.command === 'string' ? input.command.trim() : '', at: Date.parse(row.timestamp) || 0, isBackground: input.run_in_background === true, isDone: false })
+        }
+        if (/^(KillShell|KillBash|TaskStop)$/.test(b.name ?? '')) finish(String(input.shell_id ?? input.bash_id ?? input.task_id ?? input.id ?? ''), '')
+      }
+    } else if (row.type === 'user') {
+      for (const b of blocks) {
+        if (b?.type !== 'tool_result') continue
+        const task = tasks.get(b.tool_use_id)
+        if (!task) continue
+        // an agent Claude waits on is done when its answer comes back; one in the background names itself here
+        if (!task.isBackground || b.is_error === true) { task.isDone = true; continue }
+        const id = String(row.toolUseResult?.backgroundTaskId ?? row.toolUseResult?.agentId ?? row.toolUseResult?.taskId ?? /\b(?:with ID|ID|agentId|task id)\s*[:=]?\s*\(?\s*([A-Za-z0-9_-]{4,})/i.exec(textOfResult(b))?.[1] ?? '')
+        if (id) byId.set(id, task)
+      }
+      for (const m of wordsOf(row).matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
+        const status = /<status>([^<]*)<\/status>/.exec(m[1])?.[1]?.trim() ?? ''
+        if (status !== '' && status !== 'running') finish(/<task-id>([^<]*)<\/task-id>/.exec(m[1])?.[1]?.trim() ?? '', /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(m[1])?.[1]?.trim() ?? '')
+      }
+    }
+  }
+  return [...tasks.values()].filter(t => !t.isDone).slice(-6).map(({ kind, what, command, at, isBackground }) => ({ kind, what, command, at, isBackground }))
+}
+
 // Title, newest line, whether the newest turn asks the person something, and
 // the last few things said, from the tail of a transcript.
 const parseTail = (text, isCut) => {
@@ -1220,7 +1270,7 @@ const parseTail = (text, isCut) => {
   const model = [...turns].reverse().find(row => row.type === 'assistant' && typeof row.message?.model === 'string' && !row.message.model.startsWith('<'))?.message.model ?? ''
   const doing = feed[feed.length - 1]?.who === 'tool' ? feed[feed.length - 1].text : ''
   const entrypoint = turns.find(row => typeof row.entrypoint === 'string')?.entrypoint ?? ''
-  return { title, last, asks, state, cwd, entrypoint, ask, doing, permission, model, feed: feed.slice(-4) }
+  return { title, last, asks, state, cwd, entrypoint, ask, doing, permission, model, feed: feed.slice(-4), background: backgroundOf(turns) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -1302,11 +1352,74 @@ const makeLive = async desktop => {
   const parentsOf = async () => {
     if (isWin) return family.map
     if (Date.now() - family.at < 5000) return family.map
-    const out = await run('ps', ['-axo', 'pid=,ppid=,args='])
+    const out = await run('ps', ['-axo', 'pid=,ppid=,etime=,args='])
     family.at = Date.now()
-    family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), args: m[3] }]))
+    family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), secs: secsOf(m[3]), args: m[4] }]))
     return family.map
   }
+  // ps gives how long a process has run as [[dd-]hh:]mm:ss
+  const secsOf = etime => {
+    const [days, rest] = etime.includes('-') ? etime.split('-') : ['0', etime]
+    return rest.split(':').map(Number).reduce((total, n) => total * 60 + n, 0) + Number(days) * 86400
+  }
+  // The commands running under a session's process: the shells Claude Code starts for its Bash tool, read for the
+  // command itself, with how long each has run. Anything else under it (MCP servers, helpers) is left out.
+  const commandsUnder = async pid => {
+    if (isWin || !pid) return []
+    const map = await parentsOf()
+    const kids = new Map()
+    for (const [child, info] of map) kids.set(info.ppid, [...(kids.get(info.ppid) ?? []), child])
+    const found = []
+    const queue = [[pid, 0]]
+    while (queue.length > 0) {
+      const [at, depth] = queue.shift()
+      for (const child of kids.get(at) ?? []) {
+        const info = map.get(child)
+        const cmd = /shell-snapshots/.test(info.args) ? /\beval '((?:[^']|'"'"'|'\\'')*)'/.exec(info.args)?.[1] : null
+        if (cmd) found.push({ cmd: oneLine(cmd.replace(/'"'"'|'\\''/g, "'"), 160), secs: info.secs })
+        else if (depth < 4) queue.push([child, depth + 1])
+      }
+    }
+    return found.sort((x, y) => y.secs - x.secs).slice(0, 5)
+  }
+  // The app a terminal session's window belongs to: the nearest known app among its parents.
+  const TERM_APPS = [[/\btmux\b/, 'tmux'], [/Terminal\.app/, 'Terminal'], [/iTerm/, 'iTerm'], [/Visual Studio Code|Code Helper|\.vscode|vscode-server/i, 'VS Code'], [/Cursor/, 'Cursor'], [/Windsurf/, 'Windsurf'], [/Warp\.app|\/warp\b/i, 'Warp'], [/Ghostty/i, 'Ghostty'], [/kitty/i, 'kitty'], [/Alacritty/i, 'Alacritty'], [/WezTerm|wezterm/, 'WezTerm'], [/Hyper\.app/, 'Hyper'], [/Tabby/, 'Tabby'], [/JetBrains|IntelliJ|PyCharm|WebStorm|GoLand|RubyMine|PhpStorm|Rider|CLion|DataGrip|Android Studio/, 'JetBrains'], [/Zed\.app/, 'Zed']]
+  const termOf = async pid => {
+    if (isWin) return ''
+    const map = await parentsOf()
+    let at = map.get(map.get(pid)?.ppid)
+    for (let depth = 0; at && depth < 10; depth += 1) {
+      // the program itself, not its arguments: those can name anything
+      const program = at.args.split(/\s-/)[0]
+      const hit = TERM_APPS.find(([pattern]) => pattern.test(program))
+      if (hit) return hit[1]
+      at = map.get(at.ppid)
+    }
+    return ''
+  }
+  // A background session (claude --bg) takes messages only through a window attached to it with `claude attach`.
+  // This finds such a window: a claude process attached to it that has a terminal.
+  const attachOf = async (id, name) => {
+    if (isWin) return { tty: '', pid: 0 }
+    const map = await parentsOf()
+    const marks = [id.slice(0, 8), ...(name ? [name] : [])]
+    const pids = [...map].filter(([, info]) => /^(\S*\/)?claude\s(.*\s)?attach(\s|$)/.test(info.args) && marks.some(mark => info.args.includes(mark))).map(([pid]) => pid)
+    if (pids.length === 0) return { tty: '', pid: 0 }
+    const ttys = await ttyMap(pids)
+    const pid = pids.find(p => ttys.get(p)) ?? 0
+    return { tty: ttys.get(pid) ?? '', pid }
+  }
+  const openAttach = async s => {
+    if (platform !== 'darwin') return false
+    const short = s.id.slice(0, 8)
+    const path = `${fleetDir}${sep}attach-${short}.command`
+    await desktop.fs.mkdir(fleetDir, { recursive: true })
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Claude Fleet: attaching to the background session ${short}."\nclaude attach ${short}\n`, 'utf8')
+    await run('chmod', ['+x', path])
+    return (await run('open', [path])) !== null
+  }
+  // Turns run the plain way (an older Claude Code, or when the stream way could not start), so they count as running.
+  const plainTurns = new Map()
   const isJob = id => desktop.fs.exists(`${root}${sep}jobs${sep}${id.slice(0, 8)}`).catch(() => false)
   const whereRuns = async (pid, tty, entrypoint) => {
     if (tty) return 'terminal'
@@ -1396,6 +1509,8 @@ end run`
       await run('tmux', ['send-keys', '-t', pane, 'Enter'])
       return { ok: true, where: 'tmux' }
     }
+    if (s.termApp === 'tmux') return { ok: false, why: 'its tmux pane was not found' }
+    if (s.termApp && !/^(Terminal|iTerm)$/.test(s.termApp)) return { ok: false, why: `it runs in ${s.termApp}'s terminal, and Fleet can type only into Terminal, iTerm and tmux` }
     if (platform !== 'darwin') return { ok: false, why: 'its terminal is not one this app can type into' }
     let denied = false
     let isWaiting = false
@@ -1527,6 +1642,7 @@ end run`
         feed: found.feed.length > 0 ? found.feed : had.feed,
         ask: found.ask || had.ask,
         doing: found.doing,
+        background: found.background,
         permission: found.permission || had.permission,
         model: found.model || had.model,
       }
@@ -1834,10 +1950,11 @@ exit 0
     let code = null
     const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
     await noteSent(text, s.id)
+    plainTurns.set(s.id, Date.now())
     const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s), ...engineArgs(pick)], {
       cwd: s.cwd, ms: 86400000, input: text, withErr: true, onExit: c => { code = c },
       ...(configFor(s.id, s.via?.config ?? '') ? { env: { CLAUDE_CONFIG_DIR: configFor(s.id, s.via?.config ?? '') } } : {}),
-    })
+    }).finally(() => plainTurns.delete(s.id))
     if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than a day.' }
     if (code !== 0 && /No conversation found/i.test(out)) return { ok: false, text: await whyMissing(s) }
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
@@ -1967,7 +2084,7 @@ exit 0
       }
       return { ok: false, text: 'press Esc in its terminal. This app can send Esc to tmux and iTerm only.' }
     }
-    if (s.app === 'background job' || /^background|^a script/.test(s.app ?? '')) return { ok: false, canEnd: true, text: 'it runs in the background with no window.' }
+    if (s.isBackground || /^background|^a script/.test(s.app ?? '')) return { ok: false, canEnd: true, text: 'it runs in the background with no window.' }
     return { ok: false, text: s.app === 'editor' ? 'this turn was started in the editor, so stop it there. Turns you send from here can be stopped here.' : 'it was not started from here, so stop it in its own window.' }
   }
 
@@ -2130,7 +2247,9 @@ exit 0
       if (raw.fleetRoot !== root) foundAt.set(raw.sessionId, [raw.fleetRoot, 'projects', slug(cwd), `${raw.sessionId}.jsonl`].join(sep))
       const seen = await peek(raw.sessionId, cwd)
       const tone = toneOf(status, seen.asks)
-      const app = (turnStreams.has(raw.sessionId) && /^sdk/.test(raw.entrypoint ?? '') ? 'a turn from this app' : '') || (!ttys.get(raw.pid) && await isJob(raw.sessionId) ? 'background job' : '') || appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
+      const isBackground = /^(bg|background)$/.test(String(raw.kind ?? '')) || (!ttys.get(raw.pid) && await isJob(raw.sessionId))
+      const attached = isBackground ? await attachOf(raw.sessionId, typeof raw.name === 'string' ? raw.name : '') : { tty: '', pid: 0 }
+      const app = ((turnStreams.has(raw.sessionId) || plainTurns.has(raw.sessionId)) && /^sdk/.test(raw.entrypoint ?? '') ? 'a turn from this app' : '') || (isBackground ? 'background session' : '') || appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
       const label = labelOf(raw, app)
       return {
         id: raw.sessionId,
@@ -2155,7 +2274,13 @@ exit 0
         blocked: isOwned(raw.sessionId) ? '' : await reachOf(raw.sessionId, cwd, now),
         waitsInWindow: tone === 'attention' && seen.asks === '',
         pid: raw.pid,
-        tty: ttys.get(raw.pid) ?? '',
+        // a background session is written to through a window attached to it, when there is one
+        tty: isBackground ? attached.tty : ttys.get(raw.pid) ?? '',
+        termApp: isBackground ? (attached.pid ? await termOf(attached.pid) : '') : ttys.get(raw.pid) ? await termOf(raw.pid) : '',
+        isBackground,
+        bgName: typeof raw.name === 'string' ? raw.name : '',
+        running: await commandsUnder(raw.pid),
+        background: seen.background ?? [],
       }
     }))).filter(Boolean)
     try {
@@ -2324,7 +2449,7 @@ exit 0
       // (an editor's process often names none). Never some other process: the card would say it runs where it does not.
       const own = procs.find(q => q.sessionId === id)
       const proc = own ?? procs.find(q => !q.isFleet && q.cwd && under(dir, [slug(q.cwd)]))
-      const isFleetTurn = turnStreams.has(id)
+      const isFleetTurn = turnStreams.has(id) || plainTurns.has(id)
       const cwd = seen.cwd || (proc && slug(proc.cwd) === dir ? proc.cwd : '')
       const looksBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
       // A record that stops mid-task reads as busy for ever. When no process carries the session, it ended there:
@@ -2340,7 +2465,7 @@ exit 0
         cwd,
         project: await projectFor(cwd, now),
         isOld: Boolean(isOld) && !own,
-        app: isOwned(id) ? 'this app' : isFleetTurn ? 'a turn from this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background job' : '') || (proc || isWin ? appOf(seen.entrypoint) : '') || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : !isWin && await hasProcess(id, now) ? 'background, no window' : 'not running now'),
+        app: isOwned(id) ? 'this app' : isFleetTurn ? 'a turn from this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background session' : '') || (proc || isWin ? appOf(seen.entrypoint) : '') || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : !isWin && await hasProcess(id, now) ? 'background, no window' : 'not running now'),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
@@ -2360,6 +2485,9 @@ exit 0
         blocked: isOwned(id) ? '' : await reachOf(id, cwd, now),
         pid: own ? own.pid : 0,
         tty: own ? (await ttyMap([own.pid])).get(own.pid) ?? '' : '',
+        termApp: own && (await ttyMap([own.pid])).get(own.pid) ? await termOf(own.pid) : '',
+        running: own ? await commandsUnder(own.pid) : isOwned(id) ? await commandsUnder(owned.get(id)?.stream.pid) : turnStreams.has(id) ? await commandsUnder(turnStreams.get(id)?.pid) : [],
+        background: proc || isFleetTurn || isOwned(id) ? seen.background ?? [] : [],
       })
     }
     return sessions.sort((x, y) => x.startedAt - y.startedAt)
@@ -2405,7 +2533,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, saveAttachment, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2496,6 +2624,34 @@ const readList = key => { try { return JSON.parse(localStorage.getItem(key) ?? '
 const hidden = new Set(readList('fleet-hidden'))
 const leaving = new Set()
 const saveHidden = () => { try { localStorage.setItem('fleet-hidden', JSON.stringify([...hidden].slice(-400))) } catch { /* not kept */ } }
+// When each card was closed, and whether its session was working then. A closed card comes back only when its
+// session starts working again after that: closed while working, it waits until that bout of work is over first.
+const hiddenAt = (() => { try { return JSON.parse(localStorage.getItem('fleet-hidden-at') ?? '{}') ?? {} } catch { return {} } })()
+const saveHiddenAt = () => {
+  const ids = Object.keys(hiddenAt)
+  for (const old of ids.slice(0, Math.max(0, ids.length - 400))) delete hiddenAt[old]
+  try { localStorage.setItem('fleet-hidden-at', JSON.stringify(hiddenAt)) } catch { /* not kept */ }
+}
+const isBusyNow = s => s.tone === 'working' || s.tone === 'attention' || s.tone === 'shell'
+const noteClosed = s => { if (s) hiddenAt[s.id] = { at: Date.now(), wasActive: isBusyNow(s) } }
+const reviveClosed = list => {
+  let isChanged = false
+  for (const s of list) {
+    if (!hidden.has(s.id)) continue
+    const closed = hiddenAt[s.id] ?? { at: 0, wasActive: false }
+    if (closed.wasActive) {
+      if (!isBusyNow(s)) { hiddenAt[s.id] = { at: Date.now(), wasActive: false }; isChanged = true }
+      continue
+    }
+    if (isBusyNow(s) && s.since > closed.at + 2000) {
+      hidden.delete(s.id)
+      delete hiddenAt[s.id]
+      isChanged = true
+    }
+  }
+  if (isChanged) { saveHidden(); saveHiddenAt() }
+  return list
+}
 // When the number of cards per app changes, every session is looked at afresh once, so the new number applies
 // to sessions already on screen and not only to ones that arrive later.
 try {
@@ -2518,17 +2674,17 @@ const shelveOld = list => {
       metOld.add(s.id)
       isChanged = true
       const isActive = s.tone === 'working' || s.tone === 'attention' || s.tone === 'shell' || s.owned
-      if ((s.isOld || rank >= CARDS_PER_PROJECT) && !isActive && s.id !== state.selected) hidden.add(s.id)
+      if ((s.isOld || rank >= CARDS_PER_PROJECT) && !isActive && s.id !== state.selected) { hidden.add(s.id); hiddenAt[s.id] = { at: Date.now(), wasActive: false } }
     })
   }
   if (isChanged) {
     saveHidden()
+    saveHiddenAt()
     try { localStorage.setItem('fleet-met-old', JSON.stringify([...metOld].slice(-800))) } catch { /* not kept */ }
   }
-  return list
+  return reviveClosed(list)
 }
-// Which app the window is on: one project's name, or '' for Multi-app, which shows the two newest sessions of
-// every app, anything working or waiting on the person, and whatever the person opened on top of that.
+// Which app the window is on: one project's name, or '' for Multi-app, which shows the cards of every app.
 const scopeNow = () => {
   if (state.scope === undefined) { try { state.scope = localStorage.getItem('fleet-scope') ?? '' } catch { state.scope = '' } }
   if (state.scope !== '' && state.sessions.length > 0 && !state.sessions.some(s => s.project === state.scope)) state.scope = ''
@@ -2565,16 +2721,12 @@ const keepOrder = ids => {
   try { localStorage.setItem('fleet-card-order', JSON.stringify(cardOrder)) } catch { /* kept until the app closes */ }
 }
 const shown = () => byHand(shownUnordered())
+// Which sessions get a card, in every view: one working or waiting on the person, one that finished in the last half
+// hour, and one the person opened. A card stays until it is closed, and closing one never brings up another.
+const RECENT_CARD_MS = 30 * 60000
 const shownUnordered = () => {
-  const open = scoped(state.sessions).filter(s => !hidden.has(s.id))
-  if (scopeNow() !== '') return open
-  const taken = new Map()
-  const keep = new Set()
-  for (const s of open.slice().sort((x, y) => y.since - x.since)) {
-    const n = taken.get(s.project) ?? 0
-    if (n < MULTI_PER_APP || isActive(s) || multiExtra.has(s.id) || multiKept.has(s.id) || state.sending.has(s.id)) { keep.add(s.id); taken.set(s.project, n + 1) }
-  }
-  return open.filter(s => keep.has(s.id))
+  const now = Date.now()
+  return scoped(state.sessions).filter(s => !hidden.has(s.id) && (isActive(s) || state.sending.has(s.id) || multiExtra.has(s.id) || multiKept.has(s.id) || (s.tone !== 'unknown' && now - s.since < RECENT_CARD_MS)))
 }
 // Every app keeps one colour, on its cards' borders, its pill and its rows. The app with the most sessions
 // when colours are first handed out gets the first one.
@@ -2613,6 +2765,8 @@ const closeCard = id => {
     leaving.delete(id)
     multiExtra.delete(id)
     if (multiKept.delete(id)) saveMultiKept()
+    noteClosed(state.sessions.find(x => x.id === id))
+    saveHiddenAt()
     hidden.add(id)
     saveHidden()
     hovered = ''
@@ -2783,7 +2937,7 @@ const renderSide = now => {
       return btn
     }
     $('scope').replaceChildren(
-      pill('Multi-app', '', '', 'The two newest sessions of every app, plus anything working or waiting on you'),
+      pill('Multi-app', '', '', 'Every app: sessions working, waiting on you, or finished in the last half hour, and any you opened'),
       ...projects.map(name => pill(name, name, colorOf(name), `Only ${name}: its sessions and its history`)))
     $('scope').hidden = projects.length < 2
   }
@@ -3125,7 +3279,12 @@ const fillPick = (modelBox, effortBox, id, ownModel, ownLabel) => {
   modelBox.value = pick.model
   effortBox.value = pick.effort
 }
-const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty ? 'typed' : 'turn')
+const canTypeInto = s => !s.termApp || /^(Terminal|iTerm|tmux)$/.test(s.termApp)
+const termName = app => (!app ? 'its terminal' : /^(Terminal|iTerm|tmux)$/.test(app) ? app : `${app}'s terminal`)
+const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty && canTypeInto(target) ? 'typed' : 'turn')
+// Sessions a message from here cannot reach at all: a background session with no window attached, and one with
+// nothing saved yet that is not typed into (Claude Code cannot run a turn of a conversation it has not saved).
+const cannotReach = s => state.mode === 'live' && Boolean(s) && !s.owned && ((s.isBackground && !s.tty) || (routeOf(s) === 'turn' && typeof s.size === 'number' && s.size < 0))
 fillPick($('new-model'), $('new-effort'), 'new', '', 'Your default model')
 $('new-model').addEventListener('change', e => setPick('new', { model: e.target.value }))
 $('new-effort').addEventListener('change', e => setPick('new', { effort: e.target.value }))
@@ -3478,6 +3637,50 @@ const closeSheet = async () => {
 $('sheet-close').addEventListener('click', closeSheet)
 
 const justSaid = new Map()
+// What a session has running: work Claude left going in the background (from its record), and the commands actually
+// running under its process. A command that is one of those background tasks is shown once, as the task.
+const workOf = s => {
+  if (!s || s.app === 'not running now' || /^ended mid-task/.test(s.app ?? '')) return []
+  const now = Date.now()
+  const cmds = [...(s.running ?? [])]
+  const items = []
+  for (const t of s.background ?? []) {
+    const at = cmds.findIndex(c => t.command && c.cmd.trim() === oneLine(t.command, 160).trim())
+    const proc = at >= 0 ? cmds.splice(at, 1)[0] : null
+    items.push({ label: t.kind === 'agent' ? `agent: ${t.what}` : t.what, since: proc ? now - proc.secs * 1000 : t.at || now, isBg: t.isBackground })
+  }
+  for (const c of cmds) items.push({ label: c.cmd, since: now - c.secs * 1000, isBg: false })
+  return items.sort((x, y) => Number(y.isBg) - Number(x.isBg) || x.since - y.since)
+}
+// What happened to each message sent from here, kept so it still shows after the app reloads.
+const deliveries = (() => { try { return JSON.parse(localStorage.getItem('fleet-deliveries') ?? '{}') ?? {} } catch { return {} } })()
+const noteDelivery = (id, at, part) => {
+  const list = deliveries[id] ?? (deliveries[id] = [])
+  let d = list.find(x => x.at === at)
+  if (!d) {
+    d = { at }
+    list.push(d)
+    list.splice(0, Math.max(0, list.length - 12))
+  }
+  Object.assign(d, part)
+  const ids = Object.keys(deliveries)
+  for (const old of ids.slice(0, Math.max(0, ids.length - 60))) delete deliveries[old]
+  try { localStorage.setItem('fleet-deliveries', JSON.stringify(deliveries)) } catch { /* kept until the app closes */ }
+  sheetKey = ''
+}
+const deliveryFor = (id, f) => (deliveries[id] ?? []).find(d => typeof d.text === 'string' && d.text.trim() !== '' && oneLine(String(f.text ?? ''), 400).startsWith(oneLine(d.text, 300).slice(0, 60)) && Math.abs((f.at || d.at) - d.at) < 30 * 60000)
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const howLine = (d, entries, n) => {
+  const at = clock(d.at)
+  if (d.state === 'typed') return `Sent from Fleet at ${at}: typed into its ${d.where || 'terminal'} window, where Claude answers.`
+  const way = d.how === 'pipe' ? 'straight into it' : `as a separate turn${d.typedWhy ? `, because it could not be typed into its terminal (${d.typedWhy})` : ''}`
+  if (d.state === 'sending') return `Sending from Fleet (${at})…`
+  if (d.state === 'running') return `Sent from Fleet at ${at} ${way}. Claude is working on it (${ago(Date.now() - d.at)}).`
+  if (d.state === 'failed') return `Sent from Fleet at ${at} ${way}. It did not go through: ${d.why}`
+  if (d.state === 'stopped') return `Sent from Fleet at ${at} ${way}. You stopped it.`
+  const hasReply = entries.slice(n + 1).some(e => e.who === 'claude' && !e.isNote)
+  return hasReply ? `Sent from Fleet at ${at} ${way}.` : `Sent from Fleet at ${at} ${way}. That turn finished${d.endedAt ? ` at ${clock(d.endedAt)}` : ''} without Claude writing a reply.`
+}
 const renderSheet = now => {
   if (state.open === '') return
   const s = state.sessions.find(x => x.id === state.open)
@@ -3500,7 +3703,10 @@ const renderSheet = now => {
   $('m-folder').textContent = s.cwd || 'unknown'
   $('m-branch').textContent = s.branch || 'none'
   $('m-name').textContent = s.name
-  $('m-app').textContent = s.app === 'this app' ? 'Claude Fleet (started here)' : state.sending.has(s.id) && s.app !== 'terminal' ? 'Claude Fleet (this turn runs from here)' : s.app === 'editor' ? editorName(s) : s.app === 'terminal' ? `Terminal${s.tty ? ` (${s.tty.replace('/dev/', '')})` : ''}` : s.app === 'desktop' ? 'Claude desktop app' : s.app || 'not known'
+  const work = workOf(s)
+  $('m-bg').hidden = work.length === 0
+  $('m-bg').replaceChildren(...(work.length === 0 ? [] : [el('span', 'm-bg-h', 'Running'), ...work.map(w => el('span', 'm-bg-item', `${w.label} · ${ago(Date.now() - w.since)}${w.isBg ? ', in the background' : ''}`))]))
+  $('m-app').textContent = s.isBackground ? `a background session${s.bgName ? ` named ${s.bgName}` : ''}${s.tty ? `, attached in ${termName(s.termApp)}` : ', with no window attached'}` : s.app === 'this app' ? 'Claude Fleet (started here)' : state.sending.has(s.id) && s.app !== 'terminal' ? 'Claude Fleet (this turn runs from here)' : s.app === 'editor' ? editorName(s) : s.app === 'terminal' ? `${s.termApp ? termName(s.termApp) : 'a terminal'}${s.tty ? ` (${s.tty.replace('/dev/', '')})` : ''}` : s.app === 'desktop' ? 'Claude desktop app' : s.app || 'not known'
   $('m-open').textContent = ago(now - s.startedAt)
   const read = threadOf(s)
   // Shell entries go where they happened: before the first message written after them.
@@ -3567,6 +3773,10 @@ const renderSheet = now => {
       const row = el('span', 'fail-row')
       row.append(again, retry, fresh, drop)
       li.append(el('span', 'fail-why', `Not delivered: ${f.failed}`), row)
+    }
+    if (f.who === 'you' && !f.failed) {
+      const d = deliveryFor(s.id, f)
+      if (d) li.append(el('span', 'sent-how', howLine(d, found.entries, n)))
     }
     if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
       const copy = el('button', 'md-copy msg-copy', 'Copy')
@@ -3749,10 +3959,12 @@ const makeCol = (s, index) => {
   const stateWord = el('b')
   const since = el('span')
   const where = el('span', 'card-app')
+  const bg = el('div', 'card-bg')
+  bg.hidden = true
   stateRow.append(el('span', 'dot'), stateWord, since, where)
   const branch = el('div', 'card-branch')
   const feed = el('ol', 'feed')
-  card.append(top, stateRow, branch, feed)
+  card.append(top, stateRow, branch, bg, feed)
   wrap.append(card)
 
   card.addEventListener('pointerdown', e => armDrag(e, s.id))
@@ -3787,7 +3999,7 @@ const makeCol = (s, index) => {
     syncFlow()
   })
   $('fleet').append(wrap)
-  return { wrap, card, key, name, stateWord, since, where, branch, feed, feedKey: null }
+  return { wrap, card, key, name, stateWord, since, where, branch, bg, feed, feedKey: null }
 }
 
 const setHero = (s, now) => {
@@ -3826,7 +4038,7 @@ const render = () => {
 const renderNow = () => {
   const all = state.sessions
   const sessions = shown()
-  if (state.mode === 'live' && scopeNow() === '') keepMulti(sessions.map(s => s.id))
+  if (state.mode === 'live') keepMulti(sessions.map(s => s.id))
   const now = Date.now()
   const live = sessions.filter(s => s.tone !== 'unknown').length
   const count = tone => sessions.filter(s => s.tone === tone).length
@@ -3872,6 +4084,10 @@ const renderNow = () => {
     c.since.textContent = s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
     c.where.textContent = s.blocked && routeOf(s) === 'turn' ? `Cannot be written to from here: ${s.blocked}.` : ''
     c.where.classList.toggle('card-blocked', Boolean(s.blocked))
+    const work = workOf(s)
+    const workLine = work.length === 0 ? '' : `${work.some(w => w.isBg) ? 'In the background' : 'Running now'}: ${work[0].label} · ${ago(now - work[0].since)}${work.length > 1 ? ` · and ${work.length - 1} more` : ''}`
+    if (c.bg.textContent !== workLine) c.bg.textContent = workLine
+    c.bg.hidden = workLine === ''
     c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
@@ -3994,18 +4210,25 @@ const renderNow = () => {
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
   const isBlocked = Boolean(target?.blocked) && route === 'turn' && state.mode === 'live'
   const limited = target && route === 'turn' && state.mode === 'live' && !isShell ? limitOf(pickOf(target.id).model || target.model) : null
-  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && route === 'turn' && (isBusy || isBlocked))
+  const isUnreachable = Boolean(target) && cannotReach(target) && !isShell
+  $('open-attach').hidden = !(isUnreachable && target.isBackground && !target.tty) || extra.length > 0 || !/Mac/i.test(navigator.platform)
+  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBusy || isBlocked)) || isUnreachable))
   $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : isBlocked && extra.length === 0 ? `${target.project} cannot be written to from here: ${target.blocked}. Start a new session for this work instead.`
+    : isUnreachable && extra.length === 0 ? (target.isBackground
+      ? `${target.project} runs in the background (claude --bg), and Claude Code lets nothing else write to it. Press "Open in Terminal" to attach a window to it; messages from here are then typed into that window.`
+      : target.tty ? `Nothing has been said in ${target.project} yet, and Fleet cannot type into ${termName(target.termApp)}, so a message from here cannot reach it. Write its first message in its own window; then Fleet can carry it on.`
+        : `Nothing has been said in ${target.project} yet, so Claude Code has no conversation to carry on from here. Write its first message in its own window, or start a new session from here.`)
     : limited && extra.length === 0 ? `${MODEL_NAMES[limited.family]} is used up${limited.until ? ` until ${limited.until}` : ''}, so a message to ${target.project} on it would not go through. Pick another model below.`
     : state.note || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
     : state.mode === 'live'
     ? !target ? ''
       : target.owned ? `${target.project} was started here, so your message goes straight into it and it asks you here when it needs permission.`
       : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
-      : target.tty ? `Typed straight into ${target.project}'s terminal, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
+      : target.tty && canTypeInto(target) ? `Typed straight into ${target.project}'s ${target.isBackground ? 'attached window' : 'terminal'}, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
+      : target.tty ? `Fleet cannot type into ${termName(target.termApp)}, so a message runs as a separate turn from here, and that window will not show it.`
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : target.app === 'editor' ? `Runs from here: the reply shows here and Claude asks you here for permission. ${editorName(target)} shows this exchange after you reopen the conversation there.`
       : `Runs as one more turn of ${target.project}. If Claude needs your permission, it asks here. Its own window shows the exchange only after it is reopened.`
@@ -4614,6 +4837,14 @@ const drawTo = () => {
     row('Every card on screen', `${cards.length} sessions`, picked.size === cards.length, toggleEveryone),
     ...cards.map(s => row(oneLine(nameOf(s), 60), [s.project, LOOK[s.tone].label].join(', '), picked.has(s.id), () => toggleAlso(s.id))))
 }
+$('open-attach').addEventListener('click', async () => {
+  const target = state.sessions.find(s => s.id === state.selected)
+  if (!target || !state.ops?.openAttach) return
+  const isOpen = await state.ops.openAttach(target).catch(() => false)
+  state.note = isOpen ? `A Terminal window is opening, attached to ${target.project}. Once it is there, messages from here are typed into it.` : `Could not open a Terminal window. In a terminal, run: claude attach ${target.id.slice(0, 8)}`
+  render()
+  setTimeout(() => state.rescan?.(), 2500)
+})
 $('more').addEventListener('click', () => {
   toMenu.hidden = !toMenu.hidden
   if (!toMenu.hidden) { hideMenu(); drawTo() }
@@ -4690,7 +4921,7 @@ promptBox.addEventListener('keydown', e => {
   }
 })
 // A session that is working and can only be reached by running a turn of it cannot take a message yet.
-const canTake = s => !(state.mode === 'live' && (s.tone === 'working' || s.tone === 'shell' || s.blocked) && routeOf(s) === 'turn')
+const canTake = s => !(state.mode === 'live' && (((s.tone === 'working' || s.tone === 'shell' || s.blocked) && routeOf(s) === 'turn') || cannotReach(s)))
 // Sends one message to one live session, by whichever route reaches it. With several recipients the notes about
 // routes are left out; the bar says once who got it.
 const deliver = (target, text, isOneOfMany) => {
@@ -4698,7 +4929,9 @@ const deliver = (target, text, isOneOfMany) => {
   const message = withShellNotes(id, text)
   const echo = { who: 'you', text, at: Date.now() }
   justSaid.set(id, [...(justSaid.get(id) ?? []).filter(m => !m.failed), echo])
+  noteDelivery(id, echo.at, { text: oneLine(text, 300), how: routeOf(target), state: 'sending' })
   const runTurn = (why, turn, typedWhy = '') => {
+    noteDelivery(id, echo.at, { how: target.owned ? 'pipe' : 'turn', state: 'running', typedWhy })
     state.sending.add(id)
     target.tone = 'working'
     if (why || !isOneOfMany) state.note = why || `Sent to ${project}. Its reply will show on its card.`
@@ -4714,9 +4947,10 @@ const deliver = (target, text, isOneOfMany) => {
         // a message that did not get through says so under itself, and stays until it is sent again or dismissed
         // when typing into its terminal failed first, both reasons are said
         if (!sent.ok && typedWhy) state.note = `${project} could not take the message: it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text}`
+        noteDelivery(id, echo.at, sent.ok ? { state: sent.text === 'Stopped.' ? 'stopped' : 'done', endedAt: Date.now() } : { state: 'failed', endedAt: Date.now(), why: typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given' })
         if (!sent.ok) { echo.failed = typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given'; echo.retryModel = why.model ?? ''; sheetKey = ''; noteProblem('send', sent.text || 'no reason was given', `${target.app || 'session'}, ${routeOf(target)}`) }
       },
-      error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) },
+      error => { noteDelivery(id, echo.at, { state: 'failed', endedAt: Date.now(), why: String(error?.message ?? error) }); state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) },
     ).finally(() => settleTurn(id))
   }
   // a session this app started is still open on its own pipe: the message goes straight into it
@@ -4727,11 +4961,15 @@ const deliver = (target, text, isOneOfMany) => {
   const asTurn = (why, typedWhy = '') => runTurn(
     why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
     // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-    () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message, pickOf(id)) : sent)),
+    () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported
+      ? state.ops.sendTo(target, message, pickOf(id)).then(plain => (plain.ok || !sent.text || plain.text.includes(sent.text) || sent.text.startsWith('Claude Code stopped before') ? plain : { ...plain, text: `${plain.text} (first try: ${sent.text})` }))
+      : sent)),
     typedWhy,
   )
-  if (!target.tty) {
-    asTurn('')
+  if (routeOf(target) !== 'typed') {
+    // a terminal Fleet cannot type into: say so, and run it from here
+    const why = target.tty ? `Fleet cannot type into ${termName(target.termApp)}` : ''
+    asTurn(why ? `${why}.` : '', why)
     return
   }
   // A session in a terminal gets the message typed into that terminal: it lands in the live session.
@@ -4741,6 +4979,7 @@ const deliver = (target, text, isOneOfMany) => {
   }
   state.ops.typeInto(target, message).then(typed => {
     if (!typed.ok) return asTurn(`Could not type into ${project}'s terminal: ${typed.why}.`, typed.why)
+    noteDelivery(id, echo.at, { state: 'typed', where: typed.where })
     if (!isOneOfMany) state.note = `Typed into ${project}'s ${typed.where} window. It shows there, and here as the session works.`
     render()
     setTimeout(() => state.rescan?.(), 1500)

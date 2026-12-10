@@ -92,6 +92,11 @@ process.stdin.on('data', chunk => {
       out({ type: 'result', subtype: 'success', is_error: true, result: limit, session_id: id })
       continue
     }
+    if (text.includes('NO-REPLY')) {
+      // ends the turn without a word, as a turn can when it is cut short
+      out({ type: 'result', subtype: 'success', is_error: false, session_id: id })
+      continue
+    }
     if (text.includes('NEEDS-PERMISSION')) {
       pending = text
       out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })

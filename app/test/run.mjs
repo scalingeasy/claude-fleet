@@ -175,7 +175,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -338,6 +338,18 @@ const live = async () => {
     await page.keyboard.press('Escape')
     await sleep(700)
 
+    // what came of a message is said under it
+    await pick('Write the launch post')
+    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await send('NO-REPLY check')
+    await until(() => logged().find(r => r.event === 'message' && r.text === 'NO-REPLY check'), 10000)
+    await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
+    const howNote = await until(async () => { const t = await text('#thread'); return /Sent from Fleet at .+ as a separate turn\. That turn finished .*without Claude writing a reply/.test(t) ? t : null }, 15000)
+    check('live: a message that got no reply says so under it', Boolean(howNote), (await text('#thread')).slice(-300))
+    check('live: a message that was answered says how it was sent', /Sent from Fleet at .+ as a separate turn\.\s/.test(howNote ?? ''))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+
     // a turn Claude Code refuses: the reason is plain, it is logged, and the message can start a new session
     await pick('Tidy the install guide')
     await until(async () => !(await page.locator('#send').isDisabled()), 30000)
@@ -406,9 +418,107 @@ const live = async () => {
     await page.keyboard.press('Escape')
     await sleep(700)
     await freshCard.locator('.card').click()
-    await send('Hello there')
-    const freshWhy = await until(async () => { const note = await text('#bar-note'); return /could not take the message/.test(note) ? note : null }, 30000)
-    check(`live: writing to it from here says nothing is saved yet${hasScript ? ', after why typing failed' : ''}`, Boolean(freshWhy) && freshWhy.includes('nothing saved for this session yet') && !freshWhy.includes('no longer on this computer') && (!hasScript || freshWhy.includes('could not be typed into its terminal (its window was not found') || freshWhy.includes('could not be typed into its terminal (its terminal is not one')), freshWhy)
+    if (hasScript) {
+      await send('Hello there')
+      const freshWhy = await until(async () => { const note = await text('#bar-note'); return /could not take the message/.test(note) ? note : null }, 30000)
+      check('live: writing to it from here says nothing is saved yet, after why typing failed', Boolean(freshWhy) && freshWhy.includes('nothing saved for this session yet') && !freshWhy.includes('no longer on this computer') && freshWhy.includes('could not be typed into its terminal (its terminal is not one'), freshWhy)
+    } else {
+      const blocked = await until(async () => (await page.locator('#send').isDisabled()) && /Nothing has been said in brandnew yet/.test(await text('#bar-note')), 15000)
+      check('live: with nothing said in it and no terminal, it cannot be written to from here, and the bar says why', Boolean(blocked), await text('#bar-note'))
+    }
+
+    // work running in the background: on its card and in its conversation view, until it ends
+    const jobDir = path.join(home, 'work', 'jobs-app')
+    fs.mkdirSync(jobDir, { recursive: true })
+    const jobFile = path.join(home, '.claude', 'projects', slug(jobDir), `${ID.job}.jsonl`)
+    fs.mkdirSync(path.dirname(jobFile), { recursive: true })
+    const jobStart = new Date(Date.now() - 120000).toISOString()
+    fs.writeFileSync(jobFile, [
+      { parentUuid: null, type: 'user', message: { role: 'user', content: 'Run the full test suite and report' }, uuid: 'j-u1' },
+      { parentUuid: 'j-u1', type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'tool_use', id: 'toolu_bg1', name: 'Bash', input: { command: 'npm run test:all', description: 'Full app test suite', run_in_background: true } }] }, uuid: 'j-a1' },
+      { parentUuid: 'j-a1', type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_bg1', content: 'Command running in background with ID: bash_7' }] }, uuid: 'j-u2' },
+      { parentUuid: 'j-u2', type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The suite is running. I will report when it finishes.' }] }, uuid: 'j-a2' },
+    ].map(row => JSON.stringify({ parentUuid: row.parentUuid, isSidechain: false, cwd: jobDir, sessionId: ID.job, ...row, timestamp: jobStart })).join('\n') + '\n')
+    // the session's process, with the suite's shell under it the way Claude Code starts one
+    const snapshot = path.join(home, '.claude', 'shell-snapshots', 'snapshot-bash-1.sh')
+    const jobProc = spawn('bash', ['-c', `( exec -a "bash -c source ${snapshot} && eval 'npm run test:all' < /dev/null" sleep 904 ) & exec -a sleep sleep 900`], { cwd: jobDir, detached: true, stdio: 'ignore' })
+    kids.push(jobProc)
+    register('job', jobProc.pid, 'cli', 'jobs-app')
+    const jobCard = page.locator('.cardwrap', { hasText: 'Run the full test suite' })
+    const jobText = async () => ((await jobCard.count()) === 1 ? jobCard.innerText() : 'no card')
+    const bgLine = await until(async () => /In the background: Full app test suite · \d/.test(await jobText()), 30000)
+    check('live: work running in the background shows on its card', Boolean(bgLine), await jobText())
+    await jobCard.locator('.card').dblclick()
+    const bgSheet = await until(async () => /Running\s*Full app test suite · .*in the background/.test(await text('#m-bg')), 10000)
+    check('live: and in its conversation view', Boolean(bgSheet), await text('#m-bg'))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+    fs.appendFileSync(jobFile, `${JSON.stringify({ parentUuid: 'j-a2', isSidechain: false, cwd: jobDir, sessionId: ID.job, type: 'user', isMeta: true, message: { role: 'user', content: '<task-notification>\n<task-id>bash_7</task-id>\n<tool-use-id>toolu_bg1</tool-use-id>\n<status>completed</status>\n<summary>Background command "Full app test suite" completed (exit code 0)</summary>\n</task-notification>' }, uuid: 'j-u3', timestamp: new Date().toISOString() })}\n`)
+    spawnSync('pkill', ['-f', 'snapshot-bash-1.sh'])
+    const bgGone = await until(async () => { const t = await jobText(); return t !== 'no card' && !/In the background|Running now/.test(t) }, 30000)
+    check('live: and it goes away once it has ended', Boolean(bgGone), await jobText())
+
+    // a background session (claude --bg): nothing else may write to it until a window is attached to it
+    const bgDir = path.join(home, 'work', 'bg-app')
+    transcript('bgs', 'Watch the deploy', 'Watching the deploy.', 'bg-app')
+    const bgPid = idle(bgDir)
+    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${bgPid}.json`), JSON.stringify({ pid: bgPid, sessionId: ID.bgs, cwd: bgDir, status: 'idle', kind: 'bg', name: 'deploy watch', startedAt: Date.now(), statusUpdatedAt: Date.now(), entrypoint: 'cli' }))
+    const bgCard = page.locator('.cardwrap', { hasText: 'Watch the deploy' })
+    await until(async () => (await bgCard.count()) === 1, 30000)
+    await bgCard.locator('.card').click()
+    const bgNote = await until(async () => (await page.locator('#send').isDisabled()) && /runs in the background \(claude --bg\)/.test(await text('#bar-note')), 15000)
+    check('live: a background session cannot be written to until a window is attached, and the bar says so', Boolean(bgNote), await text('#bar-note'))
+    if (hasTmux) {
+      const attachedFile = path.join(home, 'attached.log')
+      spawnSync('tmux', ['new-session', '-d', '-s', 'fleet-attach', `bash -c "exec -a claude bash -c 'cat > ${attachedFile}' attach ${ID.bgs.slice(0, 8)}"`], { env: tmuxEnv })
+      const canSend = await until(async () => !(await page.locator('#send').isDisabled()), 20000)
+      check('live: once a window is attached to it, it can be written to', Boolean(canSend), await text('#bar-note'))
+      await send('Is the deploy done?')
+      const throughWindow = await until(() => fs.existsSync(attachedFile) && fs.readFileSync(attachedFile, 'utf8').includes('Is the deploy done?'), 10000)
+      check('live: and a message is typed into that window', Boolean(throughWindow))
+    }
+
+    if (hasScript) {
+      // a session in VS Code's own terminal: Fleet cannot type there, and with nothing said yet it cannot reach it
+      const vsDir = path.join(home, 'work', 'vsterm-app')
+      fs.mkdirSync(vsDir, { recursive: true })
+      kids.push(spawn('bash', ['-c', `exec -a "Code Helper (Plugin)" bash -c "script -qfc 'exec -a claude sleep 905' /dev/null; true"`], { cwd: vsDir, detached: true, stdio: 'ignore', env: { ...process.env, SHELL: '/bin/bash' } }))
+      const vsPid = Number(await until(() => spawnSync('pgrep', ['-f', '^claude 905$'], { encoding: 'utf8' }).stdout.trim().split('\n')[0] || null, 5000))
+      register('vsterm', vsPid, 'cli', 'vsterm-app')
+      const vsCard = page.locator('.cardwrap', { hasText: 'vsterm-app' })
+      await until(async () => (await vsCard.count()) === 1, 30000)
+      await vsCard.locator('.card').click()
+      const vsNote = await until(async () => (await page.locator('#send').isDisabled()) && /cannot type into VS Code's terminal/.test(await text('#bar-note')), 15000)
+      check("live: a session in VS Code's terminal with nothing said yet is flagged before you write", Boolean(vsNote), await text('#bar-note'))
+    }
+
+    // cards: only sessions working or finished lately; closing one never brings up another
+    const manyDir = path.join(home, 'work', 'many-app')
+    const twoHoursAgo = Date.now() - 2 * 3600000
+    for (const [name, ask, isOld] of [['many1', 'Old idle task one', true], ['many2', 'Old idle task two', true], ['many3', 'Fresh task three', false]]) {
+      const cwd = transcript(name, ask, 'Done.', 'many-app')
+      const file = path.join(home, '.claude', 'projects', slug(cwd), `${ID[name]}.jsonl`)
+      if (isOld) fs.utimesSync(file, new Date(twoHoursAgo), new Date(twoHoursAgo))
+      const pid = idle(manyDir)
+      fs.writeFileSync(path.join(home, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID[name], cwd, status: 'idle', startedAt: isOld ? twoHoursAgo : Date.now(), statusUpdatedAt: isOld ? twoHoursAgo : Date.now(), entrypoint: 'cli' }))
+    }
+    const cardFor = ask => page.locator('.cardwrap', { hasText: ask })
+    const freshShown = await until(async () => (await cardFor('Fresh task three').count()) === 1, 30000)
+    await sleep(3500)
+    check('live: a session finished lately gets a card, old idle ones do not', Boolean(freshShown) && (await cardFor('Old idle task').count()) === 0, `${await cardFor('Old idle task').count()} old cards`)
+    await cardFor('Fresh task three').locator('[aria-label^="Close the"]').click({ force: true })
+    await sleep(4000)
+    check('live: closing a card brings up no other', (await cardFor('Fresh task three').count()) === 0 && (await cardFor('Old idle task').count()) === 0, `${await cardFor('Old idle task').count()} old cards`)
+
+    // what came of each message survives the app reloading
+    await page.reload()
+    await page.waitForSelector('.cardwrap', { timeout: 20000 })
+    await sleep(3500)
+    await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
+    const kept = await until(async () => /without Claude writing a reply/.test(await text('#thread')), 15000)
+    check('live: what came of a message still shows after the app reloads', Boolean(kept), (await text('#thread')).slice(-200))
+    await page.keyboard.press('Escape')
+    await sleep(700)
 
     // the report
     await page.click('[data-tool="doctor"]')
