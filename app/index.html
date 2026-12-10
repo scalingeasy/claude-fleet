@@ -600,6 +600,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .m-bg[hidden] { display: none; }
 .m-bg-h { font-weight: 600; color: var(--work); }
 .m-bg-item { color: var(--ink); }
+.msg-time { display: block; margin-top: 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sent-how { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
 .side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
@@ -3670,6 +3671,12 @@ const noteDelivery = (id, at, part) => {
 }
 const deliveryFor = (id, f) => (deliveries[id] ?? []).find(d => typeof d.text === 'string' && d.text.trim() !== '' && oneLine(String(f.text ?? ''), 400).startsWith(oneLine(d.text, 300).slice(0, 60)) && Math.abs((f.at || d.at) - d.at) < 30 * 60000)
 const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+// When a message was written: the time for today's, the date as well for older ones.
+const stamp = ms => {
+  const when = new Date(ms)
+  const isToday = when.toDateString() === new Date().toDateString()
+  return isToday ? clock(ms) : `${when.toLocaleDateString([], { day: 'numeric', month: 'short', ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${clock(ms)}`
+}
 const howLine = (d, entries, n) => {
   const at = clock(d.at)
   if (d.state === 'typed') return `Sent from Fleet at ${at}: typed into its ${d.where || 'terminal'} window, where Claude answers.`
@@ -3773,6 +3780,12 @@ const renderSheet = now => {
       const row = el('span', 'fail-row')
       row.append(again, retry, fresh, drop)
       li.append(el('span', 'fail-why', `Not delivered: ${f.failed}`), row)
+    }
+    if ((f.who === 'you' || f.who === 'claude') && f.at > 0) {
+      const time = el('time', 'msg-time', stamp(f.at))
+      time.dateTime = new Date(f.at).toISOString()
+      time.title = new Date(f.at).toLocaleString()
+      li.append(time)
     }
     if (f.who === 'you' && !f.failed) {
       const d = deliveryFor(s.id, f)

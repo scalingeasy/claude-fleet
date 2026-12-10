@@ -347,6 +347,7 @@ const live = async () => {
     await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
     const howNote = await until(async () => { const t = await text('#thread'); return /Sent from Fleet at .+ as a separate turn\. That turn finished .*without Claude writing a reply/.test(t) ? t : null }, 15000)
     check('live: a message that got no reply says so under it', Boolean(howNote), (await text('#thread')).slice(-300))
+    check('live: every message carries the time it was written', (await page.locator('#thread li.you time.msg-time, #thread li.claude time.msg-time').count()) >= 2 && /\d{1,2}:\d\d/.test(await page.locator('#thread time.msg-time').first().innerText()), await page.locator('#thread time.msg-time').first().innerText().catch(() => 'none'))
     check('live: a message that was answered says how it was sent', /Sent from Fleet at .+ as a separate turn\.\s/.test(howNote ?? ''))
     await page.keyboard.press('Escape')
     await sleep(700)
