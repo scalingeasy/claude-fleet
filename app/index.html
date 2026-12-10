@@ -584,6 +584,16 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
   color-scheme: dark;
 }
 .seg.pick { flex-wrap: wrap; border-radius: 18px; }
+/* Moving a card by hand: the card follows the pointer, the others slide out of its way. Only transforms move. */
+.fleet.dragging .cardwrap { animation: none; transition: transform .26s var(--ease); }
+.fleet.dragging .cardwrap[data-drag="me"] { transition: none; z-index: 5; will-change: transform; }
+.fleet.dragging .cardwrap[data-drag="drop"] { transition: transform .2s var(--ease); z-index: 5; }
+.fleet.dragging .cardwrap[data-drag] .card { --lift: -6px; --grow: 1.03; border-color: var(--app, var(--sun)); box-shadow: inset 0 1px 0 var(--edge), 0 30px 50px -18px var(--shade), 0 0 0 1px color-mix(in srgb, var(--app, var(--sun)) 50%, transparent); }
+.fleet.dragging .card { cursor: grabbing; }
+.fleet.dragging .card::before { opacity: 0; }
+.fleet.settling .cardwrap { transition: none !important; }
+.stage.dragging { scroll-snap-type: none; }
+body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 .side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
 .side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
 .side-find-note { color: var(--muted); font-size: 11.5px; padding: 0 4px; }
@@ -789,6 +799,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
           <li><kbd><span class="mod"></span>K</kbd> search</li>
           <li><kbd><span class="mod"></span>1</kbd> to <kbd><span class="mod"></span>9</kbd> go to that card, even while typing</li>
           <li><kbd><span class="mod"></span>N</kbd> new session</li>
+          <li><kbd><span class="mod"></span>Shift ←</kbd> <kbd><span class="mod"></span>Shift →</kbd> move the selected card left or right. You can also drag any card to a new place.</li>
           <li><kbd><span class="mod"></span>Shift A</kbd> send to every card on screen, or back to one</li>
           <li><kbd><span class="mod"></span>/</kbd> this help</li>
           <li><kbd>Esc</kbd> close what is open</li>
@@ -2448,7 +2459,20 @@ const scoped = list => (scopeNow() === '' ? list : list.filter(s => s.project ==
 const isActive = s => s.tone === 'working' || s.tone === 'attention' || s.tone === 'shell'
 const multiExtra = new Set()
 const MULTI_PER_APP = 2
-const shown = () => {
+// Cards stay where the person put them: the order they were dragged into is kept, and new cards join at the end.
+const cardOrder = readList('fleet-card-order')
+const byHand = list => {
+  if (cardOrder.length === 0) return list
+  const place = new Map(cardOrder.map((id, i) => [id, i]))
+  return list.map((s, i) => [s, place.get(s.id) ?? cardOrder.length + i]).sort((x, y) => x[1] - y[1]).map(pair => pair[0])
+}
+const keepOrder = ids => {
+  const seen = new Set(ids)
+  cardOrder.splice(0, cardOrder.length, ...ids, ...cardOrder.filter(id => !seen.has(id)).slice(0, 300))
+  try { localStorage.setItem('fleet-card-order', JSON.stringify(cardOrder)) } catch { /* kept until the app closes */ }
+}
+const shown = () => byHand(shownUnordered())
+const shownUnordered = () => {
   const open = scoped(state.sessions).filter(s => !hidden.has(s.id))
   if (scopeNow() !== '') return open
   const taken = new Map()
@@ -3466,6 +3490,124 @@ const makeIsle = s => {
   return { btn, label, fill }
 }
 
+// ---------- moving cards by hand ----------
+// Press a card and pull: after a few pixels it lifts and follows the pointer, and the cards it passes slide into
+// the gap. Letting go drops it there and the order is kept. Everything moves by transform alone, once per frame,
+// so nothing is laid out again until the drop. Esc puts it back.
+let drag = null
+let draggedAt = 0
+const armDrag = (e, id) => {
+  if (drag || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || state.mode === 'gate') return
+  if (e.target.closest('button, a, input, textarea, select')) return
+  const c = cols.get(id)
+  if (!c || shown().length < 2) return
+  drag = { id, c, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, isOn: false, frame: 0 }
+  c.card.addEventListener('pointermove', onDragMove)
+  c.card.addEventListener('pointerup', onDragUp)
+  c.card.addEventListener('pointercancel', onDragCancel)
+}
+const disarmDrag = () => {
+  const { c, pointer, frame } = drag
+  cancelAnimationFrame(frame)
+  c.card.removeEventListener('pointermove', onDragMove)
+  c.card.removeEventListener('pointerup', onDragUp)
+  c.card.removeEventListener('pointercancel', onDragCancel)
+  try { c.card.releasePointerCapture(pointer) } catch { /* not held */ }
+}
+const onDragMove = e => {
+  if (!drag || e.pointerId !== drag.pointer) return
+  drag.x = e.clientX
+  drag.y = e.clientY
+  if (drag.isOn || Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 7) return
+  // it has been pulled far enough: lift it
+  const ids = shown().map(s => s.id)
+  const lefts = ids.map(id => cols.get(id)?.wrap.getBoundingClientRect().left ?? 0)
+  Object.assign(drag, {
+    isOn: true, ids, order: ids.join(' '), from: ids.indexOf(drag.id), to: ids.indexOf(drag.id),
+    slot: lefts.length > 1 ? lefts[1] - lefts[0] : drag.c.wrap.offsetWidth, scroll0: $('stage').scrollLeft, box: $('stage').getBoundingClientRect(),
+  })
+  try { drag.c.card.setPointerCapture(drag.pointer) } catch { /* moves still arrive while over the card */ }
+  getSelection()?.removeAllRanges()
+  drag.c.wrap.dataset.drag = 'me'
+  $('fleet').classList.add('dragging')
+  $('stage').classList.add('dragging')
+  document.body.classList.add('card-dragging')
+  drag.frame = requestAnimationFrame(dragFrame)
+}
+const dragFrame = () => {
+  if (!drag?.isOn) return
+  const stage = $('stage')
+  // near an edge the row scrolls under the card
+  const edge = 70
+  const pull = drag.x < drag.box.left + edge ? -(drag.box.left + edge - drag.x) : drag.x > drag.box.right - edge ? drag.x - (drag.box.right - edge) : 0
+  if (pull !== 0) stage.scrollLeft += Math.max(-22, Math.min(22, pull * .3))
+  const dx = drag.x - drag.x0 + stage.scrollLeft - drag.scroll0
+  const dy = Math.max(-28, Math.min(28, (drag.y - drag.y0) * .35))
+  drag.c.wrap.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
+  const to = Math.max(0, Math.min(drag.ids.length - 1, drag.from + Math.round(dx / drag.slot)))
+  if (to !== drag.to) {
+    drag.to = to
+    slideOthers()
+  }
+  drag.frame = requestAnimationFrame(dragFrame)
+}
+const slideOthers = () => {
+  const { ids, from, to, slot } = drag
+  ids.forEach((id, i) => {
+    if (i === from) return
+    const shift = from < to && i > from && i <= to ? -slot : to < from && i >= to && i < from ? slot : 0
+    const wrap = cols.get(id)?.wrap
+    if (wrap) wrap.style.transform = shift === 0 ? '' : `translate3d(${shift}px, 0, 0)`
+  })
+}
+// isKept: drop it where it is; otherwise it goes back. isNow: no gliding into place, the cards changed under it.
+const endDrag = (isKept, isNow = false) => {
+  const d = drag
+  if (!d) return
+  disarmDrag()
+  if (!d.isOn) { drag = null; return }
+  draggedAt = performance.now()
+  if (!isKept) { d.to = d.from; slideOthers() }
+  const settle = () => {
+    if (drag !== d) return
+    drag = null
+    const fleet = $('fleet')
+    fleet.classList.add('settling')
+    for (const id of d.ids) { const wrap = cols.get(id)?.wrap; if (wrap) wrap.style.transform = '' }
+    delete d.c.wrap.dataset.drag
+    fleet.classList.remove('dragging')
+    $('stage').classList.remove('dragging')
+    document.body.classList.remove('card-dragging')
+    if (isKept && d.to !== d.from && !isNow) {
+      const ids = d.ids.slice()
+      ids.splice(d.to, 0, ...ids.splice(d.from, 1))
+      keepOrder(ids)
+      // the cards are already where the new order puts them: nothing should glide again
+      lastOrder = shown().map(s => s.id).join(' ')
+      render()
+    }
+    void fleet.offsetWidth
+    requestAnimationFrame(() => fleet.classList.remove('settling'))
+  }
+  if (isNow || still.matches) { settle(); return }
+  d.c.wrap.dataset.drag = 'drop'
+  d.c.wrap.style.transform = `translate3d(${(d.to - d.from) * d.slot}px, 0, 0)`
+  setTimeout(settle, 220)
+}
+const onDragUp = e => { if (drag && e.pointerId === drag.pointer) endDrag(true) }
+const onDragCancel = e => { if (drag && e.pointerId === drag.pointer) endDrag(false) }
+// The same by keyboard: the selected card one place left or right.
+const nudgeCard = step => {
+  const ids = shown().map(s => s.id)
+  const from = ids.indexOf(state.selected)
+  const to = from + step
+  if (from < 0 || to < 0 || to >= ids.length) return
+  ids.splice(to, 0, ...ids.splice(from, 1))
+  keepOrder(ids)
+  render()
+  cols.get(state.selected)?.wrap.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: still.matches ? 'auto' : 'smooth' })
+}
+
 const makeCol = (s, index) => {
   const wrap = el('div', 'cardwrap')
   wrap.style.animationDelay = `${60 + index * 45}ms`
@@ -3500,19 +3642,21 @@ const makeCol = (s, index) => {
   card.append(top, stateRow, branch, feed)
   wrap.append(card)
 
+  card.addEventListener('pointerdown', e => armDrag(e, s.id))
   card.addEventListener('click', e => {
+    if (performance.now() - draggedAt < 400) return
     if ((e.metaKey || e.ctrlKey) && state.selected !== '') toggleAlso(s.id)
     else select(s.id)
     promptBox.focus()
   })
-  card.addEventListener('dblclick', () => openSheet(s.id))
+  card.addEventListener('dblclick', () => { if (performance.now() - draggedAt > 400) openSheet(s.id) })
   card.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return
     e.preventDefault()
     select(s.id)
     promptBox.focus()
   })
-  card.addEventListener('pointerenter', () => { hovered = s.id; setSpot(s.id) })
+  card.addEventListener('pointerenter', () => { if (drag?.isOn) return; hovered = s.id; setSpot(s.id) })
   let box = null
   let frame = 0
   card.addEventListener('pointerenter', () => { box = card.getBoundingClientRect() })
@@ -3591,6 +3735,7 @@ const renderNow = () => {
     cols.delete(id)
     isles.delete(id)
   }
+  if (drag?.isOn && drag.order !== sessions.map(s => s.id).join(' ')) endDrag(false, true)
   const tall = still.matches ? null : new Map([...cols].map(([id, c]) => [id, c.card.offsetHeight]))
   const order = sessions.map(s => s.id).join(' ')
   const isMoved = order !== lastOrder && lastOrder !== ''
@@ -4540,6 +4685,11 @@ $('bar').addEventListener('submit', e => {
 const isMac = /Mac|iPhone|iPad/i.test(navigator.platform)
 for (const key of document.querySelectorAll('.mod')) key.textContent = isMac ? '⌘' : 'Ctrl '
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && drag?.isOn) {
+    e.preventDefault()
+    endDrag(false)
+    return
+  }
   if (e.key === 'Escape' && !toMenu.hidden) {
     e.preventDefault()
     toMenu.hidden = true
@@ -4556,6 +4706,7 @@ document.addEventListener('keydown', e => {
     } : !e.shiftKey && key === 'k' ? focusFind
       : !e.shiftKey && key === 'n' ? () => { if (state.tool !== 'new') openTool('new') }
       : !e.shiftKey && key === '/' ? () => openTool('help')
+      : e.shiftKey && (key === 'arrowleft' || key === 'arrowright') && !state.tool && !state.open && !(e.target.matches?.('input, textarea') && e.target.value !== '') ? () => nudgeCard(key === 'arrowleft' ? -1 : 1)
       : e.shiftKey && key === 'a' ? () => { if (!state.tool && shown().length > 1) { toggleEveryone(); promptBox.focus() } }
       : null
     if (job) {
