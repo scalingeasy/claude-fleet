@@ -772,6 +772,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>Cards stay</b> until you close them. If the editor or terminal a session ran in is closed, its card stays and says "not running now", and a message from here carries the session on.</li>
+          <li><b>A model used up?</b> Pick another model under the message box, or press <b>Send again with…</b> under the message that did not go through.</li>
           <li><b>Attach</b> press the paperclip, paste a screenshot, or drop a file on the window. Fleet saves a copy and tells Claude where it is.</li>
         </ul>
         <div class="md-table-wrap"><table class="md-table">
@@ -962,6 +964,38 @@ const applyTheme = name => {
 try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system look */ }
 // What went wrong lately: a part of the page that broke, or a message that could not be delivered. Kept so
 // "Report a problem" can say it. It never holds a message's text, only the reason and where it happened.
+// What Claude Code says when a model's allowance, or the plan's limit, is used up, said plainly with the model
+// to use instead. Any other reason passes through as it is.
+const MODEL_NAMES = { fable: 'Fable', mythos: 'Mythos', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }
+const familyOf = model => /(fable|mythos|opus|sonnet|haiku)/i.exec(String(model ?? ''))?.[1].toLowerCase() ?? ''
+const plainWhy = raw => {
+  const text = String(raw ?? '')
+  if (!/hit your\b[^.]*\blimit|usage limit|limit reached/i.test(text)) return { text }
+  const family = familyOf(/hit your (\w+) limit/i.exec(text)?.[1] ?? /(\w+)(?: weekly| daily)? limit reached/i.exec(text)?.[1] ?? '')
+  const epoch = Number(/\|(\d{10})\b/.exec(text)?.[1] ?? 0)
+  const until = epoch > 0
+    ? new Date(epoch * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+    : (/\bresets\s+(.+?)(?=\.\s|\.$|\s[·∙|]|$)/i.exec(text)?.[1] ?? '').trim()
+  if (family) {
+    const model = family === 'opus' ? 'sonnet' : 'opus'
+    return { text: `your ${MODEL_NAMES[family]} allowance is used up${until ? ` until ${until}` : ' for now'}. Pick another model, such as ${MODEL_NAMES[model]}, under the message box and send again.`, family, until, model }
+  }
+  return { text: `your Claude plan's usage limit is reached${until ? ` until ${until}` : ' for now'}. Messages go through again after that.`, until }
+}
+// Models whose allowance ran out, so a message about to go to one can be warned about. Kept a week at most, and
+// cleared as soon as a message on that model goes through.
+const limits = (() => { try { return JSON.parse(localStorage.getItem('fleet-limits') ?? '{}') ?? {} } catch { return {} } })()
+const noteLimit = (family, until) => {
+  if (!family) return
+  if (until === null) delete limits[family]
+  else limits[family] = { until, at: Date.now() }
+  try { localStorage.setItem('fleet-limits', JSON.stringify(limits)) } catch { /* not kept */ }
+}
+const limitOf = model => {
+  const family = familyOf(model)
+  const had = family ? limits[family] : null
+  return had && Date.now() - had.at < 7 * 86400000 ? { family, until: had.until } : null
+}
 const problems = (() => { try { const kept = JSON.parse(localStorage.getItem('fleet-problems') ?? '[]'); return Array.isArray(kept) ? kept : [] } catch { return [] } })()
 const noteProblem = (kind, what, where = '') => {
   const text = String(what ?? 'unknown').replace(/\s+/g, ' ').slice(0, 400)
@@ -1212,7 +1246,9 @@ const parseThread = (text, isCut) => {
         continue
       }
       const isStandIn = row.message?.model === '<synthetic>' || /^No response requested\.?$/.test(words.trim())
-      if (isStandIn) entries.push({ who: 'claude', text: '*The message above got no reply: that turn was cut off before Claude answered.*', at: Date.parse(row.timestamp) || 0, isNote: true })
+      // Claude Code writes a stand-in reply when a turn ends without one; its words, when it has any, say why.
+      const standInSaid = isStandIn && !/^No response requested\.?$/.test(words.trim()) ? oneLine(words, 400) : ''
+      if (isStandIn) entries.push({ who: 'claude', text: standInSaid ? `*No reply: ${plainWhy(standInSaid).text}*` : '*The message above got no reply: that turn was cut off before Claude answered.*', at: Date.parse(row.timestamp) || 0, isNote: true })
       else if (words !== '') entries.push({ who: 'claude', text: cap(words), at: Date.parse(row.timestamp) || 0 })
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
       for (const ran of blocks.filter(b => b?.type === 'tool_use')) {
@@ -1362,12 +1398,21 @@ end run`
     }
     if (platform !== 'darwin') return { ok: false, why: 'its terminal is not one this app can type into' }
     let denied = false
+    let isWaiting = false
     for (const script of [TERMINAL_SCRIPT, ITERM_SCRIPT]) {
       const out = await run('osascript', ['-e', script, tty, line], { ms: 20000, withErr: true })
       if (out !== null && out.trim() === 'typed') return { ok: true, where: script === TERMINAL_SCRIPT ? 'Terminal' : 'iTerm' }
       if (/-1743|not authori[sz]ed|not allowed/i.test(out ?? '')) denied = true
+      // no answer in time: macOS is most likely still asking whether this app may control the terminal
+      if (out === null || /-1712|timed out/i.test(out)) isWaiting = true
     }
-    return { ok: false, why: denied ? 'macOS has not allowed Claude Fleet to control the terminal app' : 'its terminal is not Terminal, iTerm or tmux', denied }
+    return {
+      ok: false,
+      denied,
+      why: denied ? 'macOS has not allowed Claude Fleet to control your terminal app. To allow it, open System Settings, then Privacy & Security, then Automation, find Claude Fleet and turn on Terminal (or iTerm), then send again'
+        : isWaiting ? 'macOS may be asking whether Claude Fleet may control your terminal app. Look for that question, click Allow, then send again'
+        : 'its window was not found in Terminal, iTerm or tmux',
+    }
   }
 
   const alivePids = async pids => {
@@ -1389,6 +1434,9 @@ end run`
     return run('tail', ['-c', String(bytes), path], 8000)
   }
   const foundAt = new Map()
+  // Sessions whose transcript has been seen on disk. One never seen has not been saved yet: Claude Code writes a
+  // conversation down once its first message is sent.
+  const everSaved = new Set()
   // Claude Code looks for a conversation only inside its own settings folder. The folder a transcript was found
   // in is that folder for certain; one borrowed from some other running process may be a different one, and a
   // turn run with it ends in "No conversation found".
@@ -1400,9 +1448,12 @@ end run`
   }
   // What to say when Claude Code cannot find a conversation this app can see: the facts that tell why.
   const whyMissing = async s => {
-    const path = foundAt.get(s.id) ?? ''
+    const path = pathOf(s.id, s.cwd ?? '')
     const size = path ? await desktop.fs.stat(path).then(st => st.size, () => -1) : -1
-    if (size < 0) return 'Claude Code could not find this conversation: its saved file is no longer on this computer.'
+    if (size < 0) {
+      return everSaved.has(s.id) ? 'Claude Code could not find this conversation: its saved file is no longer on this computer.'
+        : 'Claude Code has nothing saved for this session yet, because nothing has been said in it. Until then it can only be written to in its own window.'
+    }
     const version = oneLine((await run(await claudePath(), ['--version'], 8000)) ?? '', 40)
     return `Claude Code could not find this conversation, although its file is there (${path.replace(home, '~')}, ${Math.max(1, Math.round(size / 1024))} KB, settings folder ${(configFor(s.id) || root).replace(home, '~')}${version ? `, Claude Code ${version}` : ''}). Open it where it was started and write to it there.`
   }
@@ -1420,12 +1471,31 @@ end run`
   }
   const isMissing = sent => !sent.ok && /No conversation found/i.test(sent.text ?? '')
   const pathOf = (id, cwd) => foundAt.get(id) ?? [root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`].join(sep)
+  // Every session listed once is looked for again on later looks, so one whose editor or terminal was closed stays
+  // in the list, not running, and can be carried on from here. It is dropped once its transcript is gone or has
+  // not been written to for a week.
+  const remembered = new Map((() => { try { return JSON.parse(localStorage.getItem('fleet-remembered') ?? '[]') } catch { return [] } })()
+    .filter(pair => Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' && /^[A-Za-z0-9_-]+$/.test(pair[0])))
+  let rememberedKey = ''
+  const remember = list => {
+    for (const s of list) {
+      if (!s.id || /claude-fleet-brief/.test(s.cwd ?? '')) continue
+      remembered.delete(s.id)
+      remembered.set(s.id, pathOf(s.id, s.cwd ?? ''))
+    }
+    while (remembered.size > 200) remembered.delete(remembered.keys().next().value)
+    const key = JSON.stringify([...remembered])
+    if (key === rememberedKey) return
+    rememberedKey = key
+    try { localStorage.setItem('fleet-remembered', key) } catch { /* kept until the app closes */ }
+  }
 
   // A session's conversation, from the last megabyte of its transcript.
   const threads = new Map()
   const thread = async (id, cwd) => {
     const had = threads.get(id)
-    const { size } = await desktop.fs.stat(pathOf(id, cwd))
+    let size = -1
+    try { ({ size } = await desktop.fs.stat(pathOf(id, cwd))) } catch { return { size: -1, entries: [], isCut: false, isMissing: true } }
     if (had && had.size === size) return had
     const text = await readTail(pathOf(id, cwd), THREAD_BYTES, 600)
     if (text === null) return had ?? { size: -1, entries: [], isCut: true }
@@ -1439,6 +1509,7 @@ end run`
     const path = pathOf(id, cwd)
     try {
       const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
+      everSaved.add(id)
       if (size === had.size) return had
       const text = await readTail(path)
       if (text === null) return had
@@ -1682,7 +1753,7 @@ exit 0
         if (!got.is_error) { stream.waiters.shift()?.({ ok: true, text: '' }); return }
         // say everything Claude Code said about why: its own words, its list of errors, the kind of ending
         const why = [typeof got.result === 'string' ? got.result : '', ...(Array.isArray(got.errors) ? got.errors.map(e => (typeof e === 'string' ? e : e?.message ?? JSON.stringify(e))) : []), stream.errors].map(t => String(t ?? '').trim()).filter(Boolean)
-        const kind = { error_max_turns: 'it reached its limit of steps for one turn', error_during_execution: 'Claude Code hit an error while running the turn', error_max_budget_usd: 'it reached its spending limit' }[got.subtype] ?? (got.subtype ? `ended as ${got.subtype}` : '')
+        const kind = { error_max_turns: 'it reached its limit of steps for one turn', error_during_execution: 'Claude Code hit an error while running the turn', error_max_budget_usd: 'it reached its spending limit' }[got.subtype] ?? (got.subtype && got.subtype !== 'success' ? `ended as ${got.subtype}` : '')
         stream.waiters.shift()?.({ ok: false, text: oneLine([...new Set([kind, ...why])].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
       }
     }
@@ -1764,10 +1835,10 @@ exit 0
     const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
     await noteSent(text, s.id)
     const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s), ...engineArgs(pick)], {
-      cwd: s.cwd, ms: 1800000, input: text, withErr: true, onExit: c => { code = c },
+      cwd: s.cwd, ms: 86400000, input: text, withErr: true, onExit: c => { code = c },
       ...(configFor(s.id, s.via?.config ?? '') ? { env: { CLAUDE_CONFIG_DIR: configFor(s.id, s.via?.config ?? '') } } : {}),
     })
-    if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than 30 minutes.' }
+    if (out === null) return { ok: false, text: 'the claude command did not run, or took longer than a day.' }
     if (code !== 0 && /No conversation found/i.test(out)) return { ok: false, text: await whyMissing(s) }
     return code === 0 ? { ok: true, text: '' } : { ok: false, text: oneLine(out, 220) || `claude stopped with code ${code}.` }
   }
@@ -1840,7 +1911,8 @@ exit 0
     if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
     const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: { ...(s.via ?? {}), config: configFor(s.id, s.via?.config ?? '') }, permission: s.permission, pick }, request => onAsk(request))
     turnStreams.set(s.id, stream)
-    const sent = await Promise.race([stream.say(text), new Promise(resolve => setTimeout(() => resolve({ ok: false, text: 'it took longer than 30 minutes.' }), 1800000))])
+    // No time limit: a long task can run for hours. Stop is there to break one off.
+    const sent = await stream.say(text)
     turnStreams.delete(s.id)
     stream.close()
     return isMissing(sent) ? { ...sent, text: await whyMissing(s) } : sent
@@ -2058,7 +2130,7 @@ exit 0
       if (raw.fleetRoot !== root) foundAt.set(raw.sessionId, [raw.fleetRoot, 'projects', slug(cwd), `${raw.sessionId}.jsonl`].join(sep))
       const seen = await peek(raw.sessionId, cwd)
       const tone = toneOf(status, seen.asks)
-      const app = (!ttys.get(raw.pid) && await isJob(raw.sessionId) ? 'background job' : '') || appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
+      const app = (turnStreams.has(raw.sessionId) && /^sdk/.test(raw.entrypoint ?? '') ? 'a turn from this app' : '') || (!ttys.get(raw.pid) && await isJob(raw.sessionId) ? 'background job' : '') || appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
       const label = labelOf(raw, app)
       return {
         id: raw.sessionId,
@@ -2095,6 +2167,7 @@ exit 0
       const isBetter = !had || (s.tone === 'working') > (had.tone === 'working') || ((s.tone === 'working') === (had.tone === 'working') && s.since > had.since)
       if (isBetter) one.set(s.id, had ? { ...s, startedAt: Math.min(s.startedAt, had.startedAt), name: had.name.length <= s.name.length ? had.name : s.name } : s)
     }
+    remember([...one.values()])
     return [...one.values()].sort((x, y) => x.startedAt - y.startedAt || (x.id < y.id ? -1 : 1))
   }
 
@@ -2163,9 +2236,9 @@ exit 0
 
   const strays = async (knownPids, knownIds, now) => {
     const mine = [...owned].filter(([, o]) => !o.stream.isClosed).map(([id, o]) => (
-      { pid: o.stream.pid, ppid: 0, startMs: o.startedAt, args: 'claude, started from Claude Fleet', cwd: o.cwd, bin: '', sessionId: id, config: '' }))
+      { pid: o.stream.pid, ppid: 0, startMs: o.startedAt, args: 'claude, started from Claude Fleet', cwd: o.cwd, bin: '', sessionId: id, config: '', isFleet: true }))
     const procs = [...await looseProcs(knownPids, now), ...mine]
-    if (procs.length === 0 && pins.length === 0) return []
+    if (procs.length === 0 && pins.length === 0 && remembered.size === 0) return []
     const workPins = pins.filter(pin => !extraRoots.has(pin))
     const firstStart = Math.min(now, ...procs.map(q => q.startMs || now))
     const minutes = Math.min(10080, Math.max(Math.ceil((now - firstStart) / 60000) + 2, workPins.length > 0 ? 2880 : 0, RECENT_MIN))
@@ -2190,6 +2263,7 @@ exit 0
       }
     }
     for (const path of await recentTranscripts(now, minutes)) add(path)
+    for (const [id, path] of remembered) if (!knownIds.has(id) && !candidates.has(id)) candidates.set(id, path)
     // Everything written in the last week under a folder the person asked to watch: that folder itself and every
     // project inside it, whether or not anything is running there now.
     if (workPins.length > 0) {
@@ -2217,13 +2291,14 @@ exit 0
     await Promise.all([...candidates].map(async ([id, path]) => {
       foundAt.set(id, path)
       const seen = await peek(id, '')
-      if (seen.size < 0) return
-      const dir = path.split('/').slice(-2)[0]
+      if (seen.size < 0) { remembered.delete(id); return }
+      const dir = path.split(/[\\/]/).slice(-2)[0]
       // 3: a process names it. 2: it is in a process's folder or one inside it. 1: written since those processes started.
       const score = named.has(id) ? 3 : under(dir, procSlugs) ? 2 : seen.mtimeMs >= firstStart - 60000 && procs.length > 0 ? 1 : 0
       const isOld = now - seen.mtimeMs >= 10080 * 60000
       const isPinned = under(dir, pinSlugs) && (!isOld || pinned.always.has(path))
-      scored.push({ id, seen, score, isPinned, dir, isOld })
+      if (isOld) remembered.delete(id)
+      scored.push({ id, seen, score, isPinned, dir, isOld, isRemembered: remembered.has(id) })
     }))
     scored.sort((x, y) => y.score - x.score || y.seen.mtimeMs - x.seen.mtimeMs)
     // One session per running process at most, plus whatever is under a folder the person asked to watch.
@@ -2241,15 +2316,22 @@ exit 0
       else rest.push(c)
     }
     for (const c of [...firsts.slice(0, 50), ...rest.slice(0, Math.max(0, 50 - firsts.length))]) if (!chosen.includes(c)) chosen.push(c)
+    for (const c of scored) if (c.isRemembered && !chosen.includes(c)) chosen.push(c)
 
     const sessions = []
     for (const { id, seen, dir, isOld } of chosen) {
-      const proc = procs.find(q => q.sessionId === id) ?? procs.find(q => q.cwd && under(dir, [slug(q.cwd)])) ?? procs[0]
+      // The process carrying a session: one that names it, or else one in its folder that this app did not start
+      // (an editor's process often names none). Never some other process: the card would say it runs where it does not.
+      const own = procs.find(q => q.sessionId === id)
+      const proc = own ?? procs.find(q => !q.isFleet && q.cwd && under(dir, [slug(q.cwd)]))
+      const isFleetTurn = turnStreams.has(id)
       const cwd = seen.cwd || (proc && slug(proc.cwd) === dir ? proc.cwd : '')
       const looksBusy = seen.state === 'busy' || (seen.state === 'unsure' && now - seen.mtimeMs < 15000)
-      // A record that stops mid-task reads as busy for ever. If nothing has been written for ten minutes and no
-      // process carries this session, it ended there: it is not working.
-      const isOver = looksBusy && !isOwned(id) && now - seen.mtimeMs > 600000 && proc?.sessionId !== id && !(await hasProcess(id, now))
+      // A record that stops mid-task reads as busy for ever. When no process carries the session, it ended there:
+      // it is not working. With no Claude process in its folder at all, as when its editor was closed, that is
+      // clear after a minute of quiet; when one is there but names no session, it could be this one, so ten minutes.
+      const quietLimit = !isWin && !proc ? 60000 : 600000
+      const isOver = looksBusy && !isOwned(id) && !isFleetTurn && now - seen.mtimeMs > quietLimit && !own && !(await hasProcess(id, now))
       const isBusy = looksBusy && !isOver
       const tone = toneOf(isBusy ? 'busy' : 'idle', isOver ? '' : seen.asks)
       sessions.push({
@@ -2257,8 +2339,8 @@ exit 0
         name: isOwned(id) ? 'started here' : id.slice(0, 8),
         cwd,
         project: await projectFor(cwd, now),
-        isOld: Boolean(isOld) && !(proc?.sessionId === id),
-        app: isOwned(id) ? 'this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background job' : '') || appOf(seen.entrypoint) || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : 'not running now'),
+        isOld: Boolean(isOld) && !own,
+        app: isOwned(id) ? 'this app' : isFleetTurn ? 'a turn from this app' : isOver ? 'ended mid-task, not running' : (await isJob(id) ? 'background job' : '') || (proc || isWin ? appOf(seen.entrypoint) : '') || (proc && /vscode|cursor|windsurf|jetbrains/i.test(proc.args) ? 'editor' : proc ? await whereRuns(proc.pid, '', seen.entrypoint) : !isWin && await hasProcess(id, now) ? 'background, no window' : 'not running now'),
         tone,
         quietMs: tone === 'working' ? await quietFor(id, cwd, seen.mtimeMs, now) : 0,
         since: seen.mtimeMs || now,
@@ -2272,11 +2354,12 @@ exit 0
         size: seen.size,
         permission: seen.permission,
         model: seen.model,
-        via: proc || configFor(id) ? { bin: proc?.bin ?? '', config: configFor(id, proc?.config ?? ''), cwd: proc?.cwd ?? '' } : null,
+        // any running Claude Code's program will do to run a turn of this one
+        via: (proc?.bin || procs.find(q => q.bin)?.bin || configFor(id)) ? { bin: proc?.bin || procs.find(q => q.bin)?.bin || '', config: configFor(id, proc?.config ?? ''), cwd: proc?.cwd ?? '' } : null,
         owned: isOwned(id),
         blocked: isOwned(id) ? '' : await reachOf(id, cwd, now),
-        pid: proc?.sessionId === id ? proc.pid : 0,
-        tty: proc?.sessionId === id ? (await ttyMap([proc.pid])).get(proc.pid) ?? '' : '',
+        pid: own ? own.pid : 0,
+        tty: own ? (await ttyMap([own.pid])).get(own.pid) ?? '' : '',
       })
     }
     return sessions.sort((x, y) => x.startedAt - y.startedAt)
@@ -2317,6 +2400,7 @@ exit 0
       recent.at = 0
       lines.push(`Transcripts written to since the oldest of those started (${ago(now - firstStart)}): ${paths.length}, in ${new Set(paths.map(f => f.split('/').slice(-2)[0])).size} folders`)
       lines.push(`Folders you asked to watch: ${pins.length === 0 ? 'none' : pins.map(pin => pin.split('/').slice(-2).join('/')).join(', ')}`)
+      lines.push(`Sessions kept from earlier looks: ${remembered.size}`)
     }
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
@@ -2459,6 +2543,15 @@ const scoped = list => (scopeNow() === '' ? list : list.filter(s => s.project ==
 const isActive = s => s.tone === 'working' || s.tone === 'attention' || s.tone === 'shell'
 const multiExtra = new Set()
 const MULTI_PER_APP = 2
+// In the Multi-app view a card that has come on screen stays until the person closes it. Fleet never closes one by
+// itself, for example when a session stops working because the editor it ran in was closed.
+const multiKept = new Set(readList('fleet-multi-kept'))
+const saveMultiKept = () => { try { localStorage.setItem('fleet-multi-kept', JSON.stringify([...multiKept].slice(-200))) } catch { /* kept until the app closes */ } }
+const keepMulti = ids => {
+  let isNew = false
+  for (const id of ids) if (!multiKept.has(id)) { multiKept.add(id); isNew = true }
+  if (isNew) saveMultiKept()
+}
 // Cards stay where the person put them: the order they were dragged into is kept, and new cards join at the end.
 const cardOrder = readList('fleet-card-order')
 const byHand = list => {
@@ -2479,7 +2572,7 @@ const shownUnordered = () => {
   const keep = new Set()
   for (const s of open.slice().sort((x, y) => y.since - x.since)) {
     const n = taken.get(s.project) ?? 0
-    if (n < MULTI_PER_APP || isActive(s) || multiExtra.has(s.id) || state.sending.has(s.id)) { keep.add(s.id); taken.set(s.project, n + 1) }
+    if (n < MULTI_PER_APP || isActive(s) || multiExtra.has(s.id) || multiKept.has(s.id) || state.sending.has(s.id)) { keep.add(s.id); taken.set(s.project, n + 1) }
   }
   return open.filter(s => keep.has(s.id))
 }
@@ -2519,6 +2612,7 @@ const closeCard = id => {
   setTimeout(() => {
     leaving.delete(id)
     multiExtra.delete(id)
+    if (multiKept.delete(id)) saveMultiKept()
     hidden.add(id)
     saveHidden()
     hovered = ''
@@ -2549,8 +2643,9 @@ const withoutDismissed = list => list.filter(s => {
   return false
 })
 const dismiss = ids => {
-  for (const id of ids) dismissed.set(id, Date.now())
+  for (const id of ids) { dismissed.set(id, Date.now()); multiKept.delete(id) }
   saveDismissed()
+  saveMultiKept()
   state.sessions = state.sessions.filter(s => !ids.includes(s.id))
   render()
 }
@@ -3083,7 +3178,7 @@ const startRename = () => {
 }
 $('sheet-rename').addEventListener('click', startRename)
 $('sheet-proj').addEventListener('dblclick', startRename)
-$('pick-model').addEventListener('change', e => { if (state.selected) setPick(state.selected, { model: e.target.value }) })
+$('pick-model').addEventListener('change', e => { if (state.selected) { setPick(state.selected, { model: e.target.value }); render() } })
 $('pick-effort').addEventListener('change', e => { if (state.selected) setPick(state.selected, { effort: e.target.value }) })
 const WHERE_HINT = {
   fleet: 'It runs inside Claude Fleet. Messages go straight into it and it asks you here when it needs permission. It stops when you quit the app.',
@@ -3452,8 +3547,25 @@ const renderSheet = now => {
       fresh.title = 'Starts a new session in the same folder with this message. It will not remember this conversation.'
       fresh.hidden = state.mode !== 'live' || !s.cwd
       fresh.addEventListener('click', () => startFresh(s, f))
+      // the model it was sent on is used up: the same message again, on the model suggested
+      const retry = el('button', 'md-copy', `Send again with ${MODEL_NAMES[f.retryModel] ?? 'another model'}`)
+      retry.type = 'button'
+      retry.title = 'Sends it again on this model, and uses this model for this session from now on. You can change it under the message box.'
+      retry.hidden = !f.retryModel || state.mode !== 'live'
+      retry.addEventListener('click', () => {
+        const target = state.sessions.find(x => x.id === s.id) ?? s
+        if (!canTake(target)) {
+          state.note = `${target.project} is working. Send it again when it has finished.`
+          render()
+          return
+        }
+        setPick(target.id, { model: f.retryModel })
+        justSaid.set(target.id, (justSaid.get(target.id) ?? []).filter(m => m !== f))
+        sheetKey = ''
+        deliver(target, f.text, false)
+      })
       const row = el('span', 'fail-row')
-      row.append(again, fresh, drop)
+      row.append(again, retry, fresh, drop)
       li.append(el('span', 'fail-why', `Not delivered: ${f.failed}`), row)
     }
     if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
@@ -3468,7 +3580,8 @@ const renderSheet = now => {
     return li
   })
   if (found.isCut) items.unshift(el('li', 'none', state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…'))
-  if (found.entries.length === 0 && !found.isCut) items.push(el('li', 'none', 'Nothing has been said in this session yet.'))
+  if (read.isMissing) items.unshift(el('li', 'none', 'Nothing is saved for this session yet. Claude Code saves a conversation once its first message is sent; until then it can only be written to in its own window.'))
+  if (found.entries.length === 0 && !found.isCut && !read.isMissing) items.push(el('li', 'none', 'Nothing has been said in this session yet.'))
   if (isBusy) {
     const typing = el('li', 'typing')
     typing.setAttribute('aria-label', 'Working')
@@ -3713,6 +3826,7 @@ const render = () => {
 const renderNow = () => {
   const all = state.sessions
   const sessions = shown()
+  if (state.mode === 'live' && scopeNow() === '') keepMulti(sessions.map(s => s.id))
   const now = Date.now()
   const live = sessions.filter(s => s.tone !== 'unknown').length
   const count = tone => sessions.filter(s => s.tone === tone).length
@@ -3879,11 +3993,13 @@ const renderNow = () => {
   $('bar').querySelector('.bar-row').classList.toggle('is-shell', isShell)
   $('target').firstElementChild.nextElementSibling.textContent = isShell ? 'Run in' : 'To'
   const isBlocked = Boolean(target?.blocked) && route === 'turn' && state.mode === 'live'
+  const limited = target && route === 'turn' && state.mode === 'live' && !isShell ? limitOf(pickOf(target.id).model || target.model) : null
   $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && route === 'turn' && (isBusy || isBlocked))
   $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : isBlocked && extra.length === 0 ? `${target.project} cannot be written to from here: ${target.blocked}. Start a new session for this work instead.`
+    : limited && extra.length === 0 ? `${MODEL_NAMES[limited.family]} is used up${limited.until ? ` until ${limited.until}` : ''}, so a message to ${target.project} on it would not go through. Pick another model below.`
     : state.note || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
     : state.mode === 'live'
     ? !target ? ''
@@ -4582,7 +4698,7 @@ const deliver = (target, text, isOneOfMany) => {
   const message = withShellNotes(id, text)
   const echo = { who: 'you', text, at: Date.now() }
   justSaid.set(id, [...(justSaid.get(id) ?? []).filter(m => !m.failed), echo])
-  const runTurn = (why, turn) => {
+  const runTurn = (why, turn, typedWhy = '') => {
     state.sending.add(id)
     target.tone = 'working'
     if (why || !isOneOfMany) state.note = why || `Sent to ${project}. Its reply will show on its card.`
@@ -4590,9 +4706,15 @@ const deliver = (target, text, isOneOfMany) => {
     turn().then(
       sent => {
         noteAuth(sent.ok, sent.text)
-        state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${sent.text}`
+        const why = plainWhy(sent.text)
+        const family = familyOf(pickOf(id).model || target.model)
+        if (sent.ok && family && limits[family]) noteLimit(family, null)
+        if (!sent.ok && why.family) noteLimit(why.family, why.until ?? '')
+        state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.`) : `${project} could not take the message: ${why.text}`
         // a message that did not get through says so under itself, and stays until it is sent again or dismissed
-        if (!sent.ok) { echo.failed = String(sent.text || 'no reason was given'); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) }
+        // when typing into its terminal failed first, both reasons are said
+        if (!sent.ok && typedWhy) state.note = `${project} could not take the message: it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text}`
+        if (!sent.ok) { echo.failed = typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given'; echo.retryModel = why.model ?? ''; sheetKey = ''; noteProblem('send', sent.text || 'no reason was given', `${target.app || 'session'}, ${routeOf(target)}`) }
       },
       error => { state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) },
     ).finally(() => settleTurn(id))
@@ -4602,10 +4724,11 @@ const deliver = (target, text, isOneOfMany) => {
     runTurn('', () => state.ops.ownedSay(id, message))
     return
   }
-  const asTurn = why => runTurn(
+  const asTurn = (why, typedWhy = '') => runTurn(
     why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
     // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
     () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported ? state.ops.sendTo(target, message, pickOf(id)) : sent)),
+    typedWhy,
   )
   if (!target.tty) {
     asTurn('')
@@ -4617,11 +4740,11 @@ const deliver = (target, text, isOneOfMany) => {
     render()
   }
   state.ops.typeInto(target, message).then(typed => {
-    if (!typed.ok) return asTurn(`Could not type into ${project}'s terminal: ${typed.why}.`)
+    if (!typed.ok) return asTurn(`Could not type into ${project}'s terminal: ${typed.why}.`, typed.why)
     if (!isOneOfMany) state.note = `Typed into ${project}'s ${typed.where} window. It shows there, and here as the session works.`
     render()
     setTimeout(() => state.rescan?.(), 1500)
-  }, () => asTurn(`Could not type into ${project}'s terminal.`))
+  }, () => asTurn(`Could not type into ${project}'s terminal.`, 'the attempt to type it failed'))
 }
 $('bar').addEventListener('submit', e => {
   e.preventDefault()

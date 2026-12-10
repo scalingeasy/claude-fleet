@@ -4,13 +4,15 @@
 // transcripts where Claude Code would. Every message it gets is logged to $FLEET_TEST_LOG, one JSON line each.
 //
 // Words in a message make it act: NEEDS-PERMISSION asks to run a tool first, SLOW takes 60 seconds,
-// FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation.
+// FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation, LIMIT-HIT the way it does
+// when the Fable allowance is used up (unless the turn runs on Opus).
 const fs = require('node:fs')
 const path = require('node:path')
 
 const args = process.argv.slice(2)
 const log = row => fs.appendFileSync(process.env.FLEET_TEST_LOG, `${JSON.stringify(row)}\n`)
 const at = args.indexOf('--resume')
+const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : ''
 const id = at >= 0 ? args[at + 1] : `new00000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`
 const root = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME, '.claude')
 const file = path.join(root, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`)
@@ -28,6 +30,11 @@ const out = message => process.stdout.write(`${JSON.stringify(message)}\n`)
 if (args.includes('--version')) {
   console.log('9.9.9 (stand-in for tests)')
   process.exit(0)
+}
+// like Claude Code, a conversation that was never saved cannot be resumed
+if (at >= 0 && !fs.existsSync(file)) {
+  process.stderr.write(`No conversation found with session ID: ${id}\n`)
+  process.exit(1)
 }
 if (!args.includes('stream-json')) {
   // a plain `claude -p`: used for summaries and the brief. Answer with nothing useful and leave.
@@ -73,12 +80,18 @@ process.stdin.on('data', chunk => {
     }
     if (got.type !== 'user') continue
     const text = got.message.content.map(block => block.text).join('')
-    log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', text })
+    log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, text })
     if (text.includes('FAIL-TURN')) {
       out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: id, errors: [`No conversation found with session ID: ${id}`] })
       continue
     }
     add({ type: 'user', message: { role: 'user', content: text } })
+    if (text.includes('LIMIT-HIT') && model !== 'opus') {
+      const limit = "You've hit your Fable limit · resets Dec 12 at 8am (Africa/Cairo). Switch to another model to continue."
+      add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: limit }] } })
+      out({ type: 'result', subtype: 'success', is_error: true, result: limit, session_id: id })
+      continue
+    }
     if (text.includes('NEEDS-PERMISSION')) {
       pending = text
       out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })

@@ -175,7 +175,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -194,7 +194,8 @@ const live = async () => {
     const base = { isSidechain: false, cwd, sessionId: ID[name], timestamp: new Date().toISOString() }
     fs.writeFileSync(path.join(dir, `${ID[name]}.jsonl`), [
       { parentUuid: null, ...base, type: 'user', message: { role: 'user', content: ask }, uuid: `${name}-u1` },
-      { parentUuid: `${name}-u1`, ...base, type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: reply }] }, uuid: `${name}-a1` },
+      // with no reply the record stops mid-task, as when an editor is closed while Claude works
+      ...(reply === null ? [] : [{ parentUuid: `${name}-u1`, ...base, type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: reply }] }, uuid: `${name}-a1` }]),
     ].map(row => JSON.stringify(row)).join('\n') + '\n')
     return cwd
   }
@@ -314,6 +315,29 @@ const live = async () => {
     check('live: Stop interrupts the turn', Boolean(stopped), await text('#bar-note'))
     await until(async () => /stopped/i.test(await text('#bar-note')), 8000)
 
+    // a used-up model: said plainly, remembered, and the message can go again on another model
+    await pick('Write the launch post')
+    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await send('LIMIT-HIT please')
+    const limitNote = await until(async () => { const note = await text('#bar-note'); return /allowance is used up/.test(note) ? note : null }, 10000)
+    check('live: a used-up model is said plainly, with when it resets', Boolean(limitNote) && limitNote.includes('Fable allowance is used up until Dec 12 at 8am (Africa/Cairo)') && !limitNote.includes('ended as success'), limitNote ?? await text('#bar-note'))
+    await page.selectOption('#pick-model', 'fable')
+    const warned = await until(async () => /Fable is used up until Dec 12 at 8am/.test(await text('#bar-note')), 5000)
+    check('live: a message about to go on that model is warned about', Boolean(warned), await text('#bar-note'))
+    await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
+    const retry = page.locator('.fail-row button', { hasText: 'Send again with Opus' })
+    const hasRetry = await until(() => retry.isVisible(), 8000)
+    check('live: the message offers Send again with Opus', Boolean(hasRetry))
+    const said = await until(async () => (await text('#thread')).includes('No reply: your Fable allowance is used up'), 8000)
+    check('live: the conversation says why there was no reply', Boolean(said), (await text('#thread')).slice(-300))
+    if (hasRetry) await retry.click()
+    const onOpus = await until(() => logged().find(r => r.event === 'message' && r.text === 'LIMIT-HIT please' && r.model === 'opus'), 10000)
+    check('live: Send again goes on Opus', Boolean(onOpus), JSON.stringify(logged().slice(-2)))
+    await until(async () => /replied/.test(await text('#bar-note')), 10000)
+    check('live: no warning once it is on another model', !/is used up/.test(await text('#bar-note')), await text('#bar-note'))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+
     // a turn Claude Code refuses: the reason is plain, it is logged, and the message can start a new session
     await pick('Tidy the install guide')
     await until(async () => !(await page.locator('#send').isDisabled()), 30000)
@@ -338,11 +362,59 @@ const live = async () => {
     await pick('Fix the checkout rounding')
     check('live: and Send is off for it', await page.locator('#send').isDisabled(), await text('#bar-note'))
 
+    // VS Code closed: a session it ran keeps its card, says it is not running, and can be carried on from here
+    const webDir = path.join(home, 'work', 'web')
+    transcript('web1', 'Build the reports page', null, 'web')
+    const web1File = path.join(home, '.claude', 'projects', slug(webDir), `${ID.web1}.jsonl`)
+    const earlier = new Date(Date.now() - 300000)
+    fs.utimesSync(web1File, earlier, earlier)
+    transcript('web2', 'Fix the footer links', 'Footer links fixed.', 'web')
+    transcript('web3', 'Tidy the header', 'Header tidied.', 'web')
+    // an editor with three sessions open: one process each. The one busy for five minutes is older than the other
+    // two, so once it stops it is not among its app's two newest, and only staying on screen keeps its card.
+    const editor = spawn('bash', ['-c', 'exec -a "Code Helper (Plugin)" bash -c "(exec -a claude sleep 900) & (exec -a claude sleep 900) & (exec -a claude sleep 900) & wait"'], { cwd: webDir, detached: true, stdio: 'ignore' })
+    kids.push(editor)
+    const web1Card = page.locator('.cardwrap', { hasText: 'Build the reports page' })
+    const cardText = async () => ((await web1Card.count()) === 1 ? web1Card.innerText() : 'no card')
+    const inEditor = await until(async () => { const t = await cardText(); return /editor/.test(t) && /working/.test(t) }, 30000)
+    check('live: a session working in an editor shows as such', Boolean(inEditor), await cardText())
+    try { process.kill(-editor.pid, 'SIGKILL') } catch { /* gone */ }
+    const ended = await until(async () => /ended mid-task, not running/.test(await cardText()), 30000)
+    check('live: when the editor is closed, its session keeps its card, marked as not running', Boolean(ended), await cardText())
+    await web1Card.locator('.card').click()
+    await until(async () => !(await page.locator('#send').isDisabled()), 10000)
+    await send('Keep building the reports page')
+    const carried = await until(() => logged().find(r => r.event === 'message' && r.id === ID.web1), 10000)
+    check('live: and a message from here carries it on', Boolean(carried) && carried.isResume === true && carried.cwd === webDir, JSON.stringify(carried ?? null))
+
+    // a session opened a moment ago with nothing said in it: nothing is saved yet, and it says so
+    const freshDir = path.join(home, 'work', 'brandnew')
+    fs.mkdirSync(freshDir, { recursive: true })
+    const hasScript = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
+    let freshPid = 0
+    if (hasScript) {
+      // in a terminal of its own that is not tmux, so typing into it from here fails first
+      kids.push(spawn('script', ['-qfc', 'exec -a claude sleep 901', '/dev/null'], { cwd: freshDir, detached: true, stdio: 'ignore', env: { ...process.env, SHELL: '/bin/bash' } }))
+      freshPid = Number(await until(() => spawnSync('pgrep', ['-f', '^claude 901$'], { encoding: 'utf8' }).stdout.trim().split('\n')[0] || null, 5000))
+    } else freshPid = idle(freshDir)
+    register('fresh', freshPid, 'cli', 'brandnew')
+    const freshCard = page.locator('.cardwrap', { hasText: 'brandnew' })
+    await until(async () => (await freshCard.count()) === 1, 30000)
+    await freshCard.locator('.card').dblclick()
+    const nothing = await until(async () => (await text('#thread')).includes('Nothing is saved for this session yet'), 10000)
+    check('live: a session with nothing said in it yet says so, not "Reading the session" for ever', Boolean(nothing), (await text('#thread')).slice(0, 200))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+    await freshCard.locator('.card').click()
+    await send('Hello there')
+    const freshWhy = await until(async () => { const note = await text('#bar-note'); return /could not take the message/.test(note) ? note : null }, 30000)
+    check(`live: writing to it from here says nothing is saved yet${hasScript ? ', after why typing failed' : ''}`, Boolean(freshWhy) && freshWhy.includes('nothing saved for this session yet') && !freshWhy.includes('no longer on this computer') && (!hasScript || freshWhy.includes('could not be typed into its terminal (its window was not found') || freshWhy.includes('could not be typed into its terminal (its terminal is not one')), freshWhy)
+
     // the report
     await page.click('[data-tool="doctor"]')
     await page.click('#report-go')
     const report = await until(async () => { const t = await page.locator('#report-text').innerText(); return t.includes('What went wrong') ? t : null }, 30000)
-    check('live: the report carries versions, sessions and the failed send', Boolean(report) && report.includes(`App: ${version}`) && report.includes('stand-in for tests') && /send.*could not find this conversation/.test(report) && report.includes('cannot be reached'), (report ?? '').slice(-400))
+    check('live: the report carries versions, sessions and the failed send', Boolean(report) && report.includes(`App: ${version}`) && report.includes('stand-in for tests') && /send.*could not find this conversation/.test(report) && report.includes('cannot be reached') && report.includes('Sessions kept from earlier looks'), (report ?? '').slice(-400))
     check('live: the report holds no message text', Boolean(report) && !report.includes('Please check this picture') && !report.includes('carry on'))
     check('live: no page errors', errors.length === 0, errors.join(' // '))
     await browser.close()
