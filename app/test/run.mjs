@@ -277,8 +277,9 @@ const live = async () => {
     await pick('Fix the checkout rounding')
     await page.setInputFiles('#attach-file', { name: 'my screen shot.png', mimeType: 'image/png', buffer: png })
     const attachDir = path.join(home, '.claude', 'fleet', 'attachments')
-    const saved = await until(() => fs.existsSync(attachDir) && fs.readdirSync(attachDir)[0], 6000)
-    check('live: the attachment is saved, byte for byte', Boolean(saved) && fs.readFileSync(path.join(attachDir, saved)).equals(png), saved)
+    // wait for the whole file: it can be there a moment before all of it is written
+    const saved = await until(() => { const name = fs.existsSync(attachDir) && fs.readdirSync(attachDir)[0]; return name && fs.readFileSync(path.join(attachDir, name)).equals(png) ? name : null }, 10000)
+    check('live: the attachment is saved, byte for byte', Boolean(saved), fs.existsSync(attachDir) ? fs.readdirSync(attachDir).join(',') : 'no folder')
     await page.click('#prompt')
     await page.keyboard.press(`${mod}+Shift+A`)
     check('live: the shortcut picks every card', new RegExp(`and ${expected - 1} more`).test(await text('#target')), await text('#target'))
