@@ -833,7 +833,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
-          <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing.</li>
+          <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. If you use two accounts on this computer, each is listed with its settings folder.</li>
           <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
           <li><b>Running</b> a card shows what a session has running, such as a command or an agent working in the background, and for how long.</li>
           <li><b>Under each message you send</b> Fleet says how it was sent and what came of it, also after the app reloads.</li>
@@ -5798,6 +5798,19 @@ const money = (amount, currency) => { try { return new Intl.NumberFormat([], { s
 const usageWhy = u => (u.error === 'old' ? 'This Claude Code is too old to report usage. Update Claude Code, then press Refresh.'
   : u.error ? 'Claude Code did not answer. Press Refresh to try again.'
     : 'No plan limits apply to this sign-in: it is signed out, or it uses an API key or another provider.')
+// Two settings folders signed in to the same account give the same numbers, read a moment apart: they are one plan,
+// shown once. Different accounts differ in what is used or in when it resets.
+const sameUsage = (a, b) => a.plan === b.plan && a.rows.length === b.rows.length && Boolean(a.extra) === Boolean(b.extra)
+  && a.rows.every((r, i) => r.title === b.rows[i].title && Math.abs(r.pct - b.rows[i].pct) <= 2 && Math.abs(r.resetsAt - b.rows[i].resetsAt) <= 300000)
+const onePerAccount = list => {
+  const kept = []
+  for (const u of list) {
+    const twin = u.isPlan && u.rows.length > 0 ? kept.find(k => k.isPlan && k.rows.length > 0 && sameUsage(k, u)) : null
+    if (twin) twin.folder = `${twin.folder}, ${u.folder}`
+    else kept.push({ ...u })
+  }
+  return kept
+}
 const drawUsage = () => {
   const btn = $('usage-btn')
   const pop = $('usage-pop')
@@ -5883,7 +5896,7 @@ const refreshUsage = async isForced => {
   usage.checkedAt = Date.now()
   drawUsage()
   try {
-    const got = (await state.ops.usage()).map(g => ({ folder: g.folder, error: g.error ?? '', plan: '', isPlan: false, rows: [], extra: null, ...(usageOf(g.answer) ?? {}) }))
+    const got = onePerAccount((await state.ops.usage()).map(g => ({ folder: g.folder, error: g.error ?? '', plan: '', isPlan: false, rows: [], extra: null, ...(usageOf(g.answer) ?? {}) })))
     const isGood = got.some(u => u.isPlan && u.rows.length > 0)
     const hadGood = usage.list.some(u => u.isPlan && u.rows.length > 0)
     // a check that failed does not wipe numbers that were read before; they are shown as older

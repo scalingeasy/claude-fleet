@@ -550,6 +550,7 @@ const live = async () => {
       && /Current week \(Fable\) Limit reached/.test(livePanel) && /Extra usage \$12\.40 of \$50\.00/.test(livePanel) && /\$37\.60 left this month/.test(livePanel) && /Max plan/.test(livePanel) && (await page.locator('#usage-pop .u-who').count()) === 0, livePanel)
     await page.keyboard.press('Escape')
     const usageReads = logged().filter(row => row.event === 'usage')
+    check('live: two settings folders on one account are shown as one plan, not twice', usageReads.some(row => row.config === '') && usageReads.some(row => /elsewhere$/.test(row.config)) && (await page.locator('#usage-pop .u-who').count()) === 0 && /Max plan/.test(livePanel) && (livePanel.match(/Current session/g) ?? []).length === 1, `folders asked: ${[...new Set(usageReads.map(row => row.config || '~/.claude'))].join(', ')}`)
     check('live: usage is read without sending any message', usageReads.length >= 1 && !logged().some(row => row.event === 'message' && /usage/i.test(row.text ?? '')), `${usageReads.length} read(s)`)
 
     // names: a nudge never names a session, and Claude's short title is used when there is one
