@@ -37,9 +37,15 @@ if (at >= 0 && !fs.existsSync(file)) {
   process.exit(1)
 }
 if (!args.includes('stream-json')) {
-  // a plain `claude -p`: used for summaries and the brief. Answer with nothing useful and leave.
-  process.stdin.resume()
-  process.stdin.on('end', () => { console.log('{}'); process.exit(0) })
+  // a plain `claude -p`: used for summaries and the brief. A summary gets four plain lines; a session whose text
+  // holds NAME-ME gets a name as well. Anything else gets nothing useful.
+  let asked = ''
+  process.stdin.on('data', chunk => { asked += chunk })
+  process.stdin.on('end', () => {
+    if (!asked.includes('Write a summary')) console.log('{}')
+    else console.log(`${asked.includes('NAME-ME') ? 'Name: "Spring sale banner plan."\n' : ''}Goal: A stand-in goal.\nDone: A stand-in account of progress.\nNext: Nothing waits.`)
+    process.exit(0)
+  })
   return
 }
 

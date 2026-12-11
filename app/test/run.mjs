@@ -77,6 +77,17 @@ const sample = async () => {
   check('sample: the help shortcut opens help', await page.locator('#f-help').isVisible())
   await page.keyboard.press('Escape')
 
+  // what a session has running: a command named by what Claude called it, and an agent in the background
+  await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+  const strip = await until(async () => { const t = await text('#m-bg'); return /Run the cart and tax test suites/.test(t) && /Review every place totals are rounded/.test(t) ? t : null }, 6000)
+  check('sample: the running strip names each thing and how long', Boolean(strip) && /in the background · 3m/.test(strip) && /32s/.test(strip) && strip.includes('npm run test -- cart tax --watch=false 2>&1 | tail -20') && (await page.locator('#m-bg .run-item').count()) === 2, strip ?? await text('#m-bg'))
+  const fit = await page.evaluate(() => { const box = document.getElementById('m-bg').getBoundingClientRect(); const meta = document.querySelector('.sheet-meta').getBoundingClientRect(); return { left: Math.round(box.left - meta.left), right: Math.round(box.right - meta.right), height: Math.round(box.height) } })
+  check('sample: the strip lines up with the details above it and stays small', fit.left === 0 && fit.right === 0 && fit.height < 130, JSON.stringify(fit))
+  await page.keyboard.press('Escape')
+  await sleep(700)
+  const line = await page.evaluate(() => { const bg = document.querySelector('.cardwrap .card-bg:not([hidden])'); const time = bg.querySelector('.card-bg-time').getBoundingClientRect(); const card = bg.closest('.card').getBoundingClientRect(); return { text: bg.querySelector('.card-bg-text').textContent, time: bg.querySelector('.card-bg-time').textContent, isInside: time.right <= card.right && time.width > 0 } })
+  check('sample: a card names what runs first and keeps the time in view', line.text === 'Agent: Review every place totals are rounded' && line.time === '3m · +1' && line.isInside, JSON.stringify(line))
+
   // moving cards: drag the first card past the third, and it stays there
   const namesNow = () => page.evaluate(() => [...document.querySelectorAll('.cardwrap')].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(w => w.querySelector('.card-proj').textContent))
   const start = await namesNow()
@@ -175,7 +186,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -448,16 +459,17 @@ const live = async () => {
     register('job', jobProc.pid, 'cli', 'jobs-app')
     const jobCard = page.locator('.cardwrap', { hasText: 'Run the full test suite' })
     const jobText = async () => ((await jobCard.count()) === 1 ? jobCard.innerText() : 'no card')
-    const bgLine = await until(async () => /In the background: Full app test suite · \d/.test(await jobText()), 30000)
+    const jobLine = jobCard.locator('.card-bg')
+    const bgLine = await until(async () => (await jobLine.isVisible()) && /In the background: Full app test suite · \d/.test(await jobLine.getAttribute('title')) && (await jobLine.innerText()).includes('Full app test suite'), 30000)
     check('live: work running in the background shows on its card', Boolean(bgLine), await jobText())
     await jobCard.locator('[aria-label^="Open the full"]').click({ force: true })
-    const bgSheet = await until(async () => /Running\s*Full app test suite · .*in the background/.test(await text('#m-bg')), 20000)
+    const bgSheet = await until(async () => { const t = await text('#m-bg'); return /running[\s\S]*Full app test suite[\s\S]*in the background · \d/i.test(t) && t.includes('npm run test:all') }, 20000)
     check('live: and in its conversation view', Boolean(bgSheet), await text('#m-bg'))
     await page.keyboard.press('Escape')
     await sleep(700)
     fs.appendFileSync(jobFile, `${JSON.stringify({ parentUuid: 'j-a2', isSidechain: false, cwd: jobDir, sessionId: ID.job, type: 'user', isMeta: true, message: { role: 'user', content: '<task-notification>\n<task-id>bash_7</task-id>\n<tool-use-id>toolu_bg1</tool-use-id>\n<status>completed</status>\n<summary>Background command "Full app test suite" completed (exit code 0)</summary>\n</task-notification>' }, uuid: 'j-u3', timestamp: new Date().toISOString() })}\n`)
     spawnSync('pkill', ['-f', 'snapshot-bash-1.sh'])
-    const bgGone = await until(async () => { const t = await jobText(); return t !== 'no card' && !/In the background|Running now/.test(t) }, 30000)
+    const bgGone = await until(async () => (await jobCard.count()) === 1 && !(await jobLine.isVisible()), 30000)
     check('live: and it goes away once it has ended', Boolean(bgGone), await jobText())
 
     // a background session (claude --bg): nothing else may write to it until a window is attached to it
@@ -511,6 +523,26 @@ const live = async () => {
     await cardFor('Fresh task three').locator('[aria-label^="Close the"]').click({ force: true })
     await sleep(4000)
     check('live: closing a card brings up no other', (await cardFor('Fresh task three').count()) === 0 && (await cardFor('Old idle task').count()) === 0, `${await cardFor('Old idle task').count()} old cards`)
+
+    // names: a nudge never names a session, and Claude's short title is used when there is one
+    const nudgeDir = path.join(home, 'work', 'letters')
+    fs.mkdirSync(nudgeDir, { recursive: true })
+    const nudgeFile = path.join(home, '.claude', 'projects', slug(nudgeDir), `${ID.nudge}.jsonl`)
+    fs.mkdirSync(path.dirname(nudgeFile), { recursive: true })
+    fs.writeFileSync(nudgeFile, [
+      { type: 'user', message: { role: 'user', content: 'Plan the autumn newsletter' } },
+      { type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Here is a first outline.' }] } },
+      { type: 'user', message: { role: 'user', content: 'go on.' } },
+      { type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The outline is filled in.' }] } },
+    ].map((row, i) => JSON.stringify({ parentUuid: i === 0 ? null : `n-${i - 1}`, isSidechain: false, cwd: nudgeDir, sessionId: ID.nudge, ...row, uuid: `n-${i}`, timestamp: new Date().toISOString() })).join('\n') + '\n')
+    register('nudge', idle(nudgeDir), 'cli', 'letters')
+    transcript('named', 'NAME-ME sort out the banner', 'Sorted.', 'banners')
+    register('named', idle(path.join(home, 'work', 'banners')), 'cli', 'banners')
+    const nameOn = async project => page.locator('.cardwrap', { hasText: project }).locator('.card-proj').first().innerText().catch(() => '')
+    const nudgeName = await until(async () => ((await nameOn('letters')) === 'Plan the autumn newsletter' ? 'ok' : null), 30000)
+    check('live: a session is named after what was first asked, not a later "go on."', Boolean(nudgeName), await nameOn('letters'))
+    const aiName = await until(async () => ((await nameOn('banners')) === 'Spring sale banner plan' ? 'ok' : null), 60000)
+    check("live: Claude's short title names a session when there is one", Boolean(aiName), await nameOn('banners'))
 
     // what came of each message survives the app reloading
     await page.reload()
