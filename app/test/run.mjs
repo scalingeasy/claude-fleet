@@ -202,7 +202,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -552,6 +552,56 @@ const live = async () => {
     const usageReads = logged().filter(row => row.event === 'usage')
     check('live: two settings folders on one account are shown as one plan, not twice', usageReads.some(row => row.config === '') && usageReads.some(row => /elsewhere$/.test(row.config)) && (await page.locator('#usage-pop .u-who').count()) === 0 && /Max plan/.test(livePanel) && (livePanel.match(/Current session/g) ?? []).length === 1, `folders asked: ${[...new Set(usageReads.map(row => row.config || '~/.claude'))].join(', ')}`)
     check('live: usage is read without sending any message', usageReads.length >= 1 && !logged().some(row => row.event === 'message' && /usage/i.test(row.text ?? '')), `${usageReads.length} read(s)`)
+
+    // pictures Claude read are each one row of megabytes at the end of the record: the words before them still show
+    const picsDir = transcript('pics', 'Review the draft screens I attached', 'Reading the three screens now.', 'screens')
+    const picsFile = path.join(home, '.claude', 'projects', slug(picsDir), `${ID.pics}.jsonl`)
+    const picture = 'iVBORw0KGgo'.padEnd(1500000, 'A')
+    for (let n = 0; n < 3; n += 1) fs.appendFileSync(picsFile, `${JSON.stringify({ parentUuid: 'pics-a1', isSidechain: false, cwd: picsDir, sessionId: ID.pics, timestamp: new Date().toISOString(), type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_pic${n}`, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: picture } }] }] }, uuid: `pics-t${n}` })}\n`)
+    register('pics', idle(picsDir), 'cli', 'screens')
+    const picsCard = page.locator('.cardwrap', { hasText: 'screens' }).first()
+    // the card shows the last words, or the summary Claude wrote from them; with nothing read it has neither
+    const picsOnCard = await until(async () => { const t = (await picsCard.count()) === 1 ? await picsCard.innerText() : ''; return (t.includes('Reading the three screens now.') || t.includes('A stand-in goal')) && !t.includes('No request read yet') ? 'ok' : null }, 30000)
+    check('live: a card still shows the last words when pictures follow them', Boolean(picsOnCard), (await picsCard.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200))
+    await picsCard.locator('[aria-label^="Open the full"]').click({ force: true })
+    const picsTalk = await until(async () => { const t = await text('#thread'); return t.includes('Review the draft screens I attached') && t.includes('Reading the three screens now.') ? t : null }, 20000)
+    check('live: and so does its conversation', Boolean(picsTalk), (await text('#thread')).replace(/\s+/g, ' ').slice(0, 200))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+
+    // A resumed session can have a turn of its own to finish first, such as the news that a background task ended.
+    // That turn's result is not the message's: the message is answered after it, and must not be cut off.
+    const otherDir = transcript('other', 'OTHER-TURN-FIRST watch the rollout', 'Watching the rollout.', 'rollout')
+    register('other', idle(otherDir), 'cli', 'rollout')
+    await page.locator('.cardwrap', { hasText: 'rollout' }).first().waitFor({ timeout: 30000 })
+    await pick('watch the rollout')
+    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await send('published')
+    const otherFile = path.join(home, '.claude', 'projects', slug(otherDir), `${ID.other}.jsonl`)
+    const answered = await until(() => (fs.readFileSync(otherFile, 'utf8').includes('Stand-in reply to: published') ? 'ok' : null), 25000)
+    check('live: a message is answered even when the session first ends a turn of its own', Boolean(answered), fs.readFileSync(otherFile, 'utf8').split('\n').slice(-3).join(' ').slice(0, 300))
+    const traceOf = async words => page.evaluate(said => Object.values(JSON.parse(localStorage.getItem('fleet-deliveries') ?? '{}')).flat().filter(d => d.text === said).map(d => `${d.state}: ${d.trace ?? ''}`), words)
+    const otherTrace = await until(async () => { const t = await traceOf('published'); return t.length === 1 && t[0].startsWith('done') ? t[0] : null }, 15000)
+    check('live: and what was seen is kept for the report', /result of another turn/.test(otherTrace ?? '') && /taken up/.test(otherTrace ?? '') && /result, 1 step/.test(otherTrace ?? ''), JSON.stringify(await traceOf('published')))
+    // the same words sent again are a second message, with a note of its own
+    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await sleep(1200)
+    await send('published')
+    await until(() => ((fs.readFileSync(otherFile, 'utf8').match(/Stand-in reply to: published/g) ?? []).length === 2 ? 'ok' : null), 25000)
+    await page.locator('.cardwrap', { hasText: 'rollout' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+    const twice = await until(async () => { const notes = await page.locator('#thread li.you').evaluateAll(items => items.filter(li => li.innerText.includes('published')).map(li => li.innerText.replace(/\s+/g, ' '))); return notes.length === 2 && notes.every(n => /Sent from Fleet at/.test(n) && !/without Claude writing a reply/.test(n)) ? notes : null }, 20000)
+    check('live: the same words sent twice are two messages, each answered', Boolean(twice), (await text('#thread')).replace(/\s+/g, ' ').slice(-400))
+    await page.evaluate(() => { document.getElementById('report-text').textContent = ''; document.getElementById('report-go').click() })
+    const report2 = (await until(async () => { const t = await page.evaluate(() => document.getElementById('report-text').textContent); return t.includes('Last messages sent from here:') ? t : null }, 30000)) ?? ''
+    check('live: the report lists the last sends without their words', /Last messages sent from here:/.test(report2) && /result of another turn/.test(report2) && !/published/.test(report2.split('Last messages sent from here:')[1] ?? 'published'), (report2.split('Last messages sent from here:')[1] ?? '').slice(0, 300))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+    // a Claude Code from before results named their message: the first result ends the message, as it always did
+    await pick('Write the launch post')
+    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await send('OLD-CLI hello')
+    const oldDone = await until(async () => { const t = await traceOf('OLD-CLI hello'); return t.length === 1 && t[0].startsWith('done') ? t[0] : null }, 20000)
+    check('live: an older Claude Code that names nothing still works', Boolean(oldDone) && /result, 1 step/.test(oldDone ?? '') && !/another turn|taken up/.test(oldDone ?? ''), JSON.stringify(await traceOf('OLD-CLI hello')))
 
     // names: a nudge never names a session, and Claude's short title is used when there is one
     const nudgeDir = path.join(home, 'work', 'letters')

@@ -1675,12 +1675,25 @@ end run`
     }
     return run('head', ['-c', '65536', path], 8000)
   }
-  const readTail = async (path, bytes = TAIL_BYTES, rows = 80) => {
+  // The newest rows of a transcript, as text, and whether older rows were left out.
+  // One row can be several megabytes: a picture Claude read is saved whole, as one line. A few of those at the end
+  // would fill everything that is read and leave no words at all, so rows too large to show are dropped, and the
+  // reading goes further back until enough of the conversation is found.
+  const BIG_ROW = 300000
+  const readTail = async (path, bytes = TAIL_BYTES, rows = 80, size = 0) => {
     if (isWin) {
       const quoted = path.replace(/'/g, "''")
-      return run('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-Content -LiteralPath '${quoted}' -Tail ${rows} -Encoding UTF8`], 8000)
+      const text = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-Content -LiteralPath '${quoted}' -Tail ${rows} -Encoding UTF8 | Where-Object { $_.Length -le ${BIG_ROW} }`], 12000)
+      return { text, isCut: true }
     }
-    return run('tail', ['-c', String(bytes), path], 8000)
+    for (const raw of [bytes * 4, 50331648]) {
+      const text = await run('sh', ['-c', `tail -c "$1" "$2" | LC_ALL=C cut -b 1-${BIG_ROW + 1} | LC_ALL=C awk 'length($0) <= ${BIG_ROW}' | tail -c "$3"`, 'sh', String(raw), path, String(bytes)], 15000)
+      if (text === null) break
+      const isWhole = size > 0 && raw >= size
+      const isFull = new TextEncoder().encode(text).length >= bytes - 8
+      if (isFull || isWhole || raw > bytes * 4) return { text, isCut: isFull || !isWhole }
+    }
+    return { text: await run('tail', ['-c', String(bytes), path], 8000), isCut: size === 0 || size > bytes }
   }
   const foundAt = new Map()
   // Sessions whose transcript has been seen on disk. One never seen has not been saved yet: Claude Code writes a
@@ -1746,9 +1759,9 @@ end run`
     let size = -1
     try { ({ size } = await desktop.fs.stat(pathOf(id, cwd))) } catch { return { size: -1, entries: [], isCut: false, isMissing: true } }
     if (had && had.size === size) return had
-    const text = await readTail(pathOf(id, cwd), THREAD_BYTES, 600)
+    const { text, isCut } = await readTail(pathOf(id, cwd), THREAD_BYTES, 600, size)
     if (text === null) return had ?? { size: -1, entries: [], isCut: true }
-    const now = { size, ...parseThread(text, isWin || size > THREAD_BYTES) }
+    const now = { size, ...parseThread(text, isCut) }
     threads.set(id, now)
     return now
   }
@@ -1760,9 +1773,9 @@ end run`
       const { size, mtimeMs, birthtimeMs } = await desktop.fs.stat(path)
       everSaved.add(id)
       if (size === had.size) return had
-      const text = await readTail(path)
+      const { text, isCut } = await readTail(path, TAIL_BYTES, 80, size)
       if (text === null) return had
-      const found = parseTail(text, !isWin && size > TAIL_BYTES)
+      const found = parseTail(text, !isWin && isCut)
       // the start is read until it gives the first request, or is long enough that it never will
       const head = had.isHeadRead ? { title: '', firstAsk: '' } : parseHead((await readHead(path)) ?? '')
       const now = {
@@ -1973,15 +1986,29 @@ exit 0
   }
   const openStream = async ({ cwd, resumeId = '', via = null, permission = '', pick = null }, onAsk) => {
     const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
-    const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, errors: '', waiters: [], idWaiters: [] }
+    const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, speaksIds: false, errors: '', waiters: [], idWaiters: [] }
     let buffer = ''
     let child = null
     const write = message => child.stdin.write(`${JSON.stringify(message)}\n`).catch(() => {})
+    // One process can run more turns than the one a message starts: on resuming, Claude Code may first finish
+    // something of its own, such as the news that a background task ended, and each turn ends with a result.
+    // So every message carries an id, Claude Code says which message each reply and result belongs to, and a
+    // result ends a message only when it is that message's own. Ending on the first result of any turn closed the
+    // process while the real answer was still being written, and the message was left with no reply.
+    // What was seen is kept in a short trace, for the problem report.
+    const mark = (waiter, what) => { if (waiter && waiter.trace.length < 14) waiter.trace.push(`${what} ${Math.round((Date.now() - waiter.at) / 1000)}s`) }
+    const settle = (waiter, value) => {
+      const at = stream.waiters.indexOf(waiter)
+      if (at < 0) return
+      stream.waiters.splice(at, 1)
+      clearTimeout(waiter.timer)
+      waiter({ ...value, trace: waiter.trace.join(', ') })
+    }
     const end = () => {
       if (stream.isClosed) return
       stream.isClosed = true
       const last = { ok: false, text: oneLine(stream.errors, 220) || 'Claude Code stopped before it answered.', isUnsupported: !stream.hasSpoken }
-      for (const done of stream.waiters.splice(0)) done(last)
+      for (const done of stream.waiters.splice(0)) { clearTimeout(done.timer); mark(done, 'process ended'); done({ ...last, trace: (done.trace ?? []).join(', ') }) }
       for (const done of stream.idWaiters.splice(0)) done('')
       owned.delete(stream.id)
     }
@@ -1991,6 +2018,25 @@ exit 0
       stream.hasSpoken = true
       if (typeof got.session_id === 'string' && got.session_id !== '' && stream.id === '') stream.id = got.session_id
       if (stream.id !== '') for (const done of stream.idWaiters.splice(0)) done(stream.id)
+      const mine = stream.waiters[0]
+      // anything Claude Code says shows it is still at work: the wait for silence after another turn starts over
+      if (mine?.timer && !mine.isSettling) { clearTimeout(mine.timer); mine.timer = 0 }
+      // which message a frame belongs to
+      const named = typeof got.user_message_uuid === 'string' ? got.user_message_uuid : ''
+      if (named !== '' || got.type === 'command_lifecycle' || (got.type === 'user' && got.isReplay === true)) stream.speaksIds = true
+      if (mine && !mine.isTaken && ((got.type === 'user' && got.isReplay === true && got.uuid === mine.uuid) || named === mine.uuid || (got.type === 'command_lifecycle' && got.command_uuid === mine.uuid && got.state === 'started'))) {
+        mine.isTaken = true
+        mark(mine, 'taken up')
+      }
+      if (mine && got.type === 'assistant' && !mine.hasReply) { mine.hasReply = true; mark(mine, mine.isTaken || !stream.speaksIds ? 'first reply' : 'reply of another turn') }
+      // Claude Code's own word that it has finished with a message: used if no result of its own came
+      if (mine && got.type === 'command_lifecycle' && got.command_uuid === mine.uuid && got.state !== 'queued' && got.state !== 'started') {
+        mark(mine, `message ${got.state}`)
+        clearTimeout(mine.timer)
+        mine.isSettling = true
+        mine.timer = setTimeout(() => settle(mine, { ok: true, text: '' }), 3000)
+        return
+      }
       if (got.type === 'control_request') {
         const ask = got.request ?? {}
         if (ask.subtype !== 'can_use_tool') {
@@ -2003,17 +2049,30 @@ exit 0
           ? { behavior: 'allow', updatedInput: ask.input ?? {} }
           : { behavior: 'deny', message: 'The person said no to this in Claude Fleet. Do not retry it; carry on without it or ask what they would prefer.' } } })
       } else if (got.type === 'result') {
-        if (stream.isStopping) { stream.isStopping = false; stream.waiters.shift()?.({ ok: true, text: 'Stopped.' }); return }
-        if (!got.is_error) { stream.waiters.shift()?.({ ok: true, text: '' }); return }
+        if (!mine) return
+        if (stream.isStopping) { stream.isStopping = false; mark(mine, 'stopped'); settle(mine, { ok: true, text: 'Stopped.' }); return }
+        const others = Array.isArray(got.user_message_uuids) ? got.user_message_uuids : []
+        const isMine = named !== '' ? named === mine.uuid || others.includes(mine.uuid) : mine.isTaken || !stream.speaksIds
+        if (!isMine) {
+          // the end of some other turn: this message's own is still to come
+          mark(mine, 'result of another turn')
+          mine.hasReply = false
+          clearTimeout(mine.timer)
+          // if Claude Code then says nothing more at all, there is nothing left to wait for
+          mine.timer = setTimeout(() => { mark(mine, 'nothing more came'); settle(mine, { ok: true, text: '' }) }, 120000)
+          return
+        }
+        mark(mine, `result${got.is_error ? ' (error)' : ''}${typeof got.num_turns === 'number' ? `, ${got.num_turns} step${got.num_turns === 1 ? '' : 's'}` : ''}${typeof got.result === 'string' ? `, ${got.result.length} characters` : ''}`)
+        if (!got.is_error) { settle(mine, { ok: true, text: '' }); return }
         // say everything Claude Code said about why: its own words, its list of errors, the kind of ending
         const why = [typeof got.result === 'string' ? got.result : '', ...(Array.isArray(got.errors) ? got.errors.map(e => (typeof e === 'string' ? e : e?.message ?? JSON.stringify(e))) : []), stream.errors].map(t => String(t ?? '').trim()).filter(Boolean)
         const kind = { error_max_turns: 'it reached its limit of steps for one turn', error_during_execution: 'Claude Code hit an error while running the turn', error_max_budget_usd: 'it reached its spending limit' }[got.subtype] ?? (got.subtype && got.subtype !== 'success' ? `ended as ${got.subtype}` : '')
-        stream.waiters.shift()?.({ ok: false, text: oneLine([...new Set([kind, ...why])].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
+        settle(mine, { ok: false, text: oneLine([...new Set([kind, ...why])].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
       }
     }
     try {
       child = desktop.childProcess.spawn(bin,
-        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission }), ...engineArgs(pick)],
+        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission }), ...engineArgs(pick)],
         { cwd, env: { FLEET_TURN: '1', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) } })
       Promise.resolve(child.pid).then(pid => { if (pid) { stream.pid = pid; ownPids.add(pid) } }, () => {})
       child.stdout.on('data', chunk => {
@@ -2036,8 +2095,10 @@ exit 0
     // Resolves with how the turn this message starts came out.
     stream.say = text => new Promise(resolve => {
       if (stream.isClosed) return resolve({ ok: false, text: oneLine(stream.errors, 220) || 'that session is no longer open in this app.', isUnsupported: !stream.hasSpoken })
+      const uuid = globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
+      Object.assign(resolve, { uuid, at: Date.now(), isTaken: false, hasReply: false, isSettling: false, timer: 0, trace: [] })
       stream.waiters.push(resolve)
-      noteSent(text, stream.id).then(() => write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }))
+      noteSent(text, stream.id).then(() => write({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } }))
     })
     // Asks Claude Code to break off the turn in hand, as Esc does in its own window. The session stays usable.
     stream.stop = () => {
@@ -2051,9 +2112,11 @@ exit 0
       stream.idWaiters.push(resolve)
       setTimeout(() => resolve(stream.id), ms)
     })
-    stream.close = () => {
+    // Closing ends the input, on which Claude Code finishes what it has in hand, saves it and leaves by itself.
+    // It is given time for that; only a process still there after it is ended from here.
+    stream.close = (isNow = false) => {
       try { Promise.resolve(child?.stdin.end()).catch(() => {}) } catch { /* closed */ }
-      setTimeout(() => { try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* gone */ } }, 1500)
+      setTimeout(() => { if (!stream.isClosed) { try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* gone */ } } }, isNow ? 1500 : 12000)
     }
     return stream
   }
@@ -2209,7 +2272,7 @@ exit 0
     if (stream) {
       if (!stream.stop()) return { ok: false, text: 'nothing is running there now.' }
       // a turn that does not answer the request is ended the hard way
-      if (!isOwned(s.id)) setTimeout(() => { if (turnStreams.get(s.id) === stream) { for (const done of stream.waiters.splice(0)) done({ ok: true, text: 'Stopped.' }); stream.close() } }, 4000)
+      if (!isOwned(s.id)) setTimeout(() => { if (turnStreams.get(s.id) === stream) { for (const done of stream.waiters.splice(0)) { clearTimeout(done.timer); done({ ok: true, text: 'Stopped.' }) } stream.close(true) } }, 4000)
       return { ok: true, text: 'Stopping.' }
     }
     if (s.tty) {
@@ -3928,7 +3991,14 @@ const noteDelivery = (id, at, part) => {
   try { localStorage.setItem('fleet-deliveries', JSON.stringify(deliveries)) } catch { /* kept until the app closes */ }
   sheetKey = ''
 }
-const deliveryFor = (id, f) => (deliveries[id] ?? []).find(d => typeof d.text === 'string' && d.text.trim() !== '' && oneLine(String(f.text ?? ''), 400).startsWith(oneLine(d.text, 300).slice(0, 60)) && Math.abs((f.at || d.at) - d.at) < 30 * 60000)
+// The note for a message: of the sends with these words, the newest one made before the message was written down.
+// The same words sent twice are two messages, each with its own note.
+const deliveryFor = (id, f) => {
+  const same = (deliveries[id] ?? []).filter(d => typeof d.text === 'string' && d.text.trim() !== '' && oneLine(String(f.text ?? ''), 400).startsWith(oneLine(d.text, 300).slice(0, 60)) && Math.abs((f.at || d.at) - d.at) < 30 * 60000)
+  if (same.length < 2 || !f.at) return same[0]
+  const before = same.filter(d => d.at <= f.at + 5000)
+  return before.length > 0 ? before.reduce((a, b) => (b.at > a.at ? b : a)) : same.reduce((a, b) => (b.at < a.at ? b : a))
+}
 const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 // When a message was written: the time for today's, the date as well for older ones.
 const stamp = ms => {
@@ -3944,7 +4014,9 @@ const howLine = (d, entries, n) => {
   if (d.state === 'running') return `Sent from Fleet at ${at} ${way}. Claude is working on it (${ago(Date.now() - d.at)}).`
   if (d.state === 'failed') return `Sent from Fleet at ${at} ${way}. It did not go through: ${d.why}`
   if (d.state === 'stopped') return `Sent from Fleet at ${at} ${way}. You stopped it.`
-  const hasReply = entries.slice(n + 1).some(e => e.who === 'claude' && !e.isNote)
+  // its reply is what Claude wrote before the next message, not the answer to some later one
+  const next = entries.findIndex((e, i) => i > n && e.who === 'you')
+  const hasReply = entries.slice(n + 1, next < 0 ? undefined : next).some(e => e.who === 'claude' && !e.isNote)
   return hasReply ? `Sent from Fleet at ${at} ${way}.` : `Sent from Fleet at ${at} ${way}. That turn finished${d.endedAt ? ` at ${clock(d.endedAt)}` : ''} without Claude writing a reply.`
 }
 const renderSheet = now => {
@@ -4667,6 +4739,10 @@ const buildReport = async () => {
   }
   lines.push(`Sessions shown: ${state.sessions.length}`, ...[...tally].map(([key, n]) => `- ${n} × ${key}`))
   lines.push(`What went wrong lately: ${problems.length === 0 ? 'nothing recorded' : ''}`, ...problems.slice(-25).map(q => `- ${q.at} v${q.v} ${q.kind}${q.n > 1 ? ` ×${q.n}` : ''}: ${q.what}${q.where ? ` [${q.where}]` : ''}`))
+  // the last messages sent from here and what Claude Code's stream said of each; never the words of a message
+  const sends = Object.entries(deliveries).flatMap(([id, list]) => list.map(d => ({ id, ...d }))).sort((a, b) => b.at - a.at).slice(0, 12)
+  lines.push(`Last messages sent from here: ${sends.length === 0 ? 'none recorded' : ''}`, ...sends.map(d =>
+    `- ${new Date(d.at).toISOString()} session ${d.id.slice(0, 8)}, ${d.how ?? '?'}, ${d.state ?? '?'}${d.endedAt ? ` after ${Math.round((d.endedAt - d.at) / 1000)}s` : ''}${d.why ? `: ${oneLine(d.why, 160)}` : ''}${d.trace ? ` [${d.trace}]` : ''}`))
   return lines.join('\n')
 }
 $('report-go').addEventListener('click', async () => {
@@ -5225,6 +5301,7 @@ const deliver = (target, text, isOneOfMany) => {
         // a message that did not get through says so under itself, and stays until it is sent again or dismissed
         // when typing into its terminal failed first, both reasons are said
         if (!sent.ok && typedWhy) state.note = `${project} could not take the message: it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text}`
+        if (sent.trace) noteDelivery(id, echo.at, { trace: sent.trace })
         noteDelivery(id, echo.at, sent.ok ? { state: sent.text === 'Stopped.' ? 'stopped' : 'done', endedAt: Date.now() } : { state: 'failed', endedAt: Date.now(), why: typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given' })
         if (!sent.ok) { echo.failed = typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given'; echo.retryModel = why.model ?? ''; sheetKey = ''; noteProblem('send', sent.text || 'no reason was given', `${target.app || 'session'}, ${routeOf(target)}`) }
       },

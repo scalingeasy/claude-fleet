@@ -51,9 +51,45 @@ if (!args.includes('stream-json')) {
 
 let pending = null
 let timer = null
+// Like Claude Code, it says which message each result belongs to, and says when it takes a message up, unless the
+// message holds OLD-CLI: then it behaves as a Claude Code from before that, which names nothing.
+const speaksIds = args.includes('--replay-user-messages')
+let current = ''
+let hasRunOther = false
+const result = (extra = {}) => out({ type: 'result', subtype: 'success', is_error: false, session_id: id, ...(current ? { user_message_uuid: current } : {}), ...extra })
 const finish = text => {
-  add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: `Stand-in reply to: ${text.slice(0, 60)}` }] } })
-  out({ type: 'result', subtype: 'success', is_error: false, session_id: id })
+  const reply = `Stand-in reply to: ${text.slice(0, 60)}`
+  add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: reply }] } })
+  result({ num_turns: 1, result: reply })
+}
+// takes one message up and runs its turn
+const take = (got, text) => {
+  current = speaksIds && typeof got.uuid === 'string' && !text.includes('OLD-CLI') ? got.uuid : ''
+  if (current) out({ type: 'user', uuid: current, isReplay: true, session_id: id, message: got.message })
+  if (text.includes('FAIL-TURN')) {
+    result({ subtype: 'error_during_execution', is_error: true, errors: [`No conversation found with session ID: ${id}`] })
+    return
+  }
+  add({ type: 'user', message: { role: 'user', content: text } })
+  if (text.includes('LIMIT-HIT') && model !== 'opus') {
+    const limit = "You've hit your Fable limit · resets Dec 12 at 8am (Africa/Cairo). Switch to another model to continue."
+    add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: limit }] } })
+    result({ is_error: true, result: limit })
+    return
+  }
+  if (text.includes('NO-REPLY')) {
+    // ends the turn without a word, as a turn can when it is cut short
+    result()
+    return
+  }
+  if (text.includes('NEEDS-PERMISSION')) {
+    pending = text
+    out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
+  } else if (text.includes('SLOW')) {
+    timer = setTimeout(() => finish(text), 60000)
+  } else {
+    timer = setTimeout(() => finish(text), 500)
+  }
 }
 let buffer = ''
 process.stdin.on('data', chunk => {
@@ -70,7 +106,7 @@ process.stdin.on('data', chunk => {
         clearTimeout(timer)
         log({ event: 'interrupt', id })
         out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
-        out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: id })
+        result({ subtype: 'error_during_execution', is_error: true })
       } else if (got.request?.subtype === 'get_usage') {
         // what Claude Code answers for /usage: a plan with its windows. Every settings folder is signed in to the
         // same account, so each gives the same numbers, a moment apart; a folder named "signed-out" has no plan
@@ -104,30 +140,18 @@ process.stdin.on('data', chunk => {
     if (got.type !== 'user') continue
     const text = got.message.content.map(block => block.text).join('')
     log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, text })
-    if (text.includes('FAIL-TURN')) {
-      out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: id, errors: [`No conversation found with session ID: ${id}`] })
+    // A session whose record holds OTHER-TURN-FIRST has something of its own to finish when it is resumed, as when
+    // a background task ended while it was closed: that turn ends with its own result, which names no message,
+    // and only then is the message taken up. Closing the process at that first result loses the reply.
+    if (!hasRunOther && at >= 0 && fs.readFileSync(file, 'utf8').includes('OTHER-TURN-FIRST')) {
+      hasRunOther = true
+      out({ type: 'command_lifecycle', command_uuid: got.uuid ?? '', state: 'queued', session_id: id })
+      out({ type: 'assistant', session_id: id, message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: 'The background task has ended.' }] } })
+      out({ type: 'result', subtype: 'success', is_error: false, session_id: id, num_turns: 1, result: 'The background task has ended.' })
+      setTimeout(() => take(got, text), 3000)
       continue
     }
-    add({ type: 'user', message: { role: 'user', content: text } })
-    if (text.includes('LIMIT-HIT') && model !== 'opus') {
-      const limit = "You've hit your Fable limit · resets Dec 12 at 8am (Africa/Cairo). Switch to another model to continue."
-      add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: limit }] } })
-      out({ type: 'result', subtype: 'success', is_error: true, result: limit, session_id: id })
-      continue
-    }
-    if (text.includes('NO-REPLY')) {
-      // ends the turn without a word, as a turn can when it is cut short
-      out({ type: 'result', subtype: 'success', is_error: false, session_id: id })
-      continue
-    }
-    if (text.includes('NEEDS-PERMISSION')) {
-      pending = text
-      out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
-    } else if (text.includes('SLOW')) {
-      timer = setTimeout(() => finish(text), 60000)
-    } else {
-      timer = setTimeout(() => finish(text), 500)
-    }
+    take(got, text)
   }
 })
 process.stdin.on('end', () => process.exit(0))
