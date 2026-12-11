@@ -100,6 +100,41 @@ button, textarea { font: inherit; color: inherit; }
   background: linear-gradient(180deg, var(--surface-on), var(--surface)), color-mix(in srgb, var(--bg) 74%, transparent);
 }
 
+/* Plan usage: a small meter in the top bar, and under it the same rows as /usage in Claude Code */
+:root { --hot: #D8503F; }
+.usage-btn { display: inline-flex; align-items: center; gap: 12px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: 500 12px/1 var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color .3s var(--ease), color .3s var(--ease); }
+.usage-btn:hover, .usage-btn[aria-expanded="true"] { color: var(--ink); border-color: color-mix(in srgb, var(--work) 55%, transparent); }
+.um { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.um-bar, .u-bar { display: block; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.um-bar { width: 34px; height: 4px; }
+.um-bar b, .u-bar b { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: var(--work); transition: width .6s var(--ease); }
+.um em { font-style: normal; font-weight: 600; color: var(--ink); }
+.um.near .um-bar b, .u-row.near .u-bar b { background: var(--sun); }
+.um.full .um-bar b, .u-row.full .u-bar b { background: var(--hot); }
+.usage-btn.asking .um-bar b { opacity: .55; }
+/* the meter takes the place of the note beside it, unless that note is a warning; on a narrow window it drops its bars */
+@media (max-width: 1640px) { .source:has(#usage-btn:not([hidden])) #src-note:not(.alarm) { display: none; } }
+@media (max-width: 1320px) { .usage-btn { gap: 10px; padding: 0 10px; } .usage-btn .um-bar { display: none; } }
+@media (max-width: 1320px) { .source:has(#update:not([hidden])) #src-tag:not(.sample) { display: none; } }
+.usage-pop { position: fixed; z-index: 60; top: 54px; right: 24px; width: min(364px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow-y: auto; padding: 16px 18px 14px; border-radius: 18px; color: var(--ink); text-align: left; animation: rise .28s var(--ease) both; background: linear-gradient(180deg, var(--surface-on), var(--surface)), color-mix(in srgb, var(--bg) 90%, transparent); }
+.u-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.u-head h3 { margin: 0; font: 650 15px/1.2 var(--font-display); }
+.u-plan { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; color: var(--muted); font-size: 11.5px; }
+.u-again { margin-left: auto; border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; background: transparent; color: var(--muted); font: 500 12px/1.3 var(--font-ui); cursor: pointer; }
+.u-again:hover:not(:disabled) { color: var(--ink); border-color: color-mix(in srgb, var(--work) 55%, transparent); }
+.u-again:disabled { opacity: .5; cursor: default; }
+.u-who { margin: 14px 0 0; color: var(--muted); font: 600 11px/1.3 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
+.u-row { margin-top: 14px; }
+.u-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.u-title { font-weight: 600; }
+.u-used { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
+.u-row.near .u-used { color: var(--sun-ink); }
+.u-row.full .u-used { color: var(--hot); }
+.u-bar { height: 6px; margin: 7px 0 6px; }
+.u-sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.u-none { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.u-foot { margin: 16px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+
 /* Header */
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; -webkit-app-region: drag; app-region: drag; animation: fade 1.2s var(--ease) both; }
 .mac .top { padding-left: 92px; }
@@ -678,10 +713,13 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <span id="src-note">Install the app to see your own sessions.</span>
     <button id="install" class="btn" type="button" hidden>Install as app</button>
     <button id="signin" class="btn" type="button" hidden>Sign in</button>
+    <button id="usage-btn" class="usage-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="usage-pop" hidden></button>
     <button id="help-btn" class="round help-btn" type="button" aria-label="How it works" title="How it works">?</button>
     <button id="update" class="btn" type="button" hidden></button>
   </div>
 </header>
+
+<section class="usage-pop glass" id="usage-pop" role="dialog" aria-label="How much of your plan is used" hidden></section>
 
 <div class="frame">
 <aside class="side glass" id="side" aria-label="All sessions">
@@ -795,6 +833,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing.</li>
           <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
           <li><b>Running</b> a card shows what a session has running, such as a command or an agent working in the background, and for how long.</li>
           <li><b>Under each message you send</b> Fleet says how it was sent and what came of it, also after the app reloads.</li>
@@ -1209,6 +1248,43 @@ const backgroundOf = turns => {
     }
   }
   return [...tasks.values()].filter(t => !t.isDone).slice(-6).map(({ kind, what, command, at, isBackground }) => ({ kind, what, command, at, isBackground }))
+}
+
+// How much of the plan is used, from the answer Claude Code gives to the request its own /usage screen is built on.
+// The rows and their names are the ones that screen shows: the 5-hour session, the week, and the week for one model.
+const PLAN_NAMES = { pro: 'Pro plan', max: 'Max plan', team: 'Team plan', enterprise: 'Enterprise plan' }
+const usageOf = answer => {
+  if (!answer || typeof answer !== 'object') return null
+  const plan = typeof answer.subscription_type === 'string' ? answer.subscription_type : ''
+  const limits = answer.rate_limits
+  if (!limits || typeof limits !== 'object' || answer.rate_limits_available === false) return { plan, isPlan: false, rows: [], extra: null }
+  const row = (key, title, limit) => {
+    if (!limit || limit.utilization === null || limit.utilization === undefined) return null
+    const pct = Number(limit.utilization_precise ?? limit.utilization)
+    if (!Number.isFinite(pct)) return null
+    const resetsAt = Date.parse(limit.resets_at ?? '')
+    return { key, title, pct: Math.max(0, Math.min(100, pct)), isFull: Number(limit.utilization) >= 100, resetsAt: Number.isFinite(resetsAt) ? resetsAt : 0 }
+  }
+  const scoped = Array.isArray(limits.model_scoped) ? limits.model_scoped : []
+  const rows = [
+    row('session', 'Current session', limits.five_hour),
+    row('week', 'Current week (all models)', limits.seven_day),
+    plan === 'max' || plan === 'team' || plan === '' ? row('sonnet', 'Current week (Sonnet only)', limits.seven_day_sonnet) : null,
+    ...scoped.map((m, i) => row(`model-${i}`, `Current week (${oneLine(String(m?.display_name ?? 'one model'), 40)})`, m)),
+  ].filter(Boolean)
+  // extra usage is counted in the smallest unit of its currency: cents for dollars
+  const more = limits.extra_usage
+  let extra = null
+  if (more && more.is_enabled === true && typeof more.used_credits === 'number') {
+    const currency = typeof more.currency === 'string' && /^[A-Za-z]{3}$/.test(more.currency) ? more.currency.toUpperCase() : 'USD'
+    let digits = 2
+    try { digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits } catch { /* an unknown currency: counted as cents */ }
+    const unit = 10 ** digits
+    const limit = typeof more.monthly_limit === 'number' ? more.monthly_limit / unit : null
+    const used = more.used_credits / unit
+    extra = { used, limit, currency, pct: limit ? Math.max(0, Math.min(100, (used / limit) * 100)) : typeof more.utilization === 'number' ? more.utilization : 0 }
+  }
+  return { plan, isPlan: true, rows, extra }
 }
 
 // A message that only nudges a session along ("go on", "yes", "keep going") says nothing about the work, so it never
@@ -2208,6 +2284,56 @@ exit 0
       } catch { finish(null) }
     })
   }
+  // How much of the plan is used: asked of Claude Code itself, once for each settings folder, with the request its
+  // own /usage screen is built on. No prompt is sent, so nothing is spent and nothing is saved. Claude Code reads
+  // the numbers with its own sign-in, which this app never sees.
+  const askUsage = async config => {
+    const bin = await claudePath()
+    // run from this app's own folder, so no project's settings or instructions are loaded for it
+    const cwd = (await desktop.fs.mkdir(fleetDir, { recursive: true }).then(() => true, () => false)) ? fleetDir : home
+    return new Promise(resolve => {
+      let isDone = false
+      let buffer = ''
+      let child = null
+      const finish = value => {
+        if (isDone) return
+        isDone = true
+        clearTimeout(timer)
+        try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* already gone */ }
+        resolve(value)
+      }
+      const timer = setTimeout(() => finish({ error: 'slow' }), 30000)
+      try {
+        child = desktop.childProcess.spawn(bin, ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'],
+          { cwd, ...(config ? { env: { CLAUDE_CONFIG_DIR: config } } : {}) })
+        Promise.resolve(child.pid).then(pid => { if (pid) ownPids.add(pid) }, () => {})
+        child.stdout.on('data', chunk => {
+          buffer += chunk
+          let at = buffer.indexOf('\n')
+          while (at >= 0) {
+            const line = buffer.slice(0, at)
+            buffer = buffer.slice(at + 1)
+            at = buffer.indexOf('\n')
+            if (!line.includes('control_response') || !line.includes('fleet-usage')) continue
+            try {
+              const got = JSON.parse(line).response
+              if (got?.request_id !== 'fleet-usage') continue
+              if (got.subtype === 'success') finish({ answer: got.response ?? null })
+              else finish({ error: /unsupported/i.test(`${got.error_code ?? ''} ${got.error ?? ''}`) ? 'old' : 'failed' })
+            } catch { /* not the answer */ }
+          }
+        })
+        child.on('error', () => finish({ error: 'missing' }))
+        child.on('close', () => finish({ error: 'closed' }))
+        child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'fleet-usage', request: { subtype: 'get_usage', skip_behaviors: true } })}\n`).catch(() => finish({ error: 'closed' }))
+      } catch { finish({ error: 'missing' }) }
+    })
+  }
+  const usage = async () => {
+    const list = []
+    for (const folder of allRoots()) list.push({ folder: folder.replace(home, '~'), ...(await askUsage(folder === root ? '' : folder)) })
+    return list
+  }
   const commandsFor = async s => {
     const cwd = s.cwd && (await desktop.fs.exists(s.cwd).catch(() => false)) ? s.cwd : home
     const had = commandLists.get(cwd)
@@ -2597,11 +2723,19 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
 
+const sampleUsage = () => {
+  const t = Date.now()
+  return [{ folder: '~/.claude', error: '', plan: 'max', isPlan: true, extra: null, rows: [
+    { key: 'session', title: 'Current session', pct: 62, isFull: false, resetsAt: t + 80 * 60000 },
+    { key: 'week', title: 'Current week (all models)', pct: 31, isFull: false, resetsAt: t + 3 * 86400000 + 5 * 3600000 },
+    { key: 'sonnet', title: 'Current week (Sonnet only)', pct: 12, isFull: false, resetsAt: t + 3 * 86400000 + 5 * 3600000 },
+  ] }]
+}
 const sampleSessions = () => {
   const t = Date.now()
   const m = 60000
@@ -5196,6 +5330,10 @@ document.addEventListener('keydown', e => {
     endDrag(false)
     return
   }
+  if (e.key === 'Escape' && closeUsage()) {
+    e.preventDefault()
+    return
+  }
   if (e.key === 'Escape' && !toMenu.hidden) {
     e.preventDefault()
     toMenu.hidden = true
@@ -5650,6 +5788,130 @@ const drawIcon = () => {
   return c.toDataURL('image/png')
 }
 
+// ---------- plan usage: the same numbers as /usage in Claude Code ----------
+const usage = { at: 0, checkedAt: 0, list: [], isAsking: false, isStale: false }
+const usageTone = r => (r.isFull || r.pct >= 95 ? 'full' : r.pct >= 80 ? 'near' : '')
+const usedText = r => (r.isFull ? 'Limit reached' : `${Math.floor(r.pct)}% used`)
+const untilText = ms => (ms < 86400000 ? ago(ms) : `${Math.floor(ms / 86400000)}d ${Math.floor((ms % 86400000) / 3600000)}h`)
+const resetText = r => (!r.resetsAt ? '' : r.resetsAt <= Date.now() ? 'resets now' : `resets ${stamp(r.resetsAt)}, in ${untilText(r.resetsAt - Date.now())}`)
+const money = (amount, currency) => { try { return new Intl.NumberFormat([], { style: 'currency', currency }).format(amount) } catch { return `${amount.toFixed(2)} ${currency}` } }
+const usageWhy = u => (u.error === 'old' ? 'This Claude Code is too old to report usage. Update Claude Code, then press Refresh.'
+  : u.error ? 'Claude Code did not answer. Press Refresh to try again.'
+    : 'No plan limits apply to this sign-in: it is signed out, or it uses an API key or another provider.')
+const drawUsage = () => {
+  const btn = $('usage-btn')
+  const pop = $('usage-pop')
+  btn.hidden = usage.at === 0 || state.mode === 'gate'
+  if (btn.hidden) { pop.hidden = true; return }
+  const withPlan = usage.list.filter(u => u.isPlan && u.rows.length > 0)
+  // the meter shows the sign-in nearest a limit
+  const peak = u => Math.max(...u.rows.filter(r => r.key === 'session' || r.key === 'week').map(r => r.pct), 0)
+  const top = withPlan.slice().sort((a, b) => peak(b) - peak(a))[0]
+  const cells = top ? [['Session', top.rows.find(r => r.key === 'session')], ['Week', top.rows.find(r => r.key === 'week')]].filter(([, r]) => r) : []
+  btn.classList.toggle('asking', usage.isAsking)
+  if (cells.length === 0) btn.replaceChildren(el('span', 'um', 'Usage'))
+  else {
+    btn.replaceChildren(...cells.map(([name, r]) => {
+      const cell = el('span', `um ${usageTone(r)}`.trim())
+      const bar = el('span', 'um-bar')
+      const fill = el('b')
+      fill.style.width = `${r.pct}%`
+      bar.append(fill)
+      cell.append(el('i', '', name), bar, el('em', '', r.isFull ? 'full' : `${Math.floor(r.pct)}%`))
+      cell.querySelector('i').style.fontStyle = 'normal'
+      return cell
+    }))
+  }
+  const said = cells.length === 0 ? 'Plan usage' : `Plan usage: ${cells.map(([name, r]) => `${name.toLowerCase()} ${usedText(r).toLowerCase()}`).join(', ')}`
+  btn.title = `${said}. Click for how much is left and when it resets.`
+  btn.setAttribute('aria-label', btn.title)
+  btn.setAttribute('aria-expanded', String(!pop.hidden))
+  if (pop.hidden) return
+  // the panel hangs under the meter, wherever the top bar has put it
+  const box = btn.getBoundingClientRect()
+  pop.style.top = `${Math.round(box.bottom + 8)}px`
+  pop.style.right = `${Math.max(12, Math.round(innerWidth - box.right))}px`
+
+  const head = el('div', 'u-head')
+  head.append(el('h3', '', 'Usage'))
+  if (withPlan.length === 1 && PLAN_NAMES[withPlan[0].plan]) head.append(el('span', 'u-plan', PLAN_NAMES[withPlan[0].plan]))
+  const again = el('button', 'u-again', usage.isAsking ? 'Checking…' : 'Refresh')
+  again.type = 'button'
+  again.id = 'usage-again'
+  again.disabled = usage.isAsking || state.mode === 'sample'
+  again.addEventListener('click', () => refreshUsage(true))
+  head.append(again)
+  const parts = [head]
+  const rowOf = (title, used, pct, tone, sub) => {
+    const row = el('div', `u-row ${tone}`.trim())
+    const line = el('div', 'u-top')
+    line.append(el('span', 'u-title', title), el('span', 'u-used', used))
+    const bar = el('span', 'u-bar')
+    const fill = el('b')
+    fill.style.width = `${pct}%`
+    bar.append(fill)
+    row.append(line, bar, el('div', 'u-sub', sub))
+    return row
+  }
+  for (const u of withPlan) {
+    if (withPlan.length > 1) parts.push(el('p', 'u-who', `${u.folder}${PLAN_NAMES[u.plan] ? ` · ${PLAN_NAMES[u.plan]}` : ''}`))
+    for (const r of u.rows) parts.push(rowOf(r.title, usedText(r), r.pct, usageTone(r), [r.isFull ? '' : `${100 - Math.floor(r.pct)}% left`, resetText(r)].filter(Boolean).join(' · ')))
+    if (u.extra) {
+      const { used, limit, currency, pct } = u.extra
+      parts.push(rowOf('Extra usage', limit === null ? `${money(used, currency)} spent` : `${money(used, currency)} of ${money(limit, currency)}`, pct, pct >= 95 ? 'full' : pct >= 80 ? 'near' : '',
+        limit === null ? 'No monthly limit is set' : `${money(Math.max(0, limit - used), currency)} left this month`))
+    }
+  }
+  if (withPlan.length === 0) parts.push(el('p', 'u-none', usage.list.length === 0 ? 'Checking…' : usageWhy(usage.list.find(u => u.error) ?? usage.list[0])))
+  parts.push(el('p', 'u-foot', state.mode === 'sample' ? 'Sample numbers. In the installed app these are your own, the same as /usage in Claude Code.'
+    : `${usage.isStale ? 'Could not check just now; these are from' : 'Checked'} ${Date.now() - usage.at < 60000 ? 'just now' : `${ago(Date.now() - usage.at)} ago`}. The same numbers as /usage in Claude Code: they count everything on your plan, on every device.`))
+  pop.replaceChildren(...parts)
+}
+const refreshUsage = async isForced => {
+  if (usage.isAsking || state.mode === 'gate') return
+  if (state.mode === 'sample') {
+    usage.list = sampleUsage()
+    usage.at = Date.now()
+    drawUsage()
+    return
+  }
+  if (!state.ops?.usage) return
+  // while something is working the numbers move, so they are read more often
+  const every = state.sessions.some(s => s.tone === 'working') ? 180000 : 600000
+  if (isForced !== true && usage.at > 0 && Date.now() - usage.checkedAt < every) return
+  usage.isAsking = true
+  usage.checkedAt = Date.now()
+  drawUsage()
+  try {
+    const got = (await state.ops.usage()).map(g => ({ folder: g.folder, error: g.error ?? '', plan: '', isPlan: false, rows: [], extra: null, ...(usageOf(g.answer) ?? {}) }))
+    const isGood = got.some(u => u.isPlan && u.rows.length > 0)
+    const hadGood = usage.list.some(u => u.isPlan && u.rows.length > 0)
+    // a check that failed does not wipe numbers that were read before; they are shown as older
+    usage.isStale = !isGood && hadGood && got.some(u => u.error)
+    if (!usage.isStale) {
+      usage.list = got
+      usage.at = Date.now()
+    }
+  } catch { /* asked again at the next turn of the clock */ } finally {
+    usage.isAsking = false
+    drawUsage()
+  }
+}
+const closeUsage = () => {
+  if ($('usage-pop').hidden) return false
+  $('usage-pop').hidden = true
+  drawUsage()
+  return true
+}
+$('usage-btn').addEventListener('click', () => {
+  if (closeUsage()) return
+  $('usage-pop').hidden = false
+  drawUsage()
+  if (state.mode !== 'sample' && Date.now() - (usage.checkedAt ?? 0) > 30000) refreshUsage(true)
+})
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#usage-pop, #usage-btn')) closeUsage() })
+setInterval(() => { if (!document.hidden) drawUsage() }, 30000)
+
 const startLive = async desktop => {
   const { scan, thread, ops } = await makeLive(desktop)
   state.readThread = thread
@@ -5659,6 +5921,10 @@ const startLive = async desktop => {
   state.mode = 'live'
   state.sessions = []
   state.note = ''
+  usage.at = 0
+  usage.list = []
+  $('usage-pop').hidden = true
+  drawUsage()
   $('src-tag').className = 'tag'
   $('src-tag').textContent = 'This computer'
   setInterval(() => { pollAsks().catch(() => {}) }, 1500)
@@ -5684,10 +5950,12 @@ const startLive = async desktop => {
       announce(state.sessions)
       if (state.open) await loadThread(state.open, true)
       summarise()
+      refreshUsage().catch(() => {})
       if (state.sessions.some(s => SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000)) auth.outAt = Date.now()
       showAuth()
     } catch (error) {
       $('src-note').textContent = `Could not read the session files: ${error?.message ?? error}`
+      $('src-note').classList.add('alarm')
     } finally {
       isScanning = false
       render()
@@ -5736,6 +6004,7 @@ const gate = (desktop, access) => {
 const boot = async () => {
   const desktop = window.claude?.use ? await window.claude.use('desktop').catch(() => null) : null
   if (!desktop?.fs) {
+    refreshUsage()
     const btn = $('install')
     const offer = installState => {
       if (installState === 'opened' || installState === 'cancelled') return

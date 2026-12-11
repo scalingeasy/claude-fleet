@@ -77,6 +77,18 @@ const sample = async () => {
   check('sample: the help shortcut opens help', await page.locator('#f-help').isVisible())
   await page.keyboard.press('Escape')
 
+  // plan usage: a meter in the top bar, and the rows of /usage under it
+  const meter = (await text('#usage-btn')).replace(/\s+/g, ' ')
+  check('sample: the top bar shows how much of the session and the week is used', /Session ?62%/.test(meter) && /Week ?31%/.test(meter), meter)
+  await page.locator('#usage-btn').click()
+  const panel = (await text('#usage-pop')).replace(/\s+/g, ' ')
+  check('sample: the usage panel lists each limit, what is left and when it resets', /Current session 62% used/.test(panel) && /38% left · resets .+, in 1h 1\dm/.test(panel) && /Current week \(all models\) 31% used 69% left · resets .+, in 3d [45]h/.test(panel) && /Current week \(Sonnet only\) 12% used/.test(panel) && /Max plan/.test(panel) && (await page.locator('#usage-pop .u-row').count()) === 3, panel)
+  await sleep(600)
+  const hang = await page.evaluate(() => { const b = document.getElementById('usage-btn').getBoundingClientRect(); const p = document.getElementById('usage-pop').getBoundingClientRect(); return { gap: Math.round(p.top - b.bottom), right: Math.round(p.right - b.right), inside: p.right <= innerWidth && p.left >= 0 } })
+  check('sample: the panel hangs under the meter, inside the window', hang.gap >= 4 && hang.gap <= 12 && hang.right === 0 && hang.inside, JSON.stringify(hang))
+  await page.keyboard.press('Escape')
+  check('sample: Esc closes the usage panel', !(await page.locator('#usage-pop').isVisible()))
+
   // what a session has running: a command named by what Claude called it, and an agent in the background
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
   const strip = await until(async () => { const t = await text('#m-bg'); return /Run the cart and tax test suites/.test(t) && /Review every place totals are rounded/.test(t) ? t : null }, 6000)
@@ -526,6 +538,18 @@ const live = async () => {
     await cardFor('Fresh task three').locator('[aria-label^="Close the"]').click({ force: true })
     await sleep(4000)
     check('live: closing a card brings up no other', (await cardFor('Fresh task three').count()) === 0 && (await cardFor('Old idle task').count()) === 0, `${await cardFor('Old idle task').count()} old cards`)
+
+    // plan usage: asked of Claude Code without sending it a message
+    const liveMeter = await until(async () => { const t = (await text('#usage-btn')).replace(/\s+/g, ' '); return /Session ?41%/.test(t) && /Week ?87%/.test(t) ? t : null }, 40000)
+    check('live: the meter shows the numbers Claude Code reports', Boolean(liveMeter) && (await page.locator('#usage-btn .um.near').count()) === 1, (await text('#usage-btn')).replace(/\s+/g, ' '))
+    await page.locator('#usage-btn').click()
+    const livePanel = (await text('#usage-pop')).replace(/\s+/g, ' ')
+    check('live: the panel lists the session, the week, one model at its limit and extra usage',
+      /Current session 41% used/.test(livePanel) && /59% left · resets/.test(livePanel) && /Current week \(all models\) 87% used/.test(livePanel) && /Current week \(Sonnet only\) 5% used/.test(livePanel)
+      && /Current week \(Fable\) Limit reached/.test(livePanel) && /Extra usage \$12\.40 of \$50\.00/.test(livePanel) && /\$37\.60 left this month/.test(livePanel) && /Max plan/.test(livePanel) && (await page.locator('#usage-pop .u-who').count()) === 0, livePanel)
+    await page.keyboard.press('Escape')
+    const usageReads = logged().filter(row => row.event === 'usage')
+    check('live: usage is read without sending any message', usageReads.length >= 1 && !logged().some(row => row.event === 'message' && /usage/i.test(row.text ?? '')), `${usageReads.length} read(s)`)
 
     // names: a nudge never names a session, and Claude's short title is used when there is one
     const nudgeDir = path.join(home, 'work', 'letters')

@@ -61,6 +61,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Slack and alerts); otherwise it is put together from the transcript |
 | Shell mode | Yes: a line that starts with `!` is run in that session's folder, as you, like Claude Code's own shell mode. Its output shows in the conversation and is handed to the session with your next message |
 | Slash commands | Yes: type `/` in the bar for the list Claude Code gives for that session's project, its own commands and the ones in your setup |
+| Plan usage | Yes: a meter at the top right for the 5-hour session and the week. Click it for what is left, when each resets, the week for one model, and extra usage. These are the numbers of `/usage` in Claude Code (the plugin has no equivalent) |
 | One message to several sessions, `/fleet all` | Not yet |
 | Check-ins (`/fleet status`) | Not yet |
 | Send the daily update now | Not yet |
@@ -101,6 +102,7 @@ System, Light, Dark and Night Watch (black and yellow, with searchlights sweepin
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
 - Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude -p` over its stream to start a session or send a message to one, `osascript` or `tmux` to type into a terminal session, and `open` for the sign-in window.
+- Plan usage is asked of Claude Code itself: `claude -p` is started, sent the `get_usage` request that its own `/usage` screen is built on, and closed. No prompt is sent, so nothing is spent and nothing is saved, and the app never sees your sign-in. It is read every 3 minutes while a session is working, otherwise every 10.
 - Writing the brief runs `claude -p` once, which sends the recent part of each conversation to Claude through your Claude Code account.
 
 ## Tested

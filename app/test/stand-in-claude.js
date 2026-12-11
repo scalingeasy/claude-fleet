@@ -71,6 +71,23 @@ process.stdin.on('data', chunk => {
         log({ event: 'interrupt', id })
         out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
         out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: id })
+      } else if (got.request?.subtype === 'get_usage') {
+        // what Claude Code answers for /usage: a plan with its windows for the usual settings folder, and no plan
+        // for any other one
+        log({ event: 'usage', config: process.env.CLAUDE_CONFIG_DIR ?? '' })
+        const soon = ms => new Date(Date.now() + ms).toISOString()
+        const session = { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 1, total_lines_added: 0, total_lines_removed: 0, model_usage: {} }
+        const response = process.env.CLAUDE_CONFIG_DIR
+          ? { session, subscription_type: null, rate_limits_available: false, rate_limits: null, behaviors: null }
+          : { session, subscription_type: 'max', rate_limits_available: true, behaviors: null, rate_limits: {
+            five_hour: { utilization: 41, utilization_precise: 41.4, resets_at: soon(2 * 3600000) },
+            seven_day: { utilization: 87, utilization_precise: 87.2, resets_at: soon(3 * 86400000) },
+            seven_day_oauth_apps: null, seven_day_opus: null,
+            seven_day_sonnet: { utilization: 5, resets_at: soon(3 * 86400000) },
+            model_scoped: [{ display_name: 'Fable', utilization: 100, utilization_precise: 99.9, resets_at: soon(3 * 86400000) }],
+            extra_usage: { is_enabled: true, monthly_limit: 5000, used_credits: 1240, utilization: 24.8, currency: 'USD' },
+          } }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response } })
       } else {
         out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { commands: [] } } })
       }
