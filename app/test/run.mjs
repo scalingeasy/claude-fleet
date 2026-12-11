@@ -83,7 +83,8 @@ const sample = async () => {
   await page.locator('#usage-btn').click()
   const panel = (await text('#usage-pop')).replace(/\s+/g, ' ')
   check('sample: the usage panel lists each limit, what is left and when it resets', /Current session 62% used/.test(panel) && /38% left · resets .+, in 1h 1\dm/.test(panel) && /Current week \(all models\) 31% used 69% left · resets .+, in 3d [45]h/.test(panel) && /Current week \(Sonnet only\) 12% used/.test(panel) && /Max plan/.test(panel) && (await page.locator('#usage-pop .u-row').count()) === 3, panel)
-  await sleep(600)
+  // the panel rises into place: measure it once that has finished, however slow the machine
+  await until(async () => ((await page.evaluate(() => document.getElementById('usage-pop').getAnimations().every(a => a.playState === 'finished'))) ? 'still' : null), 15000)
   const hang = await page.evaluate(() => { const b = document.getElementById('usage-btn').getBoundingClientRect(); const p = document.getElementById('usage-pop').getBoundingClientRect(); return { gap: Math.round(p.top - b.bottom), right: Math.round(p.right - b.right), inside: p.right <= innerWidth && p.left >= 0 } })
   check('sample: the panel hangs under the meter, inside the window', hang.gap >= 4 && hang.gap <= 12 && hang.right === 0 && hang.inside, JSON.stringify(hang))
   await page.keyboard.press('Escape')
