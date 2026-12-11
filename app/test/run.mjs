@@ -84,7 +84,9 @@ const sample = async () => {
   const fit = await page.evaluate(() => { const box = document.getElementById('m-bg').getBoundingClientRect(); const meta = document.querySelector('.sheet-meta').getBoundingClientRect(); return { left: Math.round(box.left - meta.left), right: Math.round(box.right - meta.right), height: Math.round(box.height) } })
   check('sample: the strip lines up with the details above it and stays small', fit.left === 0 && fit.right === 0 && fit.height < 130, JSON.stringify(fit))
   await page.keyboard.press('Escape')
-  await sleep(700)
+  // the view folds back into its card: wait until it has really gone, however slow the machine
+  await until(async () => ((await page.evaluate(() => document.getElementById('sheet').hidden)) ? 'gone' : null), 15000)
+  await sleep(400)
   const line = await page.evaluate(() => { const bg = document.querySelector('.cardwrap .card-bg:not([hidden])'); const time = bg.querySelector('.card-bg-time').getBoundingClientRect(); const card = bg.closest('.card').getBoundingClientRect(); return { text: bg.querySelector('.card-bg-text').textContent, time: bg.querySelector('.card-bg-time').textContent, isInside: time.right <= card.right && time.width > 0 } })
   check('sample: a card names what runs first and keeps the time in view', line.text === 'Agent: Review every place totals are rounded' && line.time === '3m · +1' && line.isInside, JSON.stringify(line))
 
@@ -96,10 +98,11 @@ const sample = async () => {
   const third = await boxOf(2)
   const selectedBefore = await page.evaluate(() => document.querySelector('.cardwrap.col-on .card-proj').textContent)
   await page.mouse.move(first.x + first.width / 2, first.y + 60)
+  const under = await page.evaluate(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing' }, [first.x + first.width / 2, first.y + 60])
   await page.mouse.down()
   for (let step = 1; step <= 24; step += 1) { await page.mouse.move(first.x + first.width / 2 + ((third.x - first.x) * step) / 24, first.y + 60 + step / 2); await sleep(16) }
   const mid = await page.evaluate(() => ({ lifted: document.querySelectorAll('.cardwrap[data-drag="me"]').length, shifted: [...document.querySelectorAll('.cardwrap')].filter(w => !w.dataset.drag && w.style.transform).length, cols: [...document.querySelectorAll('.cardwrap')].map(w => w.style.gridColumn).join() }))
-  check('sample: a dragged card lifts and two others slide aside', mid.lifted === 1 && mid.shifted === 2, JSON.stringify(mid))
+  check('sample: a dragged card lifts and two others slide aside', mid.lifted === 1 && mid.shifted === 2, `${JSON.stringify(mid)} pressed on ${under}`)
   await page.mouse.up()
   await sleep(500)
   const moved = await namesNow()
