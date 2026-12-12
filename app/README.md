@@ -61,6 +61,8 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Slack and alerts); otherwise it is put together from the transcript |
 | Shell mode | Yes: a line that starts with `!` is run in that session's folder, as you, like Claude Code's own shell mode. Its output shows in the conversation and is handed to the session with your next message |
 | Slash commands | Yes: type `/` in the bar for the list Claude Code gives for that session's project, its own commands and the ones in your setup |
+| Writing to a session that is working | Yes: the message waits in the conversation, with Edit and Cancel, and is sent the moment the session has finished (the plugin has no equivalent) |
+| What Claude is doing right now | Yes: beside the working dots, in plain words, with how long |
 | Plan usage | Yes: a meter at the top right for the 5-hour session and the week. Click it for what is left, when each resets, the week for one model, and extra usage. These are the numbers of `/usage` in Claude Code (the plugin has no equivalent) |
 | One message to several sessions, `/fleet all` | Not yet |
 | Check-ins (`/fleet status`) | Not yet |

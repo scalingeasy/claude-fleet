@@ -90,6 +90,17 @@ const sample = async () => {
   await page.keyboard.press('Escape')
   check('sample: Esc closes the usage panel', !(await page.locator('#usage-pop').isVisible()))
 
+  // a conversation: what Claude is doing shows beside the dots, and your own message is a small bubble
+  await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+  await sleep(900)
+  const live = (await text('#thread .typing')).replace(/\s+/g, ' ')
+  check('sample: a working conversation says what Claude is doing and for how long', /^Running: Run the cart and tax test suites ?\d+s$/.test(live.trim()), live)
+  const mine = await page.evaluate(() => { const li = [...document.querySelectorAll('#thread li.you')].pop(); const b = li.querySelector('.bubble').getBoundingClientRect(); const t = document.getElementById('thread').getBoundingClientRect(); return { atRight: Math.round(t.right - b.right) < 60, label: getComputedStyle(li, '::before').content, copyShown: Number(getComputedStyle(li.querySelector('.msg-copy')).opacity), border: getComputedStyle(li.querySelector('.bubble')).borderTopWidth } })
+  check('sample: your own message is a plain bubble on the right, with nothing loud around it', mine.atRight && (mine.label === 'none' || mine.label === 'normal') && mine.copyShown === 0 && mine.border === '1px', JSON.stringify(mine))
+  await page.keyboard.press('Escape')
+  await until(async () => ((await page.evaluate(() => document.getElementById('sheet').hidden)) ? 'gone' : null), 15000)
+  await sleep(400)
+
   // what a session has running: a command named by what Claude called it, and an agent in the background
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
   const strip = await until(async () => { const t = await text('#m-bg'); return /Run the cart and tax test suites/.test(t) && /Review every place totals are rounded/.test(t) ? t : null }, 6000)
@@ -202,7 +213,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -280,6 +291,9 @@ const live = async () => {
     const cardOf = name => page.locator('.cardwrap', { hasText: name }).locator('.card')
     const pick = async name => { await cardOf(name).click(); await sleep(200) }
     const send = async words => { await page.fill('#prompt', words); await page.keyboard.press('Enter') }
+    // a session that can take a message now: the box is open and the session is not at work (a message written
+    // to a working session waits for it instead)
+    const ready = () => until(async () => !(await page.locator('#send').isDisabled()) && !(await page.locator('#stop').isVisible()), 30000)
     const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
     const found = await until(async () => (await page.locator('.cardwrap').count()) === expected, 30000)
@@ -345,7 +359,7 @@ const live = async () => {
 
     // a used-up model: said plainly, remembered, and the message can go again on another model
     await pick('Write the launch post')
-    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await ready()
     await send('LIMIT-HIT please')
     const limitNote = await until(async () => { const note = await text('#bar-note'); return /allowance is used up/.test(note) ? note : null }, 10000)
     check('live: a used-up model is said plainly, with when it resets', Boolean(limitNote) && limitNote.includes('Fable allowance is used up until Dec 12 at 8am (Africa/Cairo)') && !limitNote.includes('ended as success'), limitNote ?? await text('#bar-note'))
@@ -368,7 +382,7 @@ const live = async () => {
 
     // what came of a message is said under it
     await pick('Write the launch post')
-    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await ready()
     await send('NO-REPLY check')
     await until(() => logged().find(r => r.event === 'message' && r.text === 'NO-REPLY check'), 10000)
     await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
@@ -381,7 +395,7 @@ const live = async () => {
 
     // a turn Claude Code refuses: the reason is plain, it is logged, and the message can start a new session
     await pick('Tidy the install guide')
-    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await ready()
     await send('FAIL-TURN and carry on')
     const why = await until(async () => { const note = await text('#bar-note'); return /could not take the message/.test(note) ? note : null }, 10000)
     check('live: a refused turn says why, once', Boolean(why) && /could not find this conversation, although its file is there/.test(why) && (why.match(/could not find/g) ?? []).length === 1, why)
@@ -569,13 +583,42 @@ const live = async () => {
     await page.keyboard.press('Escape')
     await sleep(700)
 
+    // a session at work: the conversation says what Claude is doing, and a message written meanwhile waits
+    const busyDir = transcript('busy', 'Tidy the till code', 'Tidied.', 'tillwork')
+    register('busy', idle(busyDir), 'cli', 'tillwork')
+    await page.locator('.cardwrap', { hasText: 'tillwork' }).first().waitFor({ timeout: 30000 })
+    await pick('Tidy the till code')
+    await ready()
+    await send('TAKES-A-WHILE first job')
+    await until(() => logged().find(r => r.event === 'message' && r.text === 'TAKES-A-WHILE first job'), 15000)
+    await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+    const liveNow = await until(async () => { const t = (await text('#thread .typing').catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Reading checkout\.ts/.test(t) ? t : null }, 12000)
+    check('live: a working conversation says what Claude is doing', Boolean(liveNow), (await text('#thread .typing').catch(() => 'no dots')).replace(/\s+/g, ' '))
+    check('live: a working session can still be written to', !(await page.locator('#send').isDisabled()) && /Write anyway: your message waits here/.test(await text('#bar-note')), await text('#bar-note'))
+    await send('drop this one')
+    await page.locator('#thread li.queued').first().waitFor({ timeout: 5000 }).catch(() => {})
+    await page.locator('#thread li.queued', { hasText: 'drop this one' }).locator('button', { hasText: 'Cancel' }).click()
+    await send('second thought')
+    const heldNote = await until(async () => { const t = (await page.locator('#thread li.queued').allInnerTexts()).join(' | ').replace(/\s+/g, ' '); return /second thought/.test(t) && /Waiting · sent when tillwork has finished/.test(t) && !/drop this one/.test(t) ? t : null }, 5000)
+    check('live: a message to a working session waits, and one cancelled is taken out', Boolean(heldNote) && !logged().some(r => r.event === 'message' && /second thought|drop this one/.test(r.text)), (await page.locator('#thread li.queued').allInnerTexts()).join(' | ').replace(/\s+/g, ' '))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+    const onCard = await until(async () => { const t = await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').innerText().catch(() => ''); return /Your message is waiting/.test(t) ? t : null }, 5000)
+    check('live: its card says a message is waiting', Boolean(onCard), onCard ?? '')
+    const busyFile = path.join(home, '.claude', 'projects', slug(busyDir), `${ID.busy}.jsonl`)
+    const sentLater = await until(() => (fs.readFileSync(busyFile, 'utf8').includes('Stand-in reply to: second thought') ? 'ok' : null), 45000)
+    const order = logged().filter(r => r.event === 'message' && r.id === ID.busy).map(r => r.text)
+    check('live: the waiting message is sent when the session has finished, and the cancelled one never', Boolean(sentLater) && JSON.stringify(order) === JSON.stringify(['TAKES-A-WHILE first job', 'second thought']) && fs.readFileSync(busyFile, 'utf8').indexOf('Stand-in reply to: TAKES-A-WHILE') < fs.readFileSync(busyFile, 'utf8').indexOf('"content":"second thought"'), JSON.stringify(order))
+    const waitGone = await until(async () => ((await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').isVisible()) ? null : 'gone'), 10000)
+    check('live: and nothing is left waiting', Boolean(waitGone) && (await page.evaluate(() => localStorage.getItem('fleet-queued'))) === '{}', await page.evaluate(() => localStorage.getItem('fleet-queued')))
+
     // A resumed session can have a turn of its own to finish first, such as the news that a background task ended.
     // That turn's result is not the message's: the message is answered after it, and must not be cut off.
     const otherDir = transcript('other', 'OTHER-TURN-FIRST watch the rollout', 'Watching the rollout.', 'rollout')
     register('other', idle(otherDir), 'cli', 'rollout')
     await page.locator('.cardwrap', { hasText: 'rollout' }).first().waitFor({ timeout: 30000 })
     await pick('watch the rollout')
-    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await ready()
     await send('published')
     const otherFile = path.join(home, '.claude', 'projects', slug(otherDir), `${ID.other}.jsonl`)
     const answered = await until(() => (fs.readFileSync(otherFile, 'utf8').includes('Stand-in reply to: published') ? 'ok' : null), 25000)
@@ -584,12 +627,14 @@ const live = async () => {
     const otherTrace = await until(async () => { const t = await traceOf('published'); return t.length === 1 && t[0].startsWith('done') ? t[0] : null }, 15000)
     check('live: and what was seen is kept for the report', /result of another turn/.test(otherTrace ?? '') && /taken up/.test(otherTrace ?? '') && /result, 1 step/.test(otherTrace ?? ''), JSON.stringify(await traceOf('published')))
     // the same words sent again are a second message, with a note of its own
-    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await ready()
     await sleep(1200)
     await send('published')
     await until(() => ((fs.readFileSync(otherFile, 'utf8').match(/Stand-in reply to: published/g) ?? []).length === 2 ? 'ok' : null), 25000)
     await page.locator('.cardwrap', { hasText: 'rollout' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
-    const twice = await until(async () => { const notes = await page.locator('#thread li.you').evaluateAll(items => items.filter(li => li.innerText.includes('published')).map(li => li.innerText.replace(/\s+/g, ' '))); return notes.length === 2 && notes.every(n => /Sent from Fleet at/.test(n) && !/without Claude writing a reply/.test(n)) ? notes : null }, 20000)
+    const twice = await until(async () => { const notes = await page.locator('#thread li.you').evaluateAll(items => items.filter(li => li.innerText.includes('published')).map(li => li.innerText.replace(/\s+/g, ' '))); return notes.length === 2 && notes.every(n => /Sent from Fleet/.test(n) && !/without Claude writing a reply/.test(n)) ? notes : null }, 20000)
+    const small = await page.evaluate(() => [...document.querySelectorAll('#thread li.you')].filter(li => li.innerText.includes('published')).map(li => ({ wide: Math.round(li.querySelector('.bubble').getBoundingClientRect().width), note: li.querySelector('.sent-how')?.textContent ?? '', isWarn: Boolean(li.querySelector('.sent-how.warn')), tip: li.querySelector('.sent-how')?.title ?? '' })))
+    check('live: a one-word message is a small bubble with one quiet line under it', small.length === 2 && small.every(m => m.wide < 140 && m.note === 'Sent from Fleet' && !m.isWarn && /^Sent from Fleet at .+ as a separate turn\.$/.test(m.tip)), JSON.stringify(small))
     check('live: the same words sent twice are two messages, each answered', Boolean(twice), (await text('#thread')).replace(/\s+/g, ' ').slice(-400))
     await page.evaluate(() => { document.getElementById('report-text').textContent = ''; document.getElementById('report-go').click() })
     const report2 = (await until(async () => { const t = await page.evaluate(() => document.getElementById('report-text').textContent); return t.includes('Last messages sent from here:') ? t : null }, 30000)) ?? ''
@@ -598,7 +643,7 @@ const live = async () => {
     await sleep(700)
     // a Claude Code from before results named their message: the first result ends the message, as it always did
     await pick('Write the launch post')
-    await until(async () => !(await page.locator('#send').isDisabled()), 30000)
+    await ready()
     await send('OLD-CLI hello')
     const oldDone = await until(async () => { const t = await traceOf('OLD-CLI hello'); return t.length === 1 && t[0].startsWith('done') ? t[0] : null }, 20000)
     check('live: an older Claude Code that names nothing still works', Boolean(oldDone) && /result, 1 step/.test(oldDone ?? '') && !/another turn|taken up/.test(oldDone ?? ''), JSON.stringify(await traceOf('OLD-CLI hello')))

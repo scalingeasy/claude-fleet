@@ -352,11 +352,11 @@ button, textarea { font: inherit; color: inherit; }
 .opt:disabled { opacity: .55; cursor: default; }
 .opt option { color: #111; background: #fff; }
 .field-row { display: flex; gap: 8px; flex-wrap: wrap; }
-.thread li.failed { border-style: dashed; opacity: .9; }
+.thread li.failed { opacity: .95; }
 .fail-why { font-size: 13px; font-weight: 600; }
 .fail-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .fail-row .md-copy { opacity: 1; }
-.msg-copy { display: block; width: fit-content; margin-top: 8px; padding: 1px 10px; font-size: 11.5px; opacity: .6; }
+.msg-copy { display: inline-block; width: fit-content; }
 li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .bar-note { max-width: 880px; margin: 8px auto 0; padding: 0 18px; color: var(--muted); font-size: 12.5px; min-height: 1.5em; text-align: center; }
 
@@ -481,12 +481,23 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .md-table th { font-weight: 700; color: var(--muted); font-size: 12.5px; }
 .source .alarm { color: var(--sun-ink); font-weight: 600; }
 .thread li.new { animation: pop .8s var(--spring) both; transform-origin: 0 100%; }
-.thread .you {
-  align-self: flex-end; max-width: min(80%, 64ch); padding: 10px 15px; border-radius: 20px 20px 6px 20px; color: var(--ink);
-  background: color-mix(in srgb, var(--sun) 30%, var(--surface-on)); border: 1.5px solid color-mix(in srgb, var(--sun) 75%, transparent);
-  box-shadow: 0 10px 30px -18px color-mix(in srgb, var(--sun) 80%, transparent); font-weight: 500;
+/* Your own message: a bubble as wide as its words, on the right. What came of it is one small grey line under the
+   bubble, and stands out only when something went wrong. */
+.thread .you { align-self: flex-end; align-items: flex-end; max-width: min(80%, 64ch); gap: 5px; }
+.thread .you .bubble {
+  max-width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 9px 14px; border-radius: 18px 18px 6px 18px; color: var(--ink); font-weight: 500;
+  background: color-mix(in srgb, var(--sun) 20%, var(--surface-on)); border: 1px solid color-mix(in srgb, var(--sun) 40%, transparent);
 }
-.thread .you::before { content: "You sent"; font-size: 11.5px; font-weight: 700; color: var(--sun-ink); margin-bottom: -6px; }
+.thread li.failed .bubble, .thread li.queued .bubble { border-style: dashed; }
+.thread li.queued .bubble { opacity: .78; }
+.msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; min-height: 20px; color: var(--muted); font-size: 11.5px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.thread .you .msg-meta { justify-content: flex-end; text-align: right; }
+.msg-meta .sent-how::before { content: "· "; }
+.msg-meta .sent-how.warn { flex-basis: 100%; color: var(--sun-ink); font-size: 12.5px; font-weight: 600; }
+.msg-meta .sent-how.warn::before { content: none; }
+.msg-meta .md-copy { padding: 0 9px; font-size: 11px; }
+.msg-meta .msg-copy { opacity: 0; transition: opacity .25s var(--ease), color .3s var(--ease), background .3s var(--ease); }
+.thread li:hover .msg-copy, .thread li:focus-within .msg-copy { opacity: .8; }
 .thread .claude { padding-right: 12%; }
 .thread .shell { align-self: flex-end; width: min(86%, 760px); max-width: none; gap: 0; }
 .thread .shell::before { content: "You ran, in this project's folder"; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-align: right; }
@@ -504,6 +515,10 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .thread .tool { display: block; font: 400 12.5px/1.5 var(--font-mono); color: var(--muted); margin-top: -8px; }
 .thread .none { display: block; color: var(--muted); font-size: 13px; }
 .thread .typing { flex-direction: row; }
+.thread .typing.live { align-items: center; gap: 5px; max-width: 100%; }
+.live-what { margin-left: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); opacity: .82; font-size: 13.5px; line-height: 1.4; }
+.live-time { flex: none; margin-left: 4px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.live-time::before { content: "· "; }
 
 /* Header actions and the tool panel (new session, brief, Slack and alerts) */
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; gap: 2px; box-shadow: inset 0 1px 0 var(--edge); }
@@ -631,6 +646,9 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 .card-bg { margin-top: -4px; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--work); }
 .card-bg[hidden] { display: none; }
+.card-wait { margin-top: -4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--sun-ink); }
+.card-wait[hidden] { display: none; }
+.queued-note { color: var(--sun-ink); }
 .card-bg-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-bg-time { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* What a session has running: a quiet strip under the details, one line per thing, time on the right. */
@@ -649,8 +667,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .run-title.code { font: 400 12.5px var(--font-mono); }
 .run-time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .run-cmd { grid-column: 1 / -1; min-width: 0; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--font-mono); color: var(--muted); }
-.msg-time { display: block; margin-top: 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.sent-how { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.msg-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
 .side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
 .side-find-note { color: var(--muted); font-size: 11.5px; padding: 0 4px; }
@@ -833,6 +850,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session: the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
           <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. If you use two accounts on this computer, each is listed with its settings folder.</li>
           <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
           <li><b>Running</b> a card shows what a session has running, such as a command or an agent working in the background, and for how long.</li>
@@ -1287,6 +1305,41 @@ const usageOf = answer => {
   return { plan, isPlan: true, rows, extra }
 }
 
+// What Claude is doing in one step, in plain words: "Reading checkout.ts", not "Read: /Users/…/checkout.ts".
+const stepWords = (name, input) => {
+  const given = input && typeof input === 'object' ? input : {}
+  const file = String(given.file_path ?? given.notebook_path ?? given.path ?? '').split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const said = oneLine(String(given.description ?? ''), 90)
+  if (name === 'Read') return file ? `Reading ${file}` : 'Reading a file'
+  if (name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit') return file ? `Editing ${file}` : 'Editing a file'
+  if (name === 'Write') return file ? `Writing ${file}` : 'Writing a file'
+  if (name === 'Bash') return said ? `Running: ${said}` : 'Running a command'
+  if (name === 'Grep' || name === 'Glob') return given.pattern ? `Searching for ${oneLine(String(given.pattern), 48)}` : 'Searching the project'
+  if (name === 'WebSearch') return given.query ? `Searching the web for ${oneLine(String(given.query), 60)}` : 'Searching the web'
+  if (name === 'WebFetch') {
+    let host = ''
+    try { host = new URL(String(given.url)).hostname } catch { /* no address given */ }
+    return host ? `Reading ${host}` : 'Reading a web page'
+  }
+  if (name === 'Agent' || name === 'Task') return said ? `Agent: ${said}` : 'Running an agent'
+  if (/^Todo|^Task[A-Z]/.test(name)) return 'Updating its task list'
+  if (name === 'Skill') return given.skill ? `Using the ${oneLine(String(given.skill), 40)} skill` : 'Using a skill'
+  if (name === 'AskUserQuestion') return 'Asking you a question'
+  if (name.startsWith('mcp__')) {
+    const [, server = '', tool = ''] = name.split('__')
+    return oneLine(`Using ${server.replace(/[_-]+/g, ' ')}${tool ? `: ${tool.replace(/[_-]+/g, ' ')}` : ''}`, 90)
+  }
+  return said ? `${name}: ${said}` : file ? `${name}: ${file}` : name
+}
+// The same from a line already worded "Name: what", as the sample data and older records have it.
+const stepFromLine = line => {
+  const at = String(line ?? '').indexOf(': ')
+  if (at < 0) return String(line ?? '')
+  const name = line.slice(0, at)
+  const what = line.slice(at + 2)
+  return stepWords(name, /^(Read|Edit|MultiEdit|Write|NotebookEdit)$/.test(name) ? { file_path: what } : { description: what })
+}
+
 // A message that only nudges a session along ("go on", "yes", "keep going") says nothing about the work, so it never
 // names a session.
 const NUDGE = /^(go on|go ahead|keep going|keep on|continue|please continue|carry on|proceed|resume|next|yes|yep|yeah|no|nope|ok|okay|sure|do it|do that|try again|retry|again|thanks|thank you|hi|hello|hey|test|and|so|done|status|update|what now|now|well)[\s.!?,…]*$/i
@@ -1396,8 +1449,16 @@ const parseTail = (text, isCut) => {
   const permission = [...turns].reverse().find(row => typeof row.permissionMode === 'string')?.permissionMode ?? ''
   const model = [...turns].reverse().find(row => row.type === 'assistant' && typeof row.message?.model === 'string' && !row.message.model.startsWith('<'))?.message.model ?? ''
   const doing = feed[feed.length - 1]?.who === 'tool' ? feed[feed.length - 1].text : ''
+  // The step in hand: the tool the newest row started, while nothing has come back from it. After that Claude is
+  // reading what came back and deciding, which is said as thinking.
+  let step = ''
+  if (newest?.type === 'assistant') {
+    const ran = (Array.isArray(newest.message?.content) ? newest.message.content : []).filter(b => b?.type === 'tool_use').pop()
+    if (ran) step = stepWords(String(ran.name ?? ''), ran.input)
+  }
+  const stepAt = Date.parse(newest?.timestamp ?? '') || 0
   const entrypoint = turns.find(row => typeof row.entrypoint === 'string')?.entrypoint ?? ''
-  return { title, last, asks, state, cwd, entrypoint, ask, doing, permission, model, feed: feed.slice(-4), background: backgroundOf(turns) }
+  return { title, last, asks, state, cwd, entrypoint, ask, doing, step, stepAt, permission, model, feed: feed.slice(-4), background: backgroundOf(turns) }
 }
 
 // The conversation itself, oldest first, from as much of the transcript as was read.
@@ -1793,6 +1854,8 @@ end run`
         feed: found.feed.length > 0 ? found.feed : had.feed,
         ask: found.ask || had.ask,
         doing: found.doing,
+        step: found.step,
+        stepAt: found.stepAt,
         background: found.background,
         permission: found.permission || had.permission,
         model: found.model || had.model,
@@ -2519,6 +2582,8 @@ exit 0
         feed: seen.feed,
         ask: seen.ask,
         doing: seen.doing,
+        step: seen.step ?? '',
+        stepAt: seen.stepAt ?? 0,
         size: seen.size,
         permission: seen.permission,
         model: seen.model,
@@ -2729,6 +2794,8 @@ exit 0
         feed: seen.feed,
         ask: seen.ask,
         doing: seen.doing,
+        step: seen.step ?? '',
+        stepAt: seen.stepAt ?? 0,
         size: seen.size,
         permission: seen.permission,
         model: seen.model,
@@ -2863,7 +2930,7 @@ const sampleSessions = () => {
       claude('The backfill finished: 41,208 orders loaded, 0 rejected. The row counts match the source.'),
     ],
   }
-  return list.map(s => ({ ...s, thread: threads[s.id] ?? s.feed, ask: s.feed.find(f => f.who === 'you')?.text ?? '', doing: s.feed[s.feed.length - 1]?.who === 'tool' ? s.feed[s.feed.length - 1].text : '' }))
+  return list.map(s => ({ ...s, thread: threads[s.id] ?? s.feed, ask: s.feed.find(f => f.who === 'you')?.text ?? '', doing: s.feed[s.feed.length - 1]?.who === 'tool' ? s.feed[s.feed.length - 1].text : '', step: s.feed[s.feed.length - 1]?.who === 'tool' && s.tone === 'working' ? stepFromLine(s.feed[s.feed.length - 1].text) : '', stepAt: s.tone === 'working' ? Date.now() - 40000 : 0 }))
 }
 
 // ---------- view ----------
@@ -3731,7 +3798,7 @@ const summaryOf = s => {
   else if (ai?.next && !isBusy) rows.push({ k: 'Next', v: ai.next })
   // an old notice that a limit was hit is not what a working session is doing now
   const isNotice = /hit your\b[^.]*\blimit|usage limit|limit reached|^API Error/i.test(s.last ?? '')
-  if (isBusy) rows.push({ k: 'Now', v: s.doing || (isNotice ? '' : s.last) || 'Working…', cls: 'now' })
+  if (isBusy) rows.push({ k: 'Now', v: s.step || (s.doing ? stepFromLine(s.doing) : '') || (isNotice ? '' : s.last) || 'Working…', cls: 'now' })
   return { rows, isByClaude: Boolean(ai?.goal || ai?.done) }
 }
 
@@ -4006,18 +4073,38 @@ const stamp = ms => {
   const isToday = when.toDateString() === new Date().toDateString()
   return isToday ? clock(ms) : `${when.toLocaleDateString([], { day: 'numeric', month: 'short', ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${clock(ms)}`
 }
+// Returns the words, the whole sentence for the tooltip, and whether it is a warning.
 const howLine = (d, entries, n) => {
   const at = clock(d.at)
-  if (d.state === 'typed') return `Sent from Fleet at ${at}: typed into its ${d.where || 'terminal'} window, where Claude answers.`
+  const quiet = (text, full) => ({ text, full, isWarn: false })
+  const warn = full => ({ text: full, full, isWarn: true })
+  if (d.state === 'typed') return quiet(`Typed into its ${d.where || 'terminal'} window`, `Sent from Fleet at ${at}: typed into its ${d.where || 'terminal'} window, where Claude answers.`)
   const way = d.how === 'pipe' ? 'straight into it' : `as a separate turn${d.typedWhy ? `, because it could not be typed into its terminal (${d.typedWhy})` : ''}`
-  if (d.state === 'sending') return `Sending from Fleet (${at})…`
-  if (d.state === 'running') return `Sent from Fleet at ${at} ${way}. Claude is working on it (${ago(Date.now() - d.at)}).`
-  if (d.state === 'failed') return `Sent from Fleet at ${at} ${way}. It did not go through: ${d.why}`
-  if (d.state === 'stopped') return `Sent from Fleet at ${at} ${way}. You stopped it.`
+  const from = d.typedWhy ? 'Sent from Fleet as a separate turn' : 'Sent from Fleet'
+  if (d.state === 'sending') return quiet('Sending…', `Sending from Fleet (${at})…`)
+  if (d.state === 'running') return quiet(`${from} · Claude is working on it`, `Sent from Fleet at ${at} ${way}. Claude is working on it (${ago(Date.now() - d.at)}).`)
+  if (d.state === 'failed') return warn(`Sent from Fleet at ${at} ${way}. It did not go through: ${d.why}`)
+  if (d.state === 'stopped') return quiet(`${from} · you stopped it`, `Sent from Fleet at ${at} ${way}. You stopped it.`)
   // its reply is what Claude wrote before the next message, not the answer to some later one
   const next = entries.findIndex((e, i) => i > n && e.who === 'you')
   const hasReply = entries.slice(n + 1, next < 0 ? undefined : next).some(e => e.who === 'claude' && !e.isNote)
-  return hasReply ? `Sent from Fleet at ${at} ${way}.` : `Sent from Fleet at ${at} ${way}. That turn finished${d.endedAt ? ` at ${clock(d.endedAt)}` : ''} without Claude writing a reply.`
+  return hasReply ? quiet(from, `Sent from Fleet at ${at} ${way}.`) : warn(`Sent from Fleet at ${at} ${way}. That turn finished${d.endedAt ? ` at ${clock(d.endedAt)}` : ''} without Claude writing a reply.`)
+}
+// What a working session is doing this moment, for the line beside the dots.
+const liveWords = s => {
+  if (s.tone === 'shell') return 'Running your command'
+  const front = workOf(s).find(w => !w.isBg && w.kind === 'command')
+  return s.step || (front ? `Running: ${oneLine(front.title, 90)}` : '') || 'Thinking'
+}
+const liveTime = (s, now) => (s.stepAt > 0 && now - s.stepAt >= 3000 ? ago(now - s.stepAt) : '')
+const drawLive = (s, now) => {
+  const what = document.querySelector('#thread .live-what')
+  if (!what) return
+  const words = liveWords(s)
+  if (what.textContent !== words) what.textContent = words
+  const time = liveTime(s, now)
+  what.nextElementSibling.textContent = time
+  what.nextElementSibling.hidden = time === ''
 }
 const renderSheet = now => {
   if (state.open === '') return
@@ -4057,18 +4144,38 @@ const renderSheet = now => {
   if (said.length > 0) justSaid.set(s.id, said)
   else justSaid.delete(s.id)
   merged.push(...said)
+  merged.push(...queuedFor(s.id).map(q => ({ who: 'you', text: q.text, at: 0, queued: q })))
   const found = { entries: merged, isCut: read.isCut }
   const lastShell = (shellLog.get(s.id) ?? []).slice(-1)[0]
   const key = [lastShell ? `${lastShell.at}${lastShell.isRunning}` : '', s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, found.isCut, isBusy].join('|')
-  if (key === sheetKey) return
+  if (key === sheetKey) { if (isBusy) drawLive(s, now); return }
   const list = $('thread')
   const isSame = sheetKey.split('|')[1] === s.id
   const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80
   sheetKey = key
   const items = found.entries.map((f, n) => {
     if (f.who === 'shell') return shellItem(f)
-    const li = el('li', f.who + (isSame && n === found.entries.length - 1 ? ' new' : ''))
-    li.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
+    const li = el('li', f.who + (f.queued ? ' queued' : '') + (isSame && n === found.entries.length - 1 ? ' new' : ''))
+    // your own words sit in a bubble as wide as they are; everything about the message goes under it
+    const body = f.who === 'you' ? el('div', 'bubble') : li
+    if (body !== li) li.append(body)
+    body.append(el('span', 'sr', f.who === 'you' ? 'You: ' : f.who === 'tool' ? 'Ran: ' : 'Claude: '), f.who === 'tool' ? f.text : renderMd(f.text))
+    const meta = el('div', 'msg-meta')
+    if (f.queued) {
+      // a message waiting for the session to finish: it can be taken back until it is sent
+      const edit = el('button', 'md-copy', 'Edit')
+      edit.type = 'button'
+      edit.title = 'Takes it out of the queue and puts it back in the message box'
+      edit.addEventListener('click', () => { unqueue(s.id, f.queued); promptBox.value = f.text; promptBox.focus(); render() })
+      const cancel = el('button', 'md-copy', 'Cancel')
+      cancel.type = 'button'
+      cancel.title = 'Takes it out of the queue. It is not sent.'
+      cancel.addEventListener('click', () => { unqueue(s.id, f.queued); render() })
+      const held = (justSaid.get(s.id) ?? []).some(m => m.failed)
+      meta.append(el('span', 'queued-note', held ? 'Waiting: the message above did not go through. Send it again or dismiss it first.' : `Waiting · sent when ${s.project} has finished`), edit, cancel)
+      li.append(meta)
+      return li
+    }
     if (f.cmd) li.append(el('code', 'tool-cmd', f.cmd))
     if (f.failed) {
       li.classList.add('failed')
@@ -4114,11 +4221,16 @@ const renderSheet = now => {
       const time = el('time', 'msg-time', stamp(f.at))
       time.dateTime = new Date(f.at).toISOString()
       time.title = new Date(f.at).toLocaleString()
-      li.append(time)
+      meta.append(time)
     }
     if (f.who === 'you' && !f.failed) {
       const d = deliveryFor(s.id, f)
-      if (d) li.append(el('span', 'sent-how', howLine(d, found.entries, n)))
+      if (d) {
+        const how = howLine(d, found.entries, n)
+        const note = el('span', `sent-how${how.isWarn ? ' warn' : ''}`, how.text)
+        note.title = how.full
+        meta.append(note)
+      }
     }
     if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
       const copy = el('button', 'md-copy msg-copy', 'Copy')
@@ -4127,17 +4239,20 @@ const renderSheet = now => {
         try { await navigator.clipboard.writeText(f.text); copy.textContent = 'Copied' } catch { copy.textContent = 'Select and copy' }
         setTimeout(() => { copy.textContent = 'Copy' }, 1600)
       })
-      li.append(copy)
+      meta.append(copy)
     }
+    if (meta.childElementCount > 0) li.append(meta)
     return li
   })
   if (found.isCut) items.unshift(el('li', 'none', state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…'))
   if (read.isMissing) items.unshift(el('li', 'none', 'Nothing is saved for this session yet. Claude Code saves a conversation once its first message is sent; until then it can only be written to in its own window.'))
   if (found.entries.length === 0 && !found.isCut && !read.isMissing) items.push(el('li', 'none', 'Nothing has been said in this session yet.'))
   if (isBusy) {
-    const typing = el('li', 'typing')
-    typing.setAttribute('aria-label', 'Working')
-    typing.append(el('i'), el('i'), el('i'))
+    // the dots say it is working; the words beside them say on what, and for how long
+    const typing = el('li', 'typing live')
+    const time = el('span', 'live-time', liveTime(s, now))
+    time.hidden = time.textContent === ''
+    typing.append(el('i'), el('i'), el('i'), el('span', 'live-what', liveWords(s)), time)
     items.push(typing)
   }
   list.replaceChildren(...items)
@@ -4306,10 +4421,12 @@ const makeCol = (s, index) => {
   const bgTime = el('span', 'card-bg-time')
   bg.append(el('span', 'run-dot'), bgText, bgTime)
   bg.hidden = true
+  const wait = el('div', 'card-wait')
+  wait.hidden = true
   stateRow.append(el('span', 'dot'), stateWord, since, where)
   const branch = el('div', 'card-branch')
   const feed = el('ol', 'feed')
-  card.append(top, stateRow, branch, bg, feed)
+  card.append(top, stateRow, branch, bg, wait, feed)
   wrap.append(card)
 
   card.addEventListener('pointerdown', e => armDrag(e, s.id))
@@ -4344,7 +4461,7 @@ const makeCol = (s, index) => {
     syncFlow()
   })
   $('fleet').append(wrap)
-  return { wrap, card, key, name, stateWord, since, where, branch, bg, bgText, bgTime, feed, feedKey: null }
+  return { wrap, card, key, name, stateWord, since, where, branch, bg, bgText, bgTime, wait, feed, feedKey: null }
 }
 
 const setHero = (s, now) => {
@@ -4438,6 +4555,10 @@ const renderNow = () => {
     if (c.bgTime.textContent !== workTime) c.bgTime.textContent = workTime
     c.bg.title = first ? `${work.some(w => w.isBg) ? 'In the background' : 'Running now'}: ${workName} · ${ago(now - first.since)}${work.length > 1 ? ` · and ${work.length - 1} more` : ''}` : ''
     c.bg.hidden = !first
+    const held = queuedFor(s.id).length
+    const waitWords = held === 0 ? '' : `${held === 1 ? 'Your message is' : `${held} messages are`} waiting · sent when it has finished`
+    if (c.wait.textContent !== waitWords) c.wait.textContent = waitWords
+    c.wait.hidden = held === 0
     c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
@@ -4562,7 +4683,7 @@ const renderNow = () => {
   const limited = target && route === 'turn' && state.mode === 'live' && !isShell ? limitOf(pickOf(target.id).model || target.model) : null
   const isUnreachable = Boolean(target) && cannotReach(target) && !isShell
   $('open-attach').hidden = !(isUnreachable && target.isBackground && !target.tty) || extra.length > 0 || !/Mac/i.test(navigator.platform)
-  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBusy || isBlocked)) || isUnreachable))
+  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBlocked || (isBusy && !canQueue(target)))) || isUnreachable))
   $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
@@ -4579,6 +4700,9 @@ const renderNow = () => {
       : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
       : target.tty && canTypeInto(target) ? `Typed straight into ${target.project}'s ${target.isBackground ? 'attached window' : 'terminal'}, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
       : target.tty ? `Fleet cannot type into ${termName(target.termApp)}, so a message runs as a separate turn from here, and that window will not show it.`
+      : isBusy && canQueue(target) ? (queuedFor(target.id).length > 0
+        ? `${queuedFor(target.id).length === 1 ? 'One message is' : `${queuedFor(target.id).length} messages are`} waiting for ${target.project}, and ${queuedFor(target.id).length === 1 ? 'is' : 'are'} sent in order when it has finished. You can add more.`
+        : `${target.project} is working. Write anyway: your message waits here and is sent the moment it has finished.`)
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : target.app === 'editor' ? `Runs from here: the reply shows here and Claude asks you here for permission. ${editorName(target)} shows this exchange after you reopen the conversation there.`
       : `Runs as one more turn of ${target.project}. If Claude needs your permission, it asks here. Its own window shows the exchange only after it is reopened.`
@@ -5278,6 +5402,50 @@ promptBox.addEventListener('keydown', e => {
 const canTake = s => !(state.mode === 'live' && (((s.tone === 'working' || s.tone === 'shell' || s.blocked) && routeOf(s) === 'turn') || cannotReach(s)))
 // Sends one message to one live session, by whichever route reaches it. With several recipients the notes about
 // routes are left out; the bar says once who got it.
+// ---------- messages that wait ----------
+// A session at work that is written to as a separate turn cannot take a message until it has finished. Instead of
+// making you wait and come back, the message is kept here and sent the moment the session is free. It shows in the
+// conversation as waiting, and can be edited or cancelled until then. Kept across a reload; one that has waited
+// longer than half a day is not sent on its own.
+const waiting = (() => { try { return JSON.parse(localStorage.getItem('fleet-queued') ?? '{}') ?? {} } catch { return {} } })()
+const saveWaiting = () => { try { localStorage.setItem('fleet-queued', JSON.stringify(waiting)) } catch { /* kept for this run only */ } }
+const queuedFor = id => (Array.isArray(waiting[id]) ? waiting[id] : [])
+const canQueue = s => state.mode === 'live' && Boolean(s) && routeOf(s) === 'turn' && (s.tone === 'working' || s.tone === 'shell') && !s.blocked && !cannotReach(s)
+const queueFor = (s, text) => {
+  waiting[s.id] = [...queuedFor(s.id), { text, at: Date.now() }]
+  saveWaiting()
+  sheetKey = ''
+}
+const unqueue = (id, item) => {
+  waiting[id] = queuedFor(id).filter(q => q !== item)
+  if (waiting[id].length === 0) delete waiting[id]
+  saveWaiting()
+  sheetKey = ''
+}
+const QUEUE_KEEP_MS = 12 * 3600000
+const freeSince = new Map()
+const sendQueued = () => {
+  if (state.mode !== 'live') return
+  const now = Date.now()
+  for (const id of Object.keys(waiting)) {
+    const s = state.sessions.find(x => x.id === id)
+    // free means free twice in a row, a few seconds apart: between two steps a session can look idle for a moment.
+    // A message that failed is dealt with first, so its words are not pushed out of view by the next one.
+    if (!s || state.sending.has(id) || !canTake(s) || (justSaid.get(id) ?? []).some(m => m.failed)) { freeSince.delete(id); continue }
+    if (!freeSince.has(id)) { freeSince.set(id, now); continue }
+    if (now - freeSince.get(id) < 4000) continue
+    freeSince.delete(id)
+    const item = queuedFor(id)[0]
+    if (!item) { delete waiting[id]; saveWaiting(); continue }
+    unqueue(id, item)
+    if (now - item.at > QUEUE_KEEP_MS) {
+      justSaid.set(id, [...(justSaid.get(id) ?? []), { who: 'you', text: item.text, at: item.at, failed: 'it had waited more than 12 hours for the session to be free, so it was not sent on its own' }])
+      continue
+    }
+    deliver(s, item.text, true)
+    state.note = `${s.project} finished, so your waiting message was sent to it.`
+  }
+}
 const deliver = (target, text, isOneOfMany) => {
   const { id, project } = target
   const message = withShellNotes(id, text)
@@ -5366,9 +5534,11 @@ $('bar').addEventListener('submit', e => {
     return
   }
   const able = to.filter(canTake)
-  const busy = to.filter(s => !canTake(s))
-  if (able.length === 0) {
-    state.note = 'Every one of those sessions is working. You can write to them when they have finished.'
+  // a session at work keeps the message until it has finished
+  const later = to.filter(s => !canTake(s) && canQueue(s))
+  const busy = to.filter(s => !canTake(s) && !canQueue(s))
+  if (able.length === 0 && later.length === 0) {
+    state.note = 'None of those sessions can take a message from here now.'
     render()
     return
   }
@@ -5386,6 +5556,8 @@ $('bar').addEventListener('submit', e => {
   const isMany = to.length > 1
   if (state.mode === 'live') {
     for (const s of able) deliver(s, text, isMany)
+    for (const s of later) queueFor(s, text)
+    if (!isMany && later.length === 1) state.note = `${later[0].project} is working. Your message waits here and is sent the moment it has finished.`
   } else {
     for (const s of able) {
       s.feed = [...s.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
@@ -5394,7 +5566,7 @@ $('bar').addEventListener('submit', e => {
     state.note = isMany ? `Shown on ${able.length} cards only. Sample data: nothing was sent.` : `Shown on the ${target.project} card only. Sample data: nothing was sent.`
   }
   if (isMany) {
-    if (state.mode === 'live') state.note = `Sent to ${able.length} ${able.length === 1 ? 'session' : 'sessions'}: ${oneLine(able.map(nameOf).join(', '), 90)}.${busy.length > 0 ? ` Not sent to ${oneLine(busy.map(nameOf).join(', '), 60)}: working, or cannot be reached.` : ''}`
+    if (state.mode === 'live') state.note = `${able.length > 0 ? `Sent to ${able.length} ${able.length === 1 ? 'session' : 'sessions'}: ${oneLine(able.map(nameOf).join(', '), 90)}.` : ''}${later.length > 0 ? ` Waiting for ${oneLine(later.map(nameOf).join(', '), 60)} to finish, then sent.` : ''}${busy.length > 0 ? ` Not sent to ${oneLine(busy.map(nameOf).join(', '), 60)}: cannot be reached.` : ''}`.trim()
     also.clear()
   }
   render()
@@ -5811,6 +5983,11 @@ document.addEventListener('keydown', e => {
 $('brand').title = `Claude Fleet ${APP_VERSION}`
 render()
 setInterval(() => { if (state.mode === 'sample' && !document.hidden) render() }, 5000)
+setInterval(() => {
+  if (state.open === '' || document.hidden) return
+  const open = state.sessions.find(x => x.id === state.open)
+  if (open && (open.tone === 'working' || open.tone === 'shell')) drawLive(open, Date.now())
+}, 1000)
 
 // ---------- updates: the standalone app can take a newer copy of this page without a reinstall ----------
 
@@ -6040,6 +6217,7 @@ const startLive = async desktop => {
       announce(state.sessions)
       if (state.open) await loadThread(state.open, true)
       summarise()
+      sendQueued()
       refreshUsage().catch(() => {})
       if (state.sessions.some(s => SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000)) auth.outAt = Date.now()
       showAuth()

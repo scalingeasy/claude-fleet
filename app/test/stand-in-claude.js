@@ -85,6 +85,10 @@ const take = (got, text) => {
   if (text.includes('NEEDS-PERMISSION')) {
     pending = text
     out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
+  } else if (text.includes('TAKES-A-WHILE')) {
+    // a turn with a step in it: Claude reads a file, and answers some seconds later
+    add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_read1', name: 'Read', input: { file_path: `${process.cwd()}/src/checkout.ts` } }] } })
+    timer = setTimeout(() => finish(text), 9000)
   } else if (text.includes('SLOW')) {
     timer = setTimeout(() => finish(text), 60000)
   } else {
