@@ -90,6 +90,21 @@ const sample = async () => {
   await page.keyboard.press('Escape')
   check('sample: Esc closes the usage panel', !(await page.locator('#usage-pop').isVisible()))
 
+  // modes: picked under the message box, next to model and effort, and remembered for the session
+  await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('.card').click()
+  const modeList = await page.locator('#pick-mode option').allInnerTexts()
+  check('sample: the message box offers the modes, next to model and effort', JSON.stringify(modeList) === JSON.stringify(['Its own mode', 'Manual mode', 'Accept edits mode', 'Plan mode', 'Auto mode', "Don't ask mode"]) && (await page.locator('#pick-mode').isVisible()) && !modeList.some(m => /bypass/i.test(m)), JSON.stringify(modeList))
+  await page.selectOption('#pick-mode', 'auto')
+  const kept = await page.evaluate(() => ({ saved: Object.values(JSON.parse(localStorage.getItem('fleet-picks') ?? '{}')).some(p => p.mode === 'auto'), tip: document.getElementById('pick-mode').title, value: document.getElementById('pick-mode').value }))
+  check('sample: a picked mode is kept, and says what it means', kept.saved && kept.value === 'auto' && /^Auto: Claude works without asking/.test(kept.tip), JSON.stringify(kept))
+  await page.selectOption('#pick-mode', '')
+  await page.locator('button[data-tool="new"]').click()
+  await sleep(500)
+  const newModes = await page.locator('#new-mode option').allInnerTexts()
+  check('sample: New session offers the same modes', newModes[0] === 'Your default mode' && newModes.length === 6 && newModes.includes('Plan mode'), JSON.stringify(newModes))
+  await page.keyboard.press('Escape')
+  await sleep(400)
+
   // a conversation: what Claude is doing shows beside the dots, and your own message is a small bubble
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
   await sleep(900)
@@ -611,6 +626,33 @@ const live = async () => {
     check('live: the waiting message is sent when the session has finished, and the cancelled one never', Boolean(sentLater) && JSON.stringify(order) === JSON.stringify(['TAKES-A-WHILE first job', 'second thought']) && fs.readFileSync(busyFile, 'utf8').indexOf('Stand-in reply to: TAKES-A-WHILE') < fs.readFileSync(busyFile, 'utf8').indexOf('"content":"second thought"'), JSON.stringify(order))
     const waitGone = await until(async () => ((await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').isVisible()) ? null : 'gone'), 10000)
     check('live: and nothing is left waiting', Boolean(waitGone) && (await page.evaluate(() => localStorage.getItem('fleet-queued'))) === '{}', await page.evaluate(() => localStorage.getItem('fleet-queued')))
+
+    // modes: the one picked is the one the turn runs in; left alone, the session keeps its own
+    await pick('Tidy the till code')
+    await ready()
+    const modeOf = words => logged().find(r => r.event === 'message' && r.text === words)
+    await page.selectOption('#pick-mode', 'plan')
+    await send('plan the next step')
+    await until(() => modeOf('plan the next step'), 15000)
+    await ready()
+    await page.selectOption('#pick-mode', 'default')
+    await send('ask me first')
+    await until(() => modeOf('ask me first'), 15000)
+    check('live: a message runs in the mode picked for it', modeOf('plan the next step')?.mode === 'plan' && modeOf('ask me first')?.mode === 'default', JSON.stringify([modeOf('plan the next step')?.mode, modeOf('ask me first')?.mode]))
+    await ready()
+    await page.selectOption('#pick-mode', 'plan')
+    await send('plan again')
+    await until(() => modeOf('plan again'), 15000)
+    await ready()
+    await page.selectOption('#pick-mode', '')
+    const ownLabel = await until(async () => { const t = (await page.locator('#pick-mode option').first().innerText()); return t === "Plan (session's mode)" ? t : null }, 15000)
+    await send('carry on')
+    await until(() => modeOf('carry on'), 15000)
+    await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+    const shownMode = await until(async () => ((await text('#m-mode')) === 'Plan' ? 'Plan' : null), 8000)
+    check("live: left alone, a session keeps its own mode, which is shown", Boolean(ownLabel) && modeOf('carry on')?.mode === 'plan' && Boolean(shownMode), JSON.stringify([ownLabel, modeOf('carry on')?.mode, await text('#m-mode')]))
+    await page.keyboard.press('Escape')
+    await sleep(700)
 
     // A resumed session can have a turn of its own to finish first, such as the news that a background task ended.
     // That turn's result is not the message's: the message is answered after it, and must not be cut off.

@@ -783,6 +783,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <div><dt>Folder</dt><dd id="m-folder"></dd></div>
     <div><dt>Branch</dt><dd id="m-branch"></dd></div>
     <div><dt>Session</dt><dd id="m-name"></dd></div>
+    <div id="m-mode-row" hidden><dt>Mode</dt><dd id="m-mode"></dd></div>
     <div><dt>Runs in</dt><dd id="m-app"></dd></div>
     <div><dt>Open for</dt><dd id="m-open"></dd></div>
   </dl>
@@ -809,10 +810,11 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <button type="button" role="radio" data-where="terminal">Terminal</button>
       </div>
       <p class="hint" id="new-where-hint"></p>
-      <label id="new-engine-label">Model and effort</label>
+      <label id="new-engine-label">Model, effort and mode</label>
       <div class="field-row" role="group" aria-labelledby="new-engine-label">
         <select class="opt" id="new-model" aria-label="Model"></select>
         <select class="opt" id="new-effort" aria-label="Effort"></select>
+        <select class="opt" id="new-mode" aria-label="Mode"></select>
       </div>
       <label for="new-task">What to do</label>
       <textarea class="field" id="new-task" rows="3" placeholder="Fix the invite email"></textarea>
@@ -850,6 +852,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>Modes</b> under the message box, next to model and effort, you pick the mode a message runs in: Manual (Claude asks before each change), Accept edits, Plan, Auto, or Don't ask. Left alone, a session keeps the mode it is already in, which is shown there and in the details above its conversation. New session has the same choice. A session in a terminal changes its own mode with Shift+Tab.</li>
           <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session: the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
           <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. If you use two accounts on this computer, each is listed with its settings folder.</li>
           <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
@@ -1034,6 +1037,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   <div class="bar-opts" id="bar-opts" hidden>
     <select class="opt" id="pick-model" aria-label="Model for messages sent from here"></select>
     <select class="opt" id="pick-effort" aria-label="Effort for messages sent from here"></select>
+    <select class="opt" id="pick-mode" aria-label="Mode for messages sent from here"></select>
   </div>
   <p class="bar-note" id="bar-note" aria-live="polite"></p>
 </form>
@@ -1054,6 +1058,7 @@ const MODEL_NAMES = { fable: 'Fable', mythos: 'Mythos', opus: 'Opus', sonnet: 'S
 const familyOf = model => /(fable|mythos|opus|sonnet|haiku)/i.exec(String(model ?? ''))?.[1].toLowerCase() ?? ''
 const plainWhy = raw => {
   const text = String(raw ?? '')
+  if (/permission-mode[^.]*is invalid/i.test(text)) return { text: `this Claude Code does not have the mode you picked${/Allowed choices are ([^.]+)\./.test(text) ? ` (it has: ${/Allowed choices are ([^.]+)\./.exec(text)[1]})` : ''}. Pick another mode under the message box, or update Claude Code.` }
   if (/session is running in the background/i.test(text)) return { text: 'it runs in the background (claude --bg), and Claude Code lets nothing else write to it. Press "Open in Terminal" to attach a window to it, then send again', isBackground: true }
   if (!/hit your\b[^.]*\blimit|usage limit|limit reached/i.test(text)) return { text }
   const family = familyOf(/hit your (\w+) limit/i.exec(text)?.[1] ?? /(\w+)(?: weekly| daily)? limit reached/i.exec(text)?.[1] ?? '')
@@ -2135,7 +2140,7 @@ exit 0
     }
     try {
       child = desktop.childProcess.spawn(bin,
-        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission }), ...engineArgs(pick)],
+        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission, pick }), ...engineArgs(pick)],
         { cwd, env: { FLEET_TURN: '1', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) } })
       Promise.resolve(child.pid).then(pid => { if (pid) { stream.pid = pid; ownPids.add(pid) } }, () => {})
       child.stdout.on('data', chunk => {
@@ -2156,6 +2161,12 @@ exit 0
       end()
     }
     // Resolves with how the turn this message starts came out.
+    stream.mode = pick?.mode || ''
+    stream.setMode = mode => {
+      if (!/^(default|acceptEdits|plan|auto|dontAsk)$/.test(mode) || mode === stream.mode) return
+      stream.mode = mode
+      write({ type: 'control_request', request_id: `fleet-mode-${Date.now()}`, request: { subtype: 'set_permission_mode', mode } })
+    }
     stream.say = text => new Promise(resolve => {
       if (stream.isClosed) return resolve({ ok: false, text: oneLine(stream.errors, 220) || 'that session is no longer open in this app.', isUnsupported: !stream.hasSpoken })
       const uuid = globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
@@ -2205,7 +2216,11 @@ exit 0
     return { ok: true, id, first, text: 'Started. It shows here in a few seconds.' }
   }
   const isOwned = id => owned.has(id) && !owned.get(id).stream.isClosed
-  const ownedSay = (id, text) => (isOwned(id) ? owned.get(id).stream.say(text) : Promise.resolve({ ok: false, text: 'that session is no longer open in this app.' }))
+  const ownedSay = (id, text, pick = null) => {
+    if (!isOwned(id)) return Promise.resolve({ ok: false, text: 'that session is no longer open in this app.' })
+    if (pick?.mode) owned.get(id).stream.setMode(pick.mode)
+    return owned.get(id).stream.say(text)
+  }
 
   // Sends a message to a session by running one more turn of it: `claude -p --resume <id>` in its folder.
   // Claude Code adds the message and the reply to that session's own transcript, which is where this app reads them.
@@ -2215,7 +2230,7 @@ exit 0
     const bin = s.via?.bin && (await desktop.fs.exists(s.via.bin).catch(() => false)) ? s.via.bin : await claudePath()
     await noteSent(text, s.id)
     plainTurns.set(s.id, Date.now())
-    const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs(s), ...engineArgs(pick)], {
+    const out = await run(bin, ['-p', '--resume', s.id, ...modeArgs({ permission: s.permission, pick }), ...engineArgs(pick)], {
       cwd: s.cwd, ms: 86400000, input: text, withErr: true, onExit: c => { code = c },
       ...(configFor(s.id, s.via?.config ?? '') ? { env: { CLAUDE_CONFIG_DIR: configFor(s.id, s.via?.config ?? '') } } : {}),
     }).finally(() => plainTurns.delete(s.id))
@@ -2228,7 +2243,24 @@ exit 0
   // so it can do what the person already lets that session do, and no more.
   // The model and effort the person picked for turns run from here; nothing is passed when they left it to the session.
   const engineArgs = pick => [...(/^[\w.[\]-]+$/.test(pick?.model ?? '') ? ['--model', pick.model] : []), ...(/^(low|medium|high|xhigh|max)$/.test(pick?.effort ?? '') ? ['--effort', pick.effort] : [])]
-  const modeArgs = s => (/^(default|acceptEdits|plan|bypassPermissions|auto|dontAsk)$/.test(s.permission ?? '') && s.permission !== 'default' ? ['--permission-mode', s.permission] : [])
+  // The mode a turn runs in: the one picked here for it, or else the session's own. Claude Code calls the mode that
+  // asks before each change "manual", and before that "default"; "default" is the name every version takes.
+  // Picking Manual is said outright, so that it holds whatever the session or the settings would have used.
+  const modeArgs = s => {
+    const picked = /^(default|acceptEdits|plan|auto|dontAsk)$/.test(s.pick?.mode ?? '') ? s.pick.mode : ''
+    const own = /^(acceptEdits|plan|bypassPermissions|auto|dontAsk)$/.test(s.permission ?? '') ? s.permission : ''
+    return picked || own ? ['--permission-mode', picked || own] : []
+  }
+  // Which modes this Claude Code has, from its own help. An older one has no Auto.
+  let modesKnown = null
+  const modes = async () => {
+    if (modesKnown) return modesKnown
+    const help = (await run(await claudePath(), ['--help'], { ms: 10000 })) ?? ''
+    const choices = /--permission-mode[\s\S]{0,400}?choices:([^)]*)\)/.exec(help)?.[1] ?? ''
+    const listed = [...choices.matchAll(/"([A-Za-z]+)"/g)].map(m => (m[1] === 'manual' ? 'default' : m[1]))
+    modesKnown = listed.length > 0 ? [...new Set(['default', ...listed])] : ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk']
+    return modesKnown
+  }
   // Opens a terminal window that runs Claude Code's own sign-in.
   // Which editor a session's process belongs to, read from where its program lives.
   const editorOf = s => {
@@ -2263,7 +2295,7 @@ exit 0
     const quote = text => `'${String(text).replace(/'/g, `'\\''`)}'`
     const path = `${fleetDir}${sep}start-session.command`
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\ncd ${quote(cwd)} || exit 1\nclaude ${engineArgs(pick).map(quote).join(' ')} ${quote(task)}\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\ncd ${quote(cwd)} || exit 1\nclaude ${[...modeArgs({ pick }), ...engineArgs(pick)].map(quote).join(' ')} ${quote(task)}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) === null
       ? { ok: false, text: 'Terminal did not open.' }
@@ -2853,7 +2885,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, modes, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -3604,8 +3636,30 @@ const prefs = {
 const MODELS = [['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const shortModel = m => (m ? m.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase()) : '')
+// The mode decides what Claude may do without asking. The names are Claude Code's own; what each means is said in
+// the tooltip. Bypass permissions is left out on purpose: it switches every check off, and is not a thing to pick
+// from a menu. A session that is already in it keeps it.
+const MODES = [
+  ['default', 'Manual', 'Manual: Claude asks you before each change and each command'],
+  ['acceptEdits', 'Accept edits', 'Accept edits: Claude changes files without asking, and still asks before commands'],
+  ['plan', 'Plan', 'Plan: Claude looks and plans, and changes nothing until you approve the plan'],
+  ['auto', 'Auto', 'Auto: Claude works without asking; a safety check stops risky actions'],
+  ['dontAsk', "Don't ask", "Don't ask: Claude does only what its saved permissions allow, and is refused the rest without asking you"],
+]
+const modeName = mode => (mode === 'bypassPermissions' ? 'Bypass permissions' : MODES.find(([value]) => value === (mode === 'manual' ? 'default' : mode))?.[1] ?? '')
 const picks = (() => { try { return JSON.parse(localStorage.getItem('fleet-picks') ?? '{}') ?? {} } catch { return {} } })()
-const pickOf = id => picks[id] ?? { model: '', effort: '' }
+const pickOf = id => ({ model: '', effort: '', mode: '', ...(picks[id] ?? {}) })
+const fillMode = (box, id, own, ownLabel) => {
+  const has = state.modes ?? MODES.map(([value]) => value)
+  const want = [['', own ? `${own} (${ownLabel})` : ownLabel], ...MODES.filter(([value]) => has.includes(value)).map(([value, label]) => [value, `${label} mode`])]
+  if (box.dataset.key !== JSON.stringify(want)) {
+    box.dataset.key = JSON.stringify(want)
+    box.replaceChildren(...want.map(([value, label]) => { const o = el('option', '', label); o.value = value; return o }))
+  }
+  const picked = pickOf(id).mode
+  box.value = want.some(([value]) => value === picked) ? picked : ''
+  return MODES.find(([value]) => value === box.value)?.[2] ?? ''
+}
 const setPick = (id, part) => {
   picks[id] = { ...pickOf(id), ...part }
   try { localStorage.setItem('fleet-picks', JSON.stringify(picks)) } catch { /* not kept */ }
@@ -3628,6 +3682,8 @@ const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty && 
 // nothing saved yet that is not typed into (Claude Code cannot run a turn of a conversation it has not saved).
 const cannotReach = s => state.mode === 'live' && Boolean(s) && !s.owned && ((s.isBackground && !s.tty) || (routeOf(s) === 'turn' && typeof s.size === 'number' && s.size < 0))
 fillPick($('new-model'), $('new-effort'), 'new', '', 'Your default model')
+$('new-mode').title = fillMode($('new-mode'), 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings'
+$('new-mode').addEventListener('change', e => { setPick('new', { mode: e.target.value }); e.target.title = fillMode(e.target, 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings' })
 $('new-model').addEventListener('change', e => setPick('new', { model: e.target.value }))
 $('new-effort').addEventListener('change', e => setPick('new', { effort: e.target.value }))
 $('stop').addEventListener('click', async () => {
@@ -3681,6 +3737,7 @@ $('sheet-rename').addEventListener('click', startRename)
 $('sheet-proj').addEventListener('dblclick', startRename)
 $('pick-model').addEventListener('change', e => { if (state.selected) { setPick(state.selected, { model: e.target.value }); render() } })
 $('pick-effort').addEventListener('change', e => { if (state.selected) setPick(state.selected, { effort: e.target.value }) })
+$('pick-mode').addEventListener('change', e => { if (state.selected) { setPick(state.selected, { mode: e.target.value }); render() } })
 const WHERE_HINT = {
   fleet: 'It runs inside Claude Fleet. Messages go straight into it and it asks you here when it needs permission. It stops when you quit the app.',
   editor: 'VS Code opens on that folder with the task filled in. Press Enter there to start; it then shows here like your other VS Code sessions.',
@@ -4129,6 +4186,8 @@ const renderSheet = now => {
   $('m-branch').textContent = s.branch || 'none'
   $('m-name').textContent = s.name
   drawRunning(workOf(s))
+  $('m-mode-row').hidden = modeName(s.permission) === ''
+  $('m-mode').textContent = modeName(s.permission)
   $('m-app').textContent = s.isBackground ? `a background session${s.bgName ? ` named ${s.bgName}` : ''}${s.tty ? `, attached in ${termName(s.termApp)}` : ', with no window attached'}` : s.app === 'this app' ? 'Claude Fleet (started here)' : state.sending.has(s.id) && s.app !== 'terminal' ? 'Claude Fleet (this turn runs from here)' : s.app === 'editor' ? editorName(s) : s.app === 'terminal' ? `${s.termApp ? termName(s.termApp) : 'a terminal'}${s.tty ? ` (${s.tty.replace('/dev/', '')})` : ''}` : s.app === 'desktop' ? 'Claude desktop app' : s.app || 'not known'
   $('m-open').textContent = ago(now - s.startedAt)
   const read = threadOf(s)
@@ -4673,6 +4732,10 @@ const renderNow = () => {
     fillPick($('pick-model'), $('pick-effort'), target.id, shortModel(target.model), "session's model")
     const isFixed = state.mode === 'live' && route !== 'turn'
     $('pick-model').disabled = $('pick-effort').disabled = isFixed
+    // the mode can also be changed for a session started here; one in a terminal changes its own
+    const modeWhat = fillMode($('pick-mode'), target.id, modeName(target.permission), modeName(target.permission) ? "session's mode" : 'Its own mode')
+    $('pick-mode').disabled = state.mode === 'live' && route === 'typed'
+    $('pick-mode').title = $('pick-mode').disabled ? 'This session runs in a terminal: press Shift+Tab there to change its mode' : modeWhat || 'The mode this session is already in. Pick another for messages you send from here.'
     $('bar-opts').title = !isFixed ? 'Used for messages you send to this session from here' : route === 'typed' ? 'This session runs in a terminal: type /model there or send it from here to change it' : 'Set when this session was started'
   }
   $('via').textContent = { pipe: 'straight in', typed: 'typed in its terminal', turn: target?.app === 'editor' ? 'run from here, ask me here' : 'run from here' }[route] ?? ''
@@ -5478,7 +5541,7 @@ const deliver = (target, text, isOneOfMany) => {
   }
   // a session this app started is still open on its own pipe: the message goes straight into it
   if (target.owned && state.ops.isOwned(id)) {
-    runTurn('', () => state.ops.ownedSay(id, message))
+    runTurn('', () => state.ops.ownedSay(id, message, pickOf(id)))
     return
   }
   const asTurn = (why, typedWhy = '') => runTurn(
@@ -6184,6 +6247,13 @@ const startLive = async desktop => {
   state.readThread = thread
   state.ask = window.claude?.use ? await window.claude.use('sample').catch(() => null) : null
   state.ops = ops
+  // which modes this Claude Code has; until its answer comes, every one is offered
+  ops.modes?.().then(list => {
+    state.modes = list
+    $('new-mode').dataset.key = ''
+    $('new-mode').title = fillMode($('new-mode'), 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings'
+    render()
+  }, () => {})
   state.desktop = desktop
   state.mode = 'live'
   state.sessions = []

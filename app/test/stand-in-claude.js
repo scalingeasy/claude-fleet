@@ -13,6 +13,7 @@ const args = process.argv.slice(2)
 const log = row => fs.appendFileSync(process.env.FLEET_TEST_LOG, `${JSON.stringify(row)}\n`)
 const at = args.indexOf('--resume')
 const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : ''
+let mode = args.includes('--permission-mode') ? args[args.indexOf('--permission-mode') + 1] : ''
 const id = at >= 0 ? args[at + 1] : `new00000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`
 const root = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME, '.claude')
 const file = path.join(root, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`)
@@ -27,6 +28,11 @@ const add = row => {
 }
 const out = message => process.stdout.write(`${JSON.stringify(message)}\n`)
 
+if (args.includes('--help')) {
+  // the part of the help this app reads: which modes there are
+  console.log('  --permission-mode <mode>              Permission mode to use for the session\n                                        (choices: "acceptEdits", "auto",\n                                        "bypassPermissions", "manual",\n                                        "dontAsk", "plan")')
+  process.exit(0)
+}
 if (args.includes('--version')) {
   console.log('9.9.9 (stand-in for tests)')
   process.exit(0)
@@ -70,7 +76,7 @@ const take = (got, text) => {
     result({ subtype: 'error_during_execution', is_error: true, errors: [`No conversation found with session ID: ${id}`] })
     return
   }
-  add({ type: 'user', message: { role: 'user', content: text } })
+  add({ type: 'user', ...(mode ? { permissionMode: mode } : {}), message: { role: 'user', content: text } })
   if (text.includes('LIMIT-HIT') && model !== 'opus') {
     const limit = "You've hit your Fable limit · resets Dec 12 at 8am (Africa/Cairo). Switch to another model to continue."
     add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: limit }] } })
@@ -111,6 +117,10 @@ process.stdin.on('data', chunk => {
         log({ event: 'interrupt', id })
         out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
         result({ subtype: 'error_during_execution', is_error: true })
+      } else if (got.request?.subtype === 'set_permission_mode') {
+        mode = got.request.mode
+        log({ event: 'mode', id, mode })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { mode } } })
       } else if (got.request?.subtype === 'get_usage') {
         // what Claude Code answers for /usage: a plan with its windows. Every settings folder is signed in to the
         // same account, so each gives the same numbers, a moment apart; a folder named "signed-out" has no plan
@@ -143,7 +153,7 @@ process.stdin.on('data', chunk => {
     }
     if (got.type !== 'user') continue
     const text = got.message.content.map(block => block.text).join('')
-    log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, text })
+    log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, mode, text })
     // A session whose record holds OTHER-TURN-FIRST has something of its own to finish when it is resumed, as when
     // a background task ended while it was closed: that turn ends with its own result, which names no message,
     // and only then is the message taken up. Closing the process at that first result loses the reply.
