@@ -350,6 +350,14 @@ const live = async () => {
     const cardOf = name => page.locator('.cardwrap', { hasText: name }).locator('.card')
     const pick = async name => { await cardOf(name).click(); await sleep(200) }
     const send = async words => { await page.fill('#prompt', words); await page.keyboard.press('Enter') }
+    // Opens a card's conversation and waits until it is open. Cards move as their state changes, so a double-click
+    // can land on two different cards; the card's own button does not have that problem.
+    const openTalk = async card => {
+      for (let turn = 0; turn < 3; turn += 1) {
+        await card.locator('[aria-label^="Open the full"]').first().click({ force: true }).catch(() => {})
+        if (await until(async () => ((await page.evaluate(() => !document.getElementById('sheet').hidden)) ? 'open' : null), 4000)) return
+      }
+    }
     // a session that can take a message now: the box is open and the session is not at work (a message written
     // to a working session waits for it instead)
     const ready = () => until(async () => !(await page.locator('#send').isDisabled()) && !(await page.locator('#stop').isVisible()), 30000)
@@ -425,7 +433,7 @@ const live = async () => {
     await page.selectOption('#pick-model', 'fable')
     const warned = await until(async () => /Fable is used up until Dec 12 at 8am/.test(await text('#bar-note')), 5000)
     check('live: a message about to go on that model is warned about', Boolean(warned), await text('#bar-note'))
-    await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
+    await openTalk(page.locator('.cardwrap', { hasText: 'Write the launch post' }).first())
     const retry = page.locator('.fail-row button', { hasText: 'Send again with Opus' })
     const hasRetry = await until(() => retry.isVisible(), 8000)
     check('live: the message offers Send again with Opus', Boolean(hasRetry))
@@ -444,7 +452,7 @@ const live = async () => {
     await ready()
     await send('NO-REPLY check')
     await until(() => logged().find(r => r.event === 'message' && r.text === 'NO-REPLY check'), 10000)
-    await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
+    await openTalk(page.locator('.cardwrap', { hasText: 'Write the launch post' }).first())
     const howNote = await until(async () => { const t = await text('#thread'); return /Sent from Fleet at .+ as a separate turn\. That turn finished .*without Claude writing a reply/.test(t) ? t : null }, 15000)
     check('live: a message that got no reply says so under it', Boolean(howNote), (await text('#thread')).slice(-300))
     check('live: every message carries the time it was written', (await page.locator('#thread li.you time.msg-time, #thread li.claude time.msg-time').count()) >= 2 && /\d{1,2}:\d\d/.test(await page.locator('#thread time.msg-time').first().innerText()), await page.locator('#thread time.msg-time').first().innerText().catch(() => 'none'))
@@ -458,8 +466,7 @@ const live = async () => {
     await send('FAIL-TURN and carry on')
     const why = await until(async () => { const note = await text('#bar-note'); return /could not take the message/.test(note) ? note : null }, 10000)
     check('live: a refused turn says why, once', Boolean(why) && /could not find this conversation, although its file is there/.test(why) && (why.match(/could not find/g) ?? []).length === 1, why)
-    await cardOf('Tidy the install guide').dblclick()
-    await page.locator('.cardwrap', { hasText: 'Tidy the install guide' }).locator('.expand').click({ force: true }).catch(() => {})
+    await openTalk(page.locator('.cardwrap', { hasText: 'Tidy the install guide' }).first())
     const fresh = page.locator('.fail-row button', { hasText: 'Start a new session with it' })
     const hasFresh = await until(() => fresh.isVisible(), 6000)
     check('live: the failed message offers a new session', Boolean(hasFresh))
@@ -514,7 +521,7 @@ const live = async () => {
     register('fresh', freshPid, 'cli', 'brandnew')
     const freshCard = page.locator('.cardwrap', { hasText: 'brandnew' })
     await until(async () => (await freshCard.count()) === 1, 30000)
-    await freshCard.locator('.card').dblclick()
+    await openTalk(freshCard)
     const nothing = await until(async () => (await text('#thread')).includes('Nothing is saved for this session yet'), 10000)
     check('live: a session with nothing said in it yet says so, not "Reading the session" for ever', Boolean(nothing), (await text('#thread')).slice(0, 200))
     await page.keyboard.press('Escape')
@@ -779,7 +786,7 @@ const live = async () => {
     await page.reload()
     await page.waitForSelector('.cardwrap', { timeout: 20000 })
     await sleep(3500)
-    await page.locator('.cardwrap', { hasText: 'Write the launch post' }).locator('.card').dblclick()
+    await openTalk(page.locator('.cardwrap', { hasText: 'Write the launch post' }).first())
     const kept = await until(async () => /without Claude writing a reply/.test(await text('#thread')), 15000)
     check('live: what came of a message still shows after the app reloads', Boolean(kept), (await text('#thread')).slice(-200))
     await page.keyboard.press('Escape')
