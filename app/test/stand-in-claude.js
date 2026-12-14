@@ -62,16 +62,35 @@ let timer = null
 const speaksIds = args.includes('--replay-user-messages')
 let current = ''
 let hasRunOther = false
-const result = (extra = {}) => out({ type: 'result', subtype: 'success', is_error: false, session_id: id, ...(current ? { user_message_uuid: current } : {}), ...extra })
+// One turn can answer several messages: one written while a turn runs is taken into it, and the result lists them all.
+let isBusy = false
+let turnIds = []
+let folded = []
+const result = (extra = {}) => {
+  out({ type: 'result', subtype: 'success', is_error: false, session_id: id, ...(current ? { user_message_uuid: current, user_message_uuids: turnIds } : {}), ...extra })
+  isBusy = false
+  turnIds = []
+  folded = []
+}
 const finish = text => {
-  const reply = `Stand-in reply to: ${text.slice(0, 60)}`
+  const reply = `Stand-in reply to: ${text.slice(0, 60)}${folded.length > 0 ? `, and to: ${folded.join('; ')}` : ''}`
   add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: reply }] } })
   result({ num_turns: 1, result: reply })
 }
 // takes one message up and runs its turn
 const take = (got, text) => {
-  current = speaksIds && typeof got.uuid === 'string' && !text.includes('OLD-CLI') ? got.uuid : ''
-  if (current) out({ type: 'user', uuid: current, isReplay: true, session_id: id, message: got.message })
+  const uuid = speaksIds && typeof got.uuid === 'string' && !text.includes('OLD-CLI') ? got.uuid : ''
+  if (uuid) out({ type: 'user', uuid, isReplay: true, session_id: id, message: got.message })
+  if (isBusy) {
+    // a turn is running: this message joins it
+    if (uuid) { turnIds.push(uuid); current = uuid }
+    folded.push(text.slice(0, 60))
+    add({ type: 'user', message: { role: 'user', content: text } })
+    return
+  }
+  isBusy = true
+  current = uuid
+  turnIds = uuid ? [uuid] : []
   if (text.includes('FAIL-TURN')) {
     result({ subtype: 'error_during_execution', is_error: true, errors: [`No conversation found with session ID: ${id}`] })
     return
@@ -153,7 +172,7 @@ process.stdin.on('data', chunk => {
     }
     if (got.type !== 'user') continue
     const text = got.message.content.map(block => block.text).join('')
-    log({ event: 'message', id, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, mode, text })
+    log({ event: 'message', id, pid: process.pid, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, mode, text })
     // A session whose record holds OTHER-TURN-FIRST has something of its own to finish when it is resumed, as when
     // a background task ended while it was closed: that turn ends with its own result, which names no message,
     // and only then is the message taken up. Closing the process at that first result loses the reply.

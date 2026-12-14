@@ -853,7 +853,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
           <li><b>Modes</b> under the message box, next to model and effort, you pick the mode a message runs in: Manual (Claude asks before each change), Accept edits, Plan, Auto, or Don't ask. Left alone, a session keeps the mode it is already in, which is shown there and in the details above its conversation. New session has the same choice. A session in a terminal changes its own mode with Shift+Tab.</li>
-          <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session: the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
+          <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session. If its turn was started from here, the message goes straight in and Claude reads it at its next step, as when you type in Claude Code while it works. If it is working in a window of its own that Fleet cannot type into (VS Code, for one), the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
           <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. If you use two accounts on this computer, each is listed with its settings folder.</li>
           <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
           <li><b>Running</b> a card shows what a session has running, such as a command or an agent working in the background, and for how long.</li>
@@ -2054,7 +2054,7 @@ exit 0
   }
   const openStream = async ({ cwd, resumeId = '', via = null, permission = '', pick = null }, onAsk) => {
     const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
-    const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, speaksIds: false, errors: '', waiters: [], idWaiters: [] }
+    const stream = { id: resumeId, pid: 0, isClosed: false, hasSpoken: false, speaksIds: false, wasStopped: false, errors: '', waiters: [], idWaiters: [], emptyWaiters: [] }
     let buffer = ''
     let child = null
     const write = message => child.stdin.write(`${JSON.stringify(message)}\n`).catch(() => {})
@@ -2071,12 +2071,16 @@ exit 0
       stream.waiters.splice(at, 1)
       clearTimeout(waiter.timer)
       waiter({ ...value, trace: waiter.trace.join(', ') })
+      if (stream.waiters.length === 0) for (const done of stream.emptyWaiters.splice(0)) done()
     }
+    // resolves once no message is waiting on this process any more
+    stream.whenEmpty = () => new Promise(resolve => { if (stream.waiters.length === 0 || stream.isClosed) resolve(); else stream.emptyWaiters.push(resolve) })
     const end = () => {
       if (stream.isClosed) return
       stream.isClosed = true
       const last = { ok: false, text: oneLine(stream.errors, 220) || 'Claude Code stopped before it answered.', isUnsupported: !stream.hasSpoken }
       for (const done of stream.waiters.splice(0)) { clearTimeout(done.timer); mark(done, 'process ended'); done({ ...last, trace: (done.trace ?? []).join(', ') }) }
+      for (const done of stream.emptyWaiters.splice(0)) done()
       for (const done of stream.idWaiters.splice(0)) done('')
       owned.delete(stream.id)
     }
@@ -2090,19 +2094,25 @@ exit 0
       // anything Claude Code says shows it is still at work: the wait for silence after another turn starts over
       if (mine?.timer && !mine.isSettling) { clearTimeout(mine.timer); mine.timer = 0 }
       // which message a frame belongs to
+      // A message written while a turn is running is taken into that turn at Claude's next step, so one turn can
+      // answer several messages; Claude Code lists them all on its frames.
       const named = typeof got.user_message_uuid === 'string' ? got.user_message_uuid : ''
-      if (named !== '' || got.type === 'command_lifecycle' || (got.type === 'user' && got.isReplay === true)) stream.speaksIds = true
-      if (mine && !mine.isTaken && ((got.type === 'user' && got.isReplay === true && got.uuid === mine.uuid) || named === mine.uuid || (got.type === 'command_lifecycle' && got.command_uuid === mine.uuid && got.state === 'started'))) {
-        mine.isTaken = true
-        mark(mine, 'taken up')
+      const ids = [...(named ? [named] : []), ...(Array.isArray(got.user_message_uuids) ? got.user_message_uuids.filter(u => typeof u === 'string') : [])]
+      if (ids.length > 0 || got.type === 'command_lifecycle' || (got.type === 'user' && got.isReplay === true)) stream.speaksIds = true
+      const takenNow = [...ids, got.type === 'user' && got.isReplay === true ? got.uuid : '', got.type === 'command_lifecycle' && got.state === 'started' ? got.command_uuid : '']
+      for (const waiter of stream.waiters) {
+        if (waiter.isTaken || !takenNow.includes(waiter.uuid)) continue
+        waiter.isTaken = true
+        mark(waiter, waiter === mine ? 'taken up' : 'taken into the running turn')
       }
       if (mine && got.type === 'assistant' && !mine.hasReply) { mine.hasReply = true; mark(mine, mine.isTaken || !stream.speaksIds ? 'first reply' : 'reply of another turn') }
       // Claude Code's own word that it has finished with a message: used if no result of its own came
-      if (mine && got.type === 'command_lifecycle' && got.command_uuid === mine.uuid && got.state !== 'queued' && got.state !== 'started') {
-        mark(mine, `message ${got.state}`)
-        clearTimeout(mine.timer)
-        mine.isSettling = true
-        mine.timer = setTimeout(() => settle(mine, { ok: true, text: '' }), 3000)
+      const closing = got.type === 'command_lifecycle' && got.state !== 'queued' && got.state !== 'started' ? stream.waiters.find(w => w.uuid === got.command_uuid) : null
+      if (closing) {
+        mark(closing, `message ${got.state}`)
+        clearTimeout(closing.timer)
+        closing.isSettling = true
+        closing.timer = setTimeout(() => settle(closing, { ok: true, text: '' }), 3000)
         return
       }
       if (got.type === 'control_request') {
@@ -2118,10 +2128,17 @@ exit 0
           : { behavior: 'deny', message: 'The person said no to this in Claude Fleet. Do not retry it; carry on without it or ask what they would prefer.' } } })
       } else if (got.type === 'result') {
         if (!mine) return
-        if (stream.isStopping) { stream.isStopping = false; mark(mine, 'stopped'); settle(mine, { ok: true, text: 'Stopped.' }); return }
-        const others = Array.isArray(got.user_message_uuids) ? got.user_message_uuids : []
-        const isMine = named !== '' ? named === mine.uuid || others.includes(mine.uuid) : mine.isTaken || !stream.speaksIds
-        if (!isMine) {
+        // Stop ends everything written to this process, not only the first message
+        if (stream.isStopping) {
+          stream.isStopping = false
+          stream.wasStopped = true
+          for (const waiter of [...stream.waiters]) { mark(waiter, 'stopped'); settle(waiter, { ok: true, text: 'Stopped.' }) }
+          return
+        }
+        // The messages this result ends: the ones it names; or, when it names none, the ones taken up so far; or,
+        // with a Claude Code that names nothing at all, the first one waiting.
+        const ended = !stream.speaksIds ? [mine] : ids.length > 0 ? stream.waiters.filter(w => ids.includes(w.uuid)) : stream.waiters.filter(w => w.isTaken)
+        if (ended.length === 0) {
           // the end of some other turn: this message's own is still to come
           mark(mine, 'result of another turn')
           mine.hasReply = false
@@ -2130,12 +2147,13 @@ exit 0
           mine.timer = setTimeout(() => { mark(mine, 'nothing more came'); settle(mine, { ok: true, text: '' }) }, 120000)
           return
         }
-        mark(mine, `result${got.is_error ? ' (error)' : ''}${typeof got.num_turns === 'number' ? `, ${got.num_turns} step${got.num_turns === 1 ? '' : 's'}` : ''}${typeof got.result === 'string' ? `, ${got.result.length} characters` : ''}`)
-        if (!got.is_error) { settle(mine, { ok: true, text: '' }); return }
+        for (const waiter of ended) mark(waiter, `result${got.is_error ? ' (error)' : ''}${typeof got.num_turns === 'number' ? `, ${got.num_turns} step${got.num_turns === 1 ? '' : 's'}` : ''}${typeof got.result === 'string' ? `, ${got.result.length} characters` : ''}${ended.length > 1 ? `, one turn for ${ended.length} messages` : ''}`)
+        if (!got.is_error) { for (const waiter of ended) settle(waiter, { ok: true, text: '' }); return }
         // say everything Claude Code said about why: its own words, its list of errors, the kind of ending
         const why = [typeof got.result === 'string' ? got.result : '', ...(Array.isArray(got.errors) ? got.errors.map(e => (typeof e === 'string' ? e : e?.message ?? JSON.stringify(e))) : []), stream.errors].map(t => String(t ?? '').trim()).filter(Boolean)
         const kind = { error_max_turns: 'it reached its limit of steps for one turn', error_during_execution: 'Claude Code hit an error while running the turn', error_max_budget_usd: 'it reached its spending limit' }[got.subtype] ?? (got.subtype && got.subtype !== 'success' ? `ended as ${got.subtype}` : '')
-        settle(mine, { ok: false, text: oneLine([...new Set([kind, ...why])].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) })
+        const failed = { ok: false, text: oneLine([...new Set([kind, ...why])].filter(Boolean).join(': ') || 'the turn ended with an error and Claude Code gave no reason', 400) }
+        for (const waiter of ended) settle(waiter, failed)
       }
     }
     try {
@@ -2326,9 +2344,21 @@ exit 0
     turnStreams.set(s.id, stream)
     // No time limit: a long task can run for hours. Stop is there to break one off.
     const sent = await stream.say(text)
-    turnStreams.delete(s.id)
-    stream.close()
+    // More messages may have been written into this turn meanwhile: the process stays until each has its answer.
+    stream.whenEmpty().then(() => {
+      if (turnStreams.get(s.id) === stream) turnStreams.delete(s.id)
+      stream.close(stream.wasStopped)
+    })
     return isMissing(sent) ? { ...sent, text: await whyMissing(s) } : sent
+  }
+  // A session whose turn this app is running can be written to while it works: the message goes into that same
+  // process, and Claude takes it up at its next step, as when you type in Claude Code's own window while it works.
+  const isRunningHere = id => turnStreams.has(id) && !turnStreams.get(id).isClosed
+  const sayInto = (s, text, pick = null) => {
+    const stream = turnStreams.get(s.id)
+    if (!stream || stream.isClosed) return null
+    if (pick?.mode) stream.setMode(pick.mode)
+    return stream.say(text)
   }
   // Stops whatever a session is doing now. A turn run from here is broken off directly; a terminal session
   // gets the Esc key; a turn running inside an editor can only be stopped there.
@@ -2885,7 +2915,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, modes, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -3859,7 +3889,15 @@ const summaryOf = s => {
   return { rows, isByClaude: Boolean(ai?.goal || ai?.done) }
 }
 
+const inFlight = new Map()
 const settleTurn = id => {
+  const left = (inFlight.get(id) ?? 1) - 1
+  if (left > 0) {
+    inFlight.set(id, left)
+    render()
+    return
+  }
+  inFlight.delete(id)
   state.sending.delete(id)
   while (approvals.some(a => a.id === id && !a.ask)) approvals.splice(approvals.findIndex(a => a.id === id && !a.ask), 1)[0].resolve(false)
   drawApproval()
@@ -4746,7 +4784,7 @@ const renderNow = () => {
   const limited = target && route === 'turn' && state.mode === 'live' && !isShell ? limitOf(pickOf(target.id).model || target.model) : null
   const isUnreachable = Boolean(target) && cannotReach(target) && !isShell
   $('open-attach').hidden = !(isUnreachable && target.isBackground && !target.tty) || extra.length > 0 || !/Mac/i.test(navigator.platform)
-  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBlocked || (isBusy && !canQueue(target)))) || isUnreachable))
+  $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBlocked || (isBusy && !canQueue(target) && !runsHere(target)))) || isUnreachable))
   $('stop').hidden = !(target && state.mode === 'live' && target.tone === 'working')
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
@@ -4763,9 +4801,10 @@ const renderNow = () => {
       : target.waitsInWindow && !target.tty ? `${target.project} is waiting for an answer in its own window, which this app cannot give. In a terminal, run: claude attach ${target.name}`
       : target.tty && canTypeInto(target) ? `Typed straight into ${target.project}'s ${target.isBackground ? 'attached window' : 'terminal'}, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
       : target.tty ? `Fleet cannot type into ${termName(target.termApp)}, so a message runs as a separate turn from here, and that window will not show it.`
+      : isBusy && runsHere(target) ? `${target.project} is working. Write anyway: your message goes straight in, and Claude reads it at its next step.`
       : isBusy && canQueue(target) ? (queuedFor(target.id).length > 0
         ? `${queuedFor(target.id).length === 1 ? 'One message is' : `${queuedFor(target.id).length} messages are`} waiting for ${target.project}, and ${queuedFor(target.id).length === 1 ? 'is' : 'are'} sent in order when it has finished. You can add more.`
-        : `${target.project} is working. Write anyway: your message waits here and is sent the moment it has finished.`)
+        : `${target.project} is working in its own window, which Fleet cannot write into. Write anyway: your message waits here and is sent the moment it has finished.`)
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : target.app === 'editor' ? `Runs from here: the reply shows here and Claude asks you here for permission. ${editorName(target)} shows this exchange after you reopen the conversation there.`
       : `Runs as one more turn of ${target.project}. If Claude needs your permission, it asks here. Its own window shows the exchange only after it is reopened.`
@@ -5462,18 +5501,21 @@ promptBox.addEventListener('keydown', e => {
   }
 })
 // A session that is working and can only be reached by running a turn of it cannot take a message yet.
-const canTake = s => !(state.mode === 'live' && (((s.tone === 'working' || s.tone === 'shell' || s.blocked) && routeOf(s) === 'turn') || cannotReach(s)))
+// A session at work in a turn this app is running takes a message straight away, into that turn.
+const runsHere = s => state.mode === 'live' && Boolean(s) && s.tone === 'working' && !s.blocked && routeOf(s) === 'turn' && Boolean(state.ops?.isRunningHere?.(s.id))
+const canTake = s => runsHere(s) || !(state.mode === 'live' && (((s.tone === 'working' || s.tone === 'shell' || s.blocked) && routeOf(s) === 'turn') || cannotReach(s)))
 // Sends one message to one live session, by whichever route reaches it. With several recipients the notes about
 // routes are left out; the bar says once who got it.
 // ---------- messages that wait ----------
-// A session at work that is written to as a separate turn cannot take a message until it has finished. Instead of
-// making you wait and come back, the message is kept here and sent the moment the session is free. It shows in the
+// A session at work in a window of its own, which this app cannot type into, cannot take a message until it has
+// finished: a second writer would break its conversation. Instead of making you wait and come back, the message is
+// kept here and sent the moment the session is free. (One at work in a turn run from here takes it straight away.) It shows in the
 // conversation as waiting, and can be edited or cancelled until then. Kept across a reload; one that has waited
 // longer than half a day is not sent on its own.
 const waiting = (() => { try { return JSON.parse(localStorage.getItem('fleet-queued') ?? '{}') ?? {} } catch { return {} } })()
 const saveWaiting = () => { try { localStorage.setItem('fleet-queued', JSON.stringify(waiting)) } catch { /* kept for this run only */ } }
 const queuedFor = id => (Array.isArray(waiting[id]) ? waiting[id] : [])
-const canQueue = s => state.mode === 'live' && Boolean(s) && routeOf(s) === 'turn' && (s.tone === 'working' || s.tone === 'shell') && !s.blocked && !cannotReach(s)
+const canQueue = s => state.mode === 'live' && Boolean(s) && !runsHere(s) && routeOf(s) === 'turn' && (s.tone === 'working' || s.tone === 'shell') && !s.blocked && !cannotReach(s)
 const queueFor = (s, text) => {
   waiting[s.id] = [...queuedFor(s.id), { text, at: Date.now() }]
   saveWaiting()
@@ -5517,6 +5559,7 @@ const deliver = (target, text, isOneOfMany) => {
   noteDelivery(id, echo.at, { text: oneLine(text, 300), how: routeOf(target), state: 'sending' })
   const runTurn = (why, turn, typedWhy = '') => {
     noteDelivery(id, echo.at, { how: target.owned ? 'pipe' : 'turn', state: 'running', typedWhy })
+    inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
     state.sending.add(id)
     target.tone = 'working'
     if (why || !isOneOfMany) state.note = why || `Sent to ${project}. Its reply will show on its card.`
@@ -5544,14 +5587,16 @@ const deliver = (target, text, isOneOfMany) => {
     runTurn('', () => state.ops.ownedSay(id, message, pickOf(id)))
     return
   }
-  const asTurn = (why, typedWhy = '') => runTurn(
-    why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '',
-    // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-    () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported
+  // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
+  const liveTurn = () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported
       ? state.ops.sendTo(target, message, pickOf(id)).then(plain => (plain.ok || !sent.text || plain.text.includes(sent.text) || sent.text.startsWith('Claude Code stopped before') ? plain : { ...plain, text: `${plain.text} (first try: ${sent.text})` }))
-      : sent)),
-    typedWhy,
-  )
+      : sent))
+  const asTurn = (why, typedWhy = '') => runTurn(why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '', liveTurn, typedWhy)
+  // its turn is running here: the message goes into that turn (or, if it ended this instant, starts the next)
+  if (runsHere(target)) {
+    runTurn(isOneOfMany ? '' : `Sent to ${project} while it works. Claude reads it at its next step.`, () => state.ops.sayInto(target, message, pickOf(id)) ?? liveTurn())
+    return
+  }
   if (routeOf(target) !== 'typed') {
     // a terminal Fleet cannot type into: say so, and run it from here
     const why = target.tty ? `Fleet cannot type into ${termName(target.termApp)}` : ''
