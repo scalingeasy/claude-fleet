@@ -186,6 +186,18 @@ button, textarea { font: inherit; color: inherit; }
 @keyframes wordin { from { opacity: 0; transform: translateY(14px); filter: blur(10px); } }
 
 /* Island: one breathing dot per live session; the one being read out opens up */
+/* The cards by state: All, Needs you, Working, Done */
+.filters { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; animation: rise .6s var(--ease) .1s both; }
+.filters[hidden], .hero-text[hidden], .island[hidden] { display: none; }
+.filter-chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: 600 12.5px/1 var(--font-ui); cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease), border-color .3s var(--ease), opacity .3s var(--ease); }
+.filter-chip:hover { color: var(--ink); background: var(--surface); }
+.filter-chip .dot { width: 7px; height: 7px; animation: none; box-shadow: none; }
+.filter-count { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.filter-chip.none { opacity: .55; }
+.filter-chip.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }
+.filter-chip.warn.on { background: color-mix(in srgb, var(--sun) 20%, transparent); border-color: color-mix(in srgb, var(--sun) 65%, transparent); }
+.filter-chip.work.on { background: color-mix(in srgb, var(--work) 20%, transparent); border-color: color-mix(in srgb, var(--work) 65%, transparent); }
+.filter-chip.done.on { background: color-mix(in srgb, var(--live) 18%, transparent); border-color: color-mix(in srgb, var(--live) 60%, transparent); }
 .island { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 5px; border-radius: 24px; max-width: 100%; animation: rise .6s var(--ease) .05s both; }
 .isl {
   position: relative; overflow: hidden; display: flex; align-items: center; height: 32px; padding: 0 11px;
@@ -758,6 +770,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     </div>
   </div>
   <div class="island glass" id="island"></div>
+  <div class="filters" id="filters" role="group" aria-label="Show sessions by state" hidden></div>
 </section>
 
 <main class="stage" id="stage">
@@ -852,6 +865,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
         <ul>
           <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
+          <li><b>By state</b> cards, and the list on the left, are ordered by state: what needs you first, then what is working, then what is done. Above the cards, click Needs you, Working or Done to see only those; click it again, or All, to see everything. The card you are writing to stays in view even if its state changes.</li>
           <li><b>Modes</b> under the message box, next to model and effort, you pick the mode a message runs in: Manual (Claude asks before each change), Accept edits, Plan, Auto, or Don't ask. Left alone, a session keeps the mode it is already in, which is shown there and in the details above its conversation. New session has the same choice. A session in a terminal changes its own mode with Shift+Tab.</li>
           <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session. If its turn was started from here, the message goes straight in and Claude reads it at its next step, as when you type in Claude Code while it works. If it is working in a window of its own that Fleet cannot type into (VS Code, for one), the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
           <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. If you use two accounts on this computer, each is listed with its settings folder.</li>
@@ -1353,6 +1367,7 @@ const isWeakName = text => {
   return flat.length < 4 || NUDGE.test(flat) || (!flat.includes(' ') && flat.length < 8)
 }
 // From the start of a transcript: Claude Code's own title for it, and the first thing the person really asked.
+globalThis.fleetParse = text => parseTail(text, false)
 const parseHead = text => {
   let title = ''
   let firstAsk = ''
@@ -1445,7 +1460,15 @@ const parseTail = (text, isCut) => {
   if (newest?.type === 'assistant') {
     const blocks = Array.isArray(newest.message?.content) ? newest.message.content : []
     const stop = newest.message?.stop_reason
-    state = blocks.some(b => b?.type === 'tool_use') ? 'busy' : stop === 'end_turn' || stop === 'stop_sequence' || stop === 'max_tokens' ? 'idle' : 'unsure'
+    // A turn never ends on Claude's thinking, so a newest row of only that is mid-turn. A row of words with no
+    // ending written on it is mid-turn too, when this record shows that endings do get written (an older Claude
+    // Code wrote none, and there it stays a guess). Reading these as finished made a card say "done" for the
+    // length of a long step, then "working" again.
+    const isThinking = blocks.length > 0 && blocks.every(b => b?.type === 'thinking' || b?.type === 'redacted_thinking')
+    const writesEndings = turns.some(row => row.type === 'assistant' && /^(end_turn|stop_sequence|max_tokens)$/.test(row.message?.stop_reason ?? ''))
+    state = blocks.some(b => b?.type === 'tool_use') || isThinking ? 'busy'
+      : stop === 'end_turn' || stop === 'stop_sequence' || stop === 'max_tokens' || stop === 'refusal' ? 'idle'
+        : writesEndings && (stop === null || stop === undefined) ? 'busy' : 'unsure'
   } else if (newest?.type === 'user') {
     state = /^\[Request interrupted/.test(wordsOf(newest)) ? 'idle' : 'busy'
   }
@@ -1516,7 +1539,11 @@ const makeLive = async desktop => {
   const branches = new Map()
 
   // Runs a program with no shell and resolves what it printed, or null when it could not run.
+  // how much work one look at the sessions takes: the commands run, and by name, for the problem report
+  const perf = { runs: 0, by: {} }
   const run = (cmd, args, opts = {}) => new Promise(resolve => {
+    perf.runs += 1
+    perf.by[cmd] = (perf.by[cmd] ?? 0) + 1
     const { ms = 4000, cwd, input, withErr = false, onExit, env } = typeof opts === 'number' ? { ms: opts } : opts
     let out = ''
     let isDone = false
@@ -1541,14 +1568,25 @@ const makeLive = async desktop => {
   // Which terminal each process is attached to, if any. A session in an editor has none.
   // When a session's own record does not say where it runs, its process does: a terminal if it has one,
   // otherwise whichever app started it, found by walking up its parents.
-  const family = { at: 0, map: new Map() }
+  // Every session asks for this in the same instant. They share one listing: before, each ran its own, which was
+  // one whole list of the computer's processes per session, every few seconds.
+  const family = { at: 0, map: new Map(), kids: new Map(), pending: null }
   const parentsOf = async () => {
     if (isWin) return family.map
     if (Date.now() - family.at < 5000) return family.map
-    const out = await run('ps', ['-axo', 'pid=,ppid=,etime=,args='])
-    family.at = Date.now()
-    family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), secs: secsOf(m[3]), args: m[4] }]))
-    return family.map
+    family.pending ??= run('ps', ['-axo', 'pid=,ppid=,etime=,args=']).then(out => {
+      family.at = Date.now()
+      family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), secs: secsOf(m[3]), args: m[4] }]))
+      family.kids = new Map()
+      for (const [child, info] of family.map) {
+        const list = family.kids.get(info.ppid)
+        if (list) list.push(child)
+        else family.kids.set(info.ppid, [child])
+      }
+      family.pending = null
+      return family.map
+    })
+    return family.pending
   }
   // ps gives how long a process has run as [[dd-]hh:]mm:ss
   const secsOf = etime => {
@@ -1560,8 +1598,7 @@ const makeLive = async desktop => {
   const commandsUnder = async pid => {
     if (isWin || !pid) return []
     const map = await parentsOf()
-    const kids = new Map()
-    for (const [child, info] of map) kids.set(info.ppid, [...(kids.get(info.ppid) ?? []), child])
+    const kids = family.kids
     const found = []
     const queue = [[pid, 0]]
     while (queue.length > 0) {
@@ -2915,7 +2952,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -2999,7 +3036,7 @@ const sampleSessions = () => {
 
 const CYCLE_MS = 6500
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
+const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
 const cols = new Map()
 const isles = new Map()
 const promptBox = $('prompt')
@@ -3112,7 +3149,29 @@ const keepOrder = ids => {
   cardOrder.splice(0, cardOrder.length, ...ids, ...cardOrder.filter(id => !seen.has(id)).slice(0, 300))
   try { localStorage.setItem('fleet-card-order', JSON.stringify(cardOrder)) } catch { /* kept until the app closes */ }
 }
-const shown = () => byHand(shownUnordered())
+// Cards and the list beside them go by state: what needs you first, then what is working, then what is done. Inside
+// each group the order is yours, as you dragged it.
+const groupOf = s => (s.tone === 'attention' ? 'attention' : s.tone === 'working' || s.tone === 'shell' ? 'working' : s.tone === 'ready' ? 'ready' : 'other')
+const STATE_RANK = { attention: 0, working: 1, ready: 2, other: 3 }
+const byState = list => list.map((s, i) => [s, i]).sort((x, y) => STATE_RANK[groupOf(x[0])] - STATE_RANK[groupOf(y[0])] || x[1] - y[1]).map(pair => pair[0])
+// Every session with a card.
+const cardsAll = () => byState(byHand(shownUnordered()))
+// The cards in view: all of them, or those in the state picked above the cards. The card you are on stays when its
+// state changes under the filter, so it does not vanish while you are writing to it; it goes when you move on.
+const filterSeen = new Set()
+const setFilter = group => {
+  state.filter = state.filter === group ? '' : group
+  filterSeen.clear()
+  const first = cardsAll().find(s => groupOf(s) === state.filter)
+  if (state.filter !== '' && first && groupOf(state.sessions.find(s => s.id === state.selected) ?? {}) !== state.filter) select(first.id)
+  render()
+}
+const shown = () => {
+  const all = cardsAll()
+  if (!state.filter) return all
+  for (const s of all) if (groupOf(s) === state.filter) filterSeen.add(s.id)
+  return all.filter(s => groupOf(s) === state.filter || ((s.id === state.selected || s.id === state.open) && filterSeen.has(s.id)))
+}
 // Which sessions get a card, in every view: one working or waiting on the person, one that finished in the last half
 // hour, and one the person opened. A card stays until it is closed, and closing one never brings up another.
 const RECENT_CARD_MS = 30 * 60000
@@ -3262,7 +3321,7 @@ $('find').addEventListener('keydown', e => {
 })
 const renderSide = now => {
   const all = state.sessions
-  const cardIds = new Set(shown().map(s => s.id))
+  const cardIds = new Set(cardsAll().map(s => s.id))
   const isFinding = find.q !== ''
   $('side-count').textContent = String(isFinding ? all.filter(isFound).length : scoped(all).length)
   for (const [id, row] of sideRows) {
@@ -3284,7 +3343,7 @@ const renderSide = now => {
       const act = el('button', 'side-act')
       act.type = 'button'
       item.addEventListener('click', () => openCard(s.id))
-      act.addEventListener('click', () => (shown().some(x => x.id === s.id) ? closeCard(s.id) : openCard(s.id)))
+      act.addEventListener('click', () => (cardsAll().some(x => x.id === s.id) ? closeCard(s.id) : openCard(s.id)))
       const del = el('button', 'side-act side-del')
       del.type = 'button'
       del.innerHTML = TRASH_ICON
@@ -3336,7 +3395,10 @@ const renderSide = now => {
   // Two sections, each folding by itself: the sessions with a card, and the rest.
   const inScope = isFinding ? all.filter(isFound) : scoped(all)
   $('find-note').textContent = !isFinding ? '' : find.isBusy ? `${inScope.length} found so far. Reading conversations…` : inScope.length === 0 ? 'No session matches, in any app.' : `${inScope.length} found, across every app. Enter opens the newest.`
-  const rank = new Map(inScope.slice().sort((x, y) => x.project.localeCompare(y.project) || y.since - x.since).map((s, i) => [s.id, i]))
+  // the open ones in the order of their cards; the rest by state, then app, then newest
+  const cardPlace = new Map(cardsAll().map((s, i) => [s.id, i]))
+  const rank = new Map(inScope.slice().sort((x, y) => (cardPlace.has(x.id) && cardPlace.has(y.id) ? cardPlace.get(x.id) - cardPlace.get(y.id) : 0)
+    || STATE_RANK[groupOf(x)] - STATE_RANK[groupOf(y)] || x.project.localeCompare(y.project) || y.since - x.since).map((s, i) => [s.id, i]))
   const counts = { open: inScope.filter(s => cardIds.has(s.id)).length, closed: inScope.filter(s => !cardIds.has(s.id)).length }
   for (const [key, label, order] of [['open', 'Open', 0], ['closed', 'Closed', 50000]]) {
     let sec = sideGroups.get(key)
@@ -3829,7 +3891,7 @@ const summing = { isBusy: false, pausedUntil: 0 }
 const wantsAiSummary = () => readPref('fleet-ai-summary') !== '0'
 const summarise = async () => {
   if (summing.isBusy || state.mode !== 'live' || !state.ask || !wantsAiSummary() || Date.now() < summing.pausedUntil) return
-  const s = shown().find(x => (x.tone === 'ready' || x.tone === 'attention') && x.size > 0 && (summaries.get(x.id)?.size !== x.size || (summaries.get(x.id)?.name === undefined && !aiNames[x.id])) && !state.sending.has(x.id))
+  const s = cardsAll().find(x => (x.tone === 'ready' || x.tone === 'attention') && x.size > 0 && (summaries.get(x.id)?.size !== x.size || (summaries.get(x.id)?.name === undefined && !aiNames[x.id])) && !state.sending.has(x.id))
   if (!s) return
   summing.isBusy = true
   try {
@@ -4594,14 +4656,51 @@ const setHero = (s, now) => {
 const render = () => {
   try { renderNow() } catch (error) { noteProblem('crash', error?.message ?? error, whereOf(error)) }
 }
+// ---------- the cards by state ----------
+// Above the cards: All, Needs you, Working, Done, each with its count. One click shows only that state; a second
+// click, or All, shows everything again.
+const FILTERS = [
+  ['', 'All', '', ''],
+  ['attention', 'Needs you', 'warn', 'No session needs you right now'],
+  ['working', 'Working', 'work', 'No session is working right now'],
+  ['ready', 'Done', 'done', 'No session is done right now'],
+]
+const filterChips = new Map()
+const drawFilters = cards => {
+  const box = $('filters')
+  box.hidden = cards.length < 2 && !state.filter
+  for (const [group, label, cls] of FILTERS) {
+    let chip = filterChips.get(group)
+    if (!chip) {
+      const btn = el('button', `filter-chip ${cls}`.trim())
+      btn.type = 'button'
+      btn.dataset.filter = group
+      const count = el('b', 'filter-count')
+      btn.append(...(cls ? [el('span', 'dot')] : []), el('span', '', label), count)
+      btn.addEventListener('click', () => setFilter(group === '' ? state.filter : group))
+      box.append(btn)
+      chip = { btn, count }
+      filterChips.set(group, chip)
+    }
+    const n = group === '' ? cards.length : cards.filter(s => groupOf(s) === group).length
+    if (chip.count.textContent !== String(n)) chip.count.textContent = String(n)
+    const isOn = (state.filter ?? '') === group
+    chip.btn.classList.toggle('on', isOn)
+    chip.btn.classList.toggle('none', n === 0 && !isOn)
+    chip.btn.setAttribute('aria-pressed', String(isOn))
+    chip.btn.title = group === '' ? 'Show every card' : isOn ? `Showing only what is ${label.toLowerCase()}. Click to show every card.` : `Show only the ${n === 1 ? 'session' : 'sessions'} ${group === 'attention' ? 'that need you' : group === 'working' ? 'at work' : 'that are done'}`
+  }
+}
 const renderNow = () => {
   const all = state.sessions
+  const everyCard = cardsAll()
   const sessions = shown()
-  if (state.mode === 'live') keepMulti(sessions.map(s => s.id))
+  if (state.mode === 'live') keepMulti(everyCard.map(s => s.id))
   const now = Date.now()
-  const live = sessions.filter(s => s.tone !== 'unknown').length
-  const count = tone => sessions.filter(s => s.tone === tone).length
-  const closedNeed = all.filter(s => s.tone === 'attention' && !sessions.includes(s)).length
+  const live = everyCard.filter(s => s.tone !== 'unknown').length
+  const count = tone => everyCard.filter(s => s.tone === tone).length
+  drawFilters(everyCard)
+  const closedNeed = all.filter(s => s.tone === 'attention' && !everyCard.includes(s)).length
   $('t-live').textContent = `${live} live`
   $('t-working').textContent = `${count('working') + count('shell')} working`
   $('t-ready').textContent = `${count('ready')} done`
@@ -4726,10 +4825,20 @@ const renderNow = () => {
     btn.classList.toggle('on', btn.dataset.tool === state.tool)
   }
   const isEmpty = !isGate && sessions.length === 0
+  // nothing in the state picked, while there are cards: the filters stay, with the way back
+  const isFiltered = isEmpty && everyCard.length > 0
   $('fleet').hidden = isGate || isEmpty
-  $('hero').hidden = isGate || isEmpty
+  $('hero').hidden = isGate || (isEmpty && !isFiltered)
+  $('hero-text').hidden = isFiltered
+  $('island').hidden = isFiltered
   $('panel').hidden = !(isGate || isEmpty)
-  if (isEmpty) {
+  if (isFiltered) {
+    $('panel-h').textContent = FILTERS.find(f => f[0] === state.filter)?.[3] ?? 'Nothing to show'
+    $('panel-p').textContent = `${everyCard.length === 1 ? 'Your one session is' : `Your ${everyCard.length} sessions are`} in another state. A card comes back here by itself when its state changes.`
+    $('panel-btn').hidden = false
+    $('panel-btn').textContent = 'Show all'
+    $('panel-btn').onclick = () => setFilter(state.filter)
+  } else if (isEmpty) {
     $('panel-h').textContent = all.length > 0 ? 'Every card is closed' : 'No sessions are running'
     $('panel-p').textContent = all.length > 0
       ? 'Your sessions are still running. Open one again from the list on the left.'
@@ -4965,6 +5074,11 @@ const buildReport = async () => {
   }
   lines.push(`Sessions shown: ${state.sessions.length}`, ...[...tally].map(([key, n]) => `- ${n} × ${key}`))
   lines.push(`What went wrong lately: ${problems.length === 0 ? 'nothing recorded' : ''}`, ...problems.slice(-25).map(q => `- ${q.at} v${q.v} ${q.kind}${q.n > 1 ? ` ×${q.n}` : ''}: ${q.what}${q.where ? ` [${q.where}]` : ''}`))
+  if (scans.length > 0) {
+    const took = scans.map(x => x.ms).sort((a, b) => a - b)
+    const last = scans[scans.length - 1]
+    lines.push(`Reading the sessions: ${took[Math.floor(took.length / 2)]} ms usually, ${took[took.length - 1]} ms at most, over the last ${scans.length} looks. The last ran ${last.runs} commands for ${last.sessions} sessions (${Object.entries(last.by).map(([cmd, n]) => `${n} ${cmd}`).join(', ') || 'none'}).`)
+  }
   // the last messages sent from here and what Claude Code's stream said of each; never the words of a message
   const sends = Object.entries(deliveries).flatMap(([id, list]) => list.map(d => ({ id, ...d }))).sort((a, b) => b.at - a.at).slice(0, 12)
   lines.push(`Last messages sent from here: ${sends.length === 0 ? 'none recorded' : ''}`, ...sends.map(d =>
@@ -4990,7 +5104,7 @@ $('crash-report').addEventListener('click', () => {
   $('report-go').focus()
 })
 
-const plainBrief = () => shown().map(s =>
+const plainBrief = () => cardsAll().map(s =>
   `${nameOf(s)} (${s.project}, ${LOOK[s.tone].label})\n- About: ${s.title || 'no title yet'}\n- Latest: ${s.last || 'nothing written yet'}`).join('\n\n')
 const showBrief = text => {
   $('brief-text').replaceChildren(...text.split('\n').filter(line => line.trim() !== '').map(line =>
@@ -5009,7 +5123,7 @@ const prepareBrief = async () => {
 }
 $('brief-go').addEventListener('click', async () => {
   if (brief.isBusy) return
-  if (shown().length === 0) {
+  if (cardsAll().length === 0) {
     $('brief-out').textContent = 'No session cards are open.'
     return
   }
@@ -5022,7 +5136,7 @@ $('brief-go').addEventListener('click', async () => {
     const ask = state.mode === 'live' && window.claude?.use ? await window.claude.use('sample').catch(() => null) : null
     if (ask) {
       const parts = []
-      for (const s of shown()) {
+      for (const s of cardsAll()) {
         let digest = ''
         try {
           const said = (await state.readThread(s.id, s.cwd)).entries.filter(f => f.who !== 'tool')
@@ -6287,6 +6401,9 @@ $('usage-btn').addEventListener('click', () => {
 document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#usage-pop, #usage-btn')) closeUsage() })
 setInterval(() => { if (!document.hidden) drawUsage() }, 30000)
 
+// the last looks at the sessions: how long each took and how many commands it ran
+const scans = []
+globalThis.fleetScans = scans
 const startLive = async desktop => {
   const { scan, thread, ops } = await makeLive(desktop)
   state.readThread = thread
@@ -6316,8 +6433,12 @@ const startLive = async desktop => {
     if (isScanning || document.hidden) return
     if (isForced !== true && !document.hasFocus() && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
     isScanning = true
+    const began = { at: performance.now(), runs: state.ops?.perf?.runs ?? 0, by: { ...(state.ops?.perf?.by ?? {}) } }
     try {
       state.sessions = shelveOld(withoutDismissed(await scan()))
+      const by = Object.entries(state.ops?.perf?.by ?? {}).map(([cmd, n]) => [cmd, n - (began.by[cmd] ?? 0)]).filter(([, n]) => n > 0)
+      scans.push({ ms: Math.round(performance.now() - began.at), runs: (state.ops?.perf?.runs ?? 0) - began.runs, sessions: state.sessions.length, by: Object.fromEntries(by) })
+      if (scans.length > 40) scans.shift()
       if (state.wanted && state.sessions.some(s => s.id === state.wanted)) {
         const id = state.wanted
         state.wanted = ''

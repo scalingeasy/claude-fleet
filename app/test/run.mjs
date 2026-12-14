@@ -129,11 +129,46 @@ const sample = async () => {
   const line = await page.evaluate(() => { const bg = document.querySelector('.cardwrap .card-bg:not([hidden])'); const time = bg.querySelector('.card-bg-time').getBoundingClientRect(); const card = bg.closest('.card').getBoundingClientRect(); return { text: bg.querySelector('.card-bg-text').textContent, time: bg.querySelector('.card-bg-time').textContent, isInside: time.right <= card.right && time.width > 0 } })
   check('sample: a card names what runs first and keeps the time in view', line.text === 'Agent: Review every place totals are rounded' && line.time === '3m · +1' && line.isInside, JSON.stringify(line))
 
-  // moving cards: drag the first card past the third, and it stays there
+  // cards go by state: what needs you, then what is working, then what is done; the list beside them the same
+  const statesNow = () => page.evaluate(() => [...document.querySelectorAll('.cardwrap')].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(w => w.className.match(/\b(warn|work|done)\b/)?.[0]))
+  const sideNow = () => page.evaluate(() => [...document.querySelectorAll('#side-list .side-row')].filter(li => li.offsetParent).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top).map(li => li.querySelector('.side-name').textContent))
+  check('sample: cards are ordered by state: needs you, working, done', JSON.stringify(await statesNow()) === JSON.stringify(['warn', 'work', 'work', 'done', 'done']), JSON.stringify(await statesNow()))
+  const cardNames = await page.evaluate(() => [...document.querySelectorAll('.cardwrap')].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(w => w.querySelector('.card-proj').textContent))
+  check('sample: the list on the left is in the same order', JSON.stringify(await sideNow()) === JSON.stringify(cardNames), `${JSON.stringify(await sideNow())} against ${JSON.stringify(cardNames)}`)
+  // the filter above the cards
+  const chips = await page.locator('#filters .filter-chip').allInnerTexts()
+  check('sample: above the cards, each state has a count', JSON.stringify(chips.map(c => c.replace(/\s+/g, ' ').trim())) === JSON.stringify(['All 5', 'Needs you 1', 'Working 2', 'Done 2']), JSON.stringify(chips))
+  await page.locator('.filter-chip[data-filter="working"]').click()
+  await sleep(700)
+  check('sample: Working shows only what is working, and the counts stay whole', JSON.stringify(await statesNow()) === JSON.stringify(['work', 'work']) && (await page.locator('.filter-chip[data-filter="ready"] .filter-count').innerText()) === '2' && (await page.locator('.filter-chip[data-filter="working"]').getAttribute('aria-pressed')) === 'true' && (await sideNow()).length === 5, JSON.stringify(await statesNow()))
+  check('sample: and the message box points at one of them', (await page.evaluate(() => document.querySelector('.cardwrap.col-on')?.className.includes('work'))) === true, await text('#to-name').catch(() => ''))
+  await page.locator('.filter-chip[data-filter="ready"]').click()
+  await sleep(700)
+  check('sample: Done shows only what is done', JSON.stringify(await statesNow()) === JSON.stringify(['done', 'done']), JSON.stringify(await statesNow()))
+  await page.locator('.filter-chip[data-filter="ready"]').click()
+  await sleep(700)
+  check('sample: a second click shows everything again', (await statesNow()).length === 5 && (await page.locator('.filter-chip[data-filter=""]').getAttribute('aria-pressed')) === 'true', JSON.stringify(await statesNow()))
+  // a row that is only Claude thinking, or words with no ending written, is still mid-turn when the record writes endings
+  const read = await page.evaluate(() => {
+    const row = (type, content, stop) => JSON.stringify({ parentUuid: 'x', isSidechain: false, type, timestamp: new Date().toISOString(), uuid: String(Math.random()), message: type === 'user' ? { role: 'user', content } : { role: 'assistant', model: 'm', content, ...(stop === undefined ? {} : { stop_reason: stop }) } })
+    const done = [row('user', 'first'), row('assistant', [{ type: 'text', text: 'Finished.' }], 'end_turn')]
+    const state = rows => globalThis.fleetParse(rows.join('\n') + '\n').state
+    return {
+      thinking: state([...done, row('user', 'second'), row('assistant', [{ type: 'thinking', thinking: 'hm' }], null)]),
+      wordsMidTurn: state([...done, row('user', 'second'), row('assistant', [{ type: 'text', text: 'Let me write that file.' }], null)]),
+      ended: state([...done, row('user', 'second'), row('assistant', [{ type: 'text', text: 'All done.' }], 'end_turn')]),
+      oldClaudeCode: state([row('user', 'first'), row('assistant', [{ type: 'text', text: 'Some words.' }])]),
+    }
+  })
+  check('sample: a long step is not read as done', read.thinking === 'busy' && read.wordsMidTurn === 'busy' && read.ended === 'idle' && read.oldClaudeCode === 'unsure', JSON.stringify(read))
+
+  // moving cards inside a state: drag the first working card past the second, and it stays there
   const namesNow = () => page.evaluate(() => [...document.querySelectorAll('.cardwrap')].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(w => w.querySelector('.card-proj').textContent))
   const start = await namesNow()
-  const boxOf = async i => page.locator('.cardwrap .card').nth(i).boundingBox()
-  const first = await boxOf(0)
+  // the card in place i as it shows, left to right (cards are placed by state, not in the order they were made)
+  const boxOf = async i => page.evaluate(n => { const card = [...document.querySelectorAll('.cardwrap')].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left)[n].querySelector('.card'); const b = card.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height } }, i)
+  const clickAt = async i => { const b = await boxOf(i); await page.mouse.click(b.x + b.width / 2, b.y + 60) }
+  const first = await boxOf(1)
   const third = await boxOf(2)
   const selectedBefore = await page.evaluate(() => document.querySelector('.cardwrap.col-on .card-proj').textContent)
   await page.mouse.move(first.x + first.width / 2, first.y + 60)
@@ -141,11 +176,11 @@ const sample = async () => {
   await page.mouse.down()
   for (let step = 1; step <= 24; step += 1) { await page.mouse.move(first.x + first.width / 2 + ((third.x - first.x) * step) / 24, first.y + 60 + step / 2); await sleep(16) }
   const mid = await page.evaluate(() => ({ lifted: document.querySelectorAll('.cardwrap[data-drag="me"]').length, shifted: [...document.querySelectorAll('.cardwrap')].filter(w => !w.dataset.drag && w.style.transform).length, cols: [...document.querySelectorAll('.cardwrap')].map(w => w.style.gridColumn).join() }))
-  check('sample: a dragged card lifts and two others slide aside', mid.lifted === 1 && mid.shifted === 2, `${JSON.stringify(mid)} pressed on ${under}`)
+  check('sample: a dragged card lifts and the other slides aside', mid.lifted === 1 && mid.shifted === 1, `${JSON.stringify(mid)} pressed on ${under}`)
   await page.mouse.up()
   await sleep(500)
   const moved = await namesNow()
-  check('sample: dropping it puts it third', moved[2] === start[0] && moved[0] === start[1] && moved[1] === start[2], moved.join(' | '))
+  check('sample: dropping it puts it there', moved[0] === start[0] && moved[2] === start[1] && moved[1] === start[2], moved.join(' | '))
   check('sample: nothing is left shifted after the drop', await page.evaluate(() => [...document.querySelectorAll('.cardwrap')].every(w => !w.style.transform && !w.dataset.drag) && !document.querySelector('.fleet.dragging, .fleet.settling')))
   check('sample: the drag did not count as a click', (await page.evaluate(() => document.querySelector('.cardwrap.col-on .card-proj').textContent)) === selectedBefore)
   check('sample: the order is remembered', (await page.evaluate(() => JSON.parse(localStorage.getItem('fleet-card-order') ?? '[]').length)) === moved.length)
@@ -154,7 +189,7 @@ const sample = async () => {
   await sleep(1200)
   check('sample: and it is the same after reopening', (await namesNow()).join() === moved.join(), (await namesNow()).join(' | '))
   // Esc puts a dragged card back
-  const again = await boxOf(0)
+  const again = await boxOf(1)
   await page.mouse.move(again.x + again.width / 2, again.y + 60)
   await page.mouse.down()
   for (let step = 1; step <= 12; step += 1) { await page.mouse.move(again.x + again.width / 2 + step * 30, again.y + 60); await sleep(16) }
@@ -162,12 +197,21 @@ const sample = async () => {
   await page.mouse.up()
   await sleep(500)
   check('sample: Esc puts a dragged card back', (await namesNow()).join() === moved.join())
+  // a card dragged out of its state goes back to it: the states stay in order
+  const lone = await boxOf(0)
+  const far = await boxOf(3)
+  await page.mouse.move(lone.x + lone.width / 2, lone.y + 60)
+  await page.mouse.down()
+  for (let step = 1; step <= 24; step += 1) { await page.mouse.move(lone.x + lone.width / 2 + ((far.x - lone.x) * step) / 24, lone.y + 60 + step / 2); await sleep(16) }
+  await page.mouse.up()
+  await sleep(700)
+  check('sample: a card dragged into another state goes back to its own', (await namesNow()).join() === moved.join() && JSON.stringify(await statesNow()) === JSON.stringify(['warn', 'work', 'work', 'done', 'done']), (await namesNow()).join(' | '))
   // and by keyboard
-  await page.locator('.cardwrap .card').nth(0).click()
+  await clickAt(1)
   await page.keyboard.press(`${mod}+Shift+ArrowRight`)
   await sleep(900)
   const nudged = await namesNow()
-  check('sample: the keyboard moves the selected card one place', nudged[1] === moved[0] && nudged[0] === moved[1], nudged.join(' | '))
+  check('sample: the keyboard moves the selected card one place', nudged[2] === moved[1] && nudged[1] === moved[2], nudged.join(' | '))
   await page.evaluate(() => localStorage.removeItem('fleet-card-order'))
   await page.reload()
   await page.waitForSelector('.cardwrap')
@@ -747,6 +791,11 @@ const live = async () => {
     const report = await until(async () => { const t = await page.locator('#report-text').innerText(); return t.includes('What went wrong') ? t : null }, 30000)
     check('live: the report carries versions, sessions and the failed send', Boolean(report) && report.includes(`App: ${version}`) && report.includes('stand-in for tests') && /send.*could not find this conversation/.test(report) && report.includes('cannot be reached') && report.includes('Sessions kept from earlier looks'), (report ?? '').slice(-400))
     check('live: the report holds no message text', Boolean(report) && !report.includes('Please check this picture') && !report.includes('carry on'))
+    // one look at the sessions shares one list of the computer's processes, however many sessions there are
+    await sleep(12000)
+    const looks = await page.evaluate(() => globalThis.fleetScans.slice(-4))
+    check('live: reading many sessions does not list the processes once for each', looks.length === 4 && looks.every(x => x.sessions >= 12 && (x.by.ps ?? 0) <= 8 && x.runs <= 20), JSON.stringify(looks))
+    check('live: the report says how long reading the sessions takes', /Reading the sessions: \d+ ms usually, \d+ ms at most/.test(report ?? ''), (report ?? '').split('\n').find(l => l.startsWith('Reading the sessions')) ?? 'not in the report')
     check('live: no page errors', errors.length === 0, errors.join(' // '))
     await browser.close()
   } finally {

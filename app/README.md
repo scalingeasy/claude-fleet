@@ -63,6 +63,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Slash commands | Yes: type `/` in the bar for the list Claude Code gives for that session's project, its own commands and the ones in your setup |
 | Writing to a session that is working | Yes. If its turn was started from the app, the message goes into that turn and Claude reads it at its next step. If it works in a window of its own that the app cannot type into, the message waits in the conversation, with Edit and Cancel, and is sent the moment the session has finished (the plugin has no equivalent) |
 | What Claude is doing right now | Yes: beside the working dots, in plain words, with how long |
+| Cards by state | Yes: cards and the list beside them are ordered needs you, working, done. Above the cards, All / Needs you / Working / Done show only that state, each with its count |
 | Modes | Yes: Manual, Accept edits, Plan, Auto or Don't ask, picked under the message box next to model and effort, and in New session. Left alone, a session keeps its own mode. Bypass permissions is not offered |
 | Plan usage | Yes: a meter at the top right for the 5-hour session and the week. Click it for what is left, when each resets, the week for one model, and extra usage. These are the numbers of `/usage` in Claude Code (the plugin has no equivalent) |
 | One message to several sessions, `/fleet all` | Not yet |
