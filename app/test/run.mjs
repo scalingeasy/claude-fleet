@@ -549,7 +549,7 @@ const live = async () => {
     // a session whose folder is gone says so before anything is typed
     fs.renameSync(path.join(home, 'work', 'shop'), path.join(home, 'work', 'shop-moved'))
     const blocked = await until(async () => (await page.locator('.cardwrap', { hasText: 'Fix the checkout rounding' }).innerText()).includes('Cannot be written to from here'), 30000)
-    check('live: a session whose folder is gone says so on its card', Boolean(blocked))
+    check('live: a session whose folder is gone says so on its card', Boolean(blocked), blocked ? '' : await page.evaluate(() => `cards: ${[...document.querySelectorAll('.cardwrap')].map(w => `${w.querySelector('.card-proj')?.textContent} (${w.className.replace('cardwrap', '').trim()})`).join(' | ')}; open: ${document.getElementById('sheet').hidden ? 'none' : document.getElementById('sheet-proj').textContent}; filter: ${document.querySelector('.filter-chip.on')?.dataset.filter ?? '?'}; side: ${[...document.querySelectorAll('.side-row')].map(r => r.innerText.replace(/\s+/g, ' ').slice(0, 50)).join(' | ')}; problems: ${(localStorage.getItem('fleet-problems') ?? '').slice(-300)}`))
     await page.keyboard.press('Escape')
     await sleep(600)
     await pick('Fix the checkout rounding')
