@@ -110,13 +110,26 @@ const sample = async () => {
   const warm = await ctxOn('Fix rounding in checkout totals')
   const coldCard = await ctxOn('Speed up the home feed')
   check('sample: a card says how big its conversation is', warm.text === '182k context' && !warm.cold && /about 182k tokens/.test(warm.tip), JSON.stringify(warm))
-  check('sample: a card whose cache expired says so', coldCard.text === '141k · cache expired' && coldCard.cold && /expired 1h \dm ago \(it lasts an hour after the last request\), so your next message sends all 141k again/.test(coldCard.tip), JSON.stringify(coldCard))
+  check('sample: a card whose cache expired says so', coldCard.text === '241k · cache expired' && coldCard.cold && /expired 1h \dm ago \(it lasts an hour after the last request\), so your next message sends all 241k again/.test(coldCard.tip), JSON.stringify(coldCard))
   await page.locator('.cardwrap', { hasText: 'Speed up the home feed' }).first().locator('.card').click()
   await sleep(300)
-  check('sample: under the message box, what the next message costs', (await text('#ctx-chip')) === 'Context 141k · cache expired: sends it all again', await text('#ctx-chip'))
+  check('sample: under the message box, what the next message costs', (await text('#ctx-chip')) === 'Context 241k · cache expired: sends it all again', await text('#ctx-chip'))
   await page.locator('.cardwrap', { hasText: 'Fix rounding in checkout totals' }).first().locator('.card').click()
   await sleep(300)
   check('sample: and for one at work, just its size', (await text('#ctx-chip')) === 'Context 182k', await text('#ctx-chip'))
+  // a big conversation offers a fresh start once it has finished; one at work does not
+  const freshOn = async name => page.locator('.cardwrap', { hasText: name }).first().locator('.fresh-btn').isVisible()
+  check('sample: a big finished conversation offers a fresh start, one at work does not', (await freshOn('Speed up the home feed')) && !(await freshOn('Fix rounding in checkout totals')), JSON.stringify([await freshOn('Speed up the home feed'), await freshOn('Fix rounding in checkout totals')]))
+  await page.locator('.cardwrap', { hasText: 'Speed up the home feed' }).first().locator('.fresh-btn').click()
+  await sleep(500)
+  const freshView = { title: await text('#tool-h'), about: await text('#fresh-p'), cost: await text('#fresh-cost') }
+  check('sample: the fresh start says what happens, what it costs, and the name it gives', freshView.title === 'Fresh start: Speed up the home feed' && /named "Speed up the home feed · part 2"/.test(freshView.about) && /one more turn on its 241k-token conversation, sent once at full price because its cache has expired/.test(freshView.cost), JSON.stringify(freshView))
+  await page.locator('#fresh-go').click()
+  await sleep(300)
+  check('sample: and in sample data it only says what it would do', /^In the installed app, Speed up the home feed now writes its handoff note/.test(await text('#fresh-out')), await text('#fresh-out'))
+  await page.locator('#tool-close').click()
+  await sleep(400)
+
   // where usage went: weighed by kind, one reply counted once, agents counted with their session
   const by = await page.evaluate(() => {
     const row = (file, id, input, cc, read, out, h1, m5) => ({ file, ts: '2026-01-01T00:00:00.000Z', model: 'claude-fable-5-2', id, input, cc, read, out, h1, m5 })
@@ -304,7 +317,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -590,7 +603,7 @@ const live = async () => {
     const jobLine = jobCard.locator('.card-bg')
     const bgLine = await until(async () => (await jobLine.isVisible()) && /In the background: Full app test suite · \d/.test(await jobLine.getAttribute('title')) && (await jobLine.innerText()).includes('Full app test suite'), 30000)
     check('live: work running in the background shows on its card', Boolean(bgLine), await jobText())
-    await jobCard.locator('[aria-label^="Open the full"]').click({ force: true })
+    await openTalk(jobCard)
     const bgSheet = await until(async () => { const t = await text('#m-bg'); return /running[\s\S]*Full app test suite[\s\S]*in the background · \d/i.test(t) && t.includes('npm run test:all') }, 20000)
     check('live: and in its conversation view', Boolean(bgSheet), await text('#m-bg'))
     await page.keyboard.press('Escape')
@@ -710,6 +723,32 @@ const live = async () => {
     await page.keyboard.press('Escape')
     await sleep(400)
 
+    // fresh start: the session writes a handoff note, and a new session in its folder starts from it, named as part 2
+    const atlasDir = transcript('handA', 'Map the atlas tiles', 'Drawing the first tiles.', 'atlas')
+    fs.appendFileSync(path.join(home, '.claude', 'projects', slug(atlasDir), `${ID.handA}.jsonl`), usageRow('handA', 'msg_h1', 10, [4, 2000, 198000, 0, 2000, 0], { folder: 'atlas' }) + '\n')
+    register('handA', idle(atlasDir), 'cli', 'atlas')
+    const atlasCard = page.locator('.cardwrap', { hasText: 'Map the atlas tiles' }).first()
+    const offered = await until(async () => ((await atlasCard.locator('.fresh-btn').isVisible().catch(() => false)) ? 'ok' : null), 30000)
+    check('live: a big conversation offers a fresh start on its card', Boolean(offered), await atlasCard.innerText().catch(() => 'no card'))
+    await atlasCard.locator('.fresh-btn').click()
+    await page.locator('#fresh-where button[data-where="fleet"]').click()
+    check('live: the fresh start names the next part', /named "Map the atlas tiles · part 2"/.test(await text('#fresh-p')) && /read from its warm cache/.test(await text('#fresh-cost')), `${await text('#fresh-p')} | ${await text('#fresh-cost')}`)
+    await page.locator('#fresh-go').click()
+    const askedNote = await until(() => logged().find(r => r.event === 'message' && r.id === ID.handA && String(r.text).startsWith('[Fleet: fresh start]')), 20000)
+    check('live: the session is asked for a handoff note', Boolean(askedNote), JSON.stringify(logged().filter(r => r.event === 'message').slice(-2).map(r => String(r.text).slice(0, 60))))
+    const partStart = await until(() => logged().find(r => r.event === 'message' && r.isResume === false && String(r.text).startsWith(`Continuing earlier work, part 2 of «Map the atlas tiles» (session ${ID.handA}).`)), 40000)
+    check('live: a new session starts in the same folder from the note', Boolean(partStart) && partStart.cwd === atlasDir && /STAND-IN HANDOFF for the work in atlas/.test(partStart.text) && partStart.model === 'claude-fable-5-2' && /The full record of the earlier session is at .*d8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8\.jsonl/.test(partStart.text), JSON.stringify(partStart ? { cwd: partStart.cwd, model: partStart.model, text: partStart.text.slice(0, 240) } : null))
+    const partTwo = await until(async () => { const names = await page.locator('.cardwrap .card-proj').allInnerTexts(); return names.includes('Map the atlas tiles · part 2') ? names : null }, 30000)
+    const partTwoCard = page.locator('.cardwrap', { hasText: 'Map the atlas tiles · part 2' }).first()
+    check('live: it is named as part 2, says what it continues, and the old card makes way', Boolean(partTwo) && !partTwo.includes('Map the atlas tiles') && /Continues part 1/.test(await partTwoCard.locator('.card-link').innerText().catch(() => '')), JSON.stringify(partTwo ?? await page.locator('.cardwrap .card-proj').allInnerTexts()))
+    const notes = fs.existsSync(path.join(home, '.claude', 'fleet', 'handoffs')) ? fs.readdirSync(path.join(home, '.claude', 'fleet', 'handoffs')) : []
+    check('live: the note is kept on this computer', notes.length === 1 && /map-the-atlas-tiles-part-2\.md$/.test(notes[0]) && fs.readFileSync(path.join(home, '.claude', 'fleet', 'handoffs', notes[0]), 'utf8').includes('STAND-IN HANDOFF'), JSON.stringify(notes))
+    await partTwoCard.locator('.card-link').click()
+    const back = await until(async () => ((await text('#sheet-title').catch(() => '')) !== '' && (await page.evaluate(() => !document.getElementById('sheet').hidden)) && /Continued in/.test(await text('#m-link-dt')) ? await text('#m-link') : null), 10000)
+    check('live: part 1 opens from it, and says where it was continued', back === 'Map the atlas tiles · part 2', back ?? await text('#m-link-dt').catch(() => ''))
+    await page.keyboard.press('Escape')
+    await sleep(600)
+
     // pictures Claude read are each one row of megabytes at the end of the record: the words before them still show
     const picsDir = transcript('pics', 'Review the draft screens I attached', 'Reading the three screens now.', 'screens')
     const picsFile = path.join(home, '.claude', 'projects', slug(picsDir), `${ID.pics}.jsonl`)
@@ -720,7 +759,7 @@ const live = async () => {
     // the card shows the last words, or the summary Claude wrote from them; with nothing read it has neither
     const picsOnCard = await until(async () => { const t = (await picsCard.count()) === 1 ? await picsCard.innerText() : ''; return (t.includes('Reading the three screens now.') || t.includes('A stand-in goal')) && !t.includes('No request read yet') ? 'ok' : null }, 30000)
     check('live: a card still shows the last words when pictures follow them', Boolean(picsOnCard), (await picsCard.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200))
-    await picsCard.locator('[aria-label^="Open the full"]').click({ force: true })
+    await openTalk(picsCard)
     const picsTalk = await until(async () => { const t = await text('#thread'); return t.includes('Review the draft screens I attached') && t.includes('Reading the three screens now.') ? t : null }, 20000)
     check('live: and so does its conversation', Boolean(picsTalk), (await text('#thread')).replace(/\s+/g, ' ').slice(0, 200))
     await page.keyboard.press('Escape')
@@ -734,7 +773,7 @@ const live = async () => {
     await ready()
     await send('TAKES-A-WHILE first job')
     await until(() => logged().find(r => r.event === 'message' && r.text === 'TAKES-A-WHILE first job'), 15000)
-    await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+    await openTalk(page.locator('.cardwrap', { hasText: 'tillwork' }).first())
     const liveNow = await until(async () => { const t = (await text('#thread .typing').catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Reading checkout\.ts/.test(t) ? t : null }, 12000)
     check('live: a working conversation says what Claude is doing', Boolean(liveNow), (await text('#thread .typing').catch(() => 'no dots')).replace(/\s+/g, ' '))
     // its turn runs from here, so a message written meanwhile goes into that same turn
@@ -797,7 +836,7 @@ const live = async () => {
     const ownLabel = await until(async () => { const t = (await page.locator('#pick-mode option').first().innerText()); return t === "Plan (session's mode)" ? t : null }, 15000)
     await send('carry on')
     await until(() => modeOf('carry on'), 15000)
-    await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+    await openTalk(page.locator('.cardwrap', { hasText: 'tillwork' }).first())
     const shownMode = await until(async () => ((await text('#m-mode')) === 'Plan' ? 'Plan' : null), 8000)
     check("live: left alone, a session keeps its own mode, which is shown", Boolean(ownLabel) && modeOf('carry on')?.mode === 'plan' && Boolean(shownMode), JSON.stringify([ownLabel, modeOf('carry on')?.mode, await text('#m-mode')]))
     await page.keyboard.press('Escape')
@@ -822,7 +861,7 @@ const live = async () => {
     await sleep(1200)
     await send('published')
     await until(() => ((fs.readFileSync(otherFile, 'utf8').match(/Stand-in reply to: published/g) ?? []).length === 2 ? 'ok' : null), 25000)
-    await page.locator('.cardwrap', { hasText: 'rollout' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
+    await openTalk(page.locator('.cardwrap', { hasText: 'rollout' }).first())
     const twice = await until(async () => { const notes = await page.locator('#thread li.you').evaluateAll(items => items.filter(li => li.innerText.includes('published')).map(li => li.innerText.replace(/\s+/g, ' '))); return notes.length === 2 && notes.every(n => /Sent from Fleet/.test(n) && !/without Claude writing a reply/.test(n)) ? notes : null }, 20000)
     const small = await page.evaluate(() => [...document.querySelectorAll('#thread li.you')].filter(li => li.innerText.includes('published')).map(li => ({ wide: Math.round(li.querySelector('.bubble').getBoundingClientRect().width), note: li.querySelector('.sent-how')?.textContent ?? '', isWarn: Boolean(li.querySelector('.sent-how.warn')), tip: li.querySelector('.sent-how')?.title ?? '' })))
     check('live: a one-word message is a small bubble with one quiet line under it', small.length === 2 && small.every(m => m.wide < 140 && m.note === 'Sent from Fleet' && !m.isWarn && /^Sent from Fleet at .+ as a separate turn\.$/.test(m.tip)), JSON.stringify(small))

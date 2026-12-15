@@ -66,6 +66,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Cards by state | Yes: cards and the list beside them are ordered needs you, working, done. Above the cards, All / Needs you / Working / Done show only that state, each with its count |
 | Modes | Yes: Manual, Accept edits, Plan, Auto or Don't ask, picked under the message box next to model and effort, and in New session. Left alone, a session keeps its own mode. Bypass permissions is not offered |
 | How big each conversation is | Yes: each card says its context size ("182k context"), and "cache expired" in amber when the next message would send the whole conversation again at full price. The same under the message box |
+| Fresh start | Yes: a big conversation's card has a Fresh start button. The session writes a handoff note, and a new session in the same folder starts from it (in Fleet, Terminal or VS Code), named as its next part ("… · part 2") and linked both ways. The note is kept in ~/.claude/fleet/handoffs |
 | Where usage went | Yes: in the usage panel, which sessions used the current 5-hour window and why, from the usage Claude Code saves with each reply (agents included). Fleet's own summaries are counted too |
 | Plan usage | Yes: a meter at the top right for the 5-hour session and the week. Click it for what is left, when each resets, the week for one model, and extra usage. These are the numbers of `/usage` in Claude Code (the plugin has no equivalent) |
 | One message to several sessions, `/fleet all` | Not yet |

@@ -124,6 +124,13 @@ const take = (got, text) => {
   if (text.includes('NEEDS-PERMISSION')) {
     pending = text
     out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
+  } else if (text.includes('[Fleet: fresh start]')) {
+    // asked for a handoff note: it writes one, long enough to carry the work on from
+    timer = setTimeout(() => {
+      const note = `HANDOFF NOTE\nGoal: STAND-IN HANDOFF for the work in ${process.cwd().split(/[\\/]/).pop()}: keep the tiles in the same grid and do not rename the files.\nDone: the first four tiles are drawn and checked against the source map; the colour table is fixed.\nIn progress: the fifth tile, half drawn.\nLeft: tiles six to nine, then the legend.\nErrors: the source map had a wrong scale once; it was fixed by reading the header.`
+      add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: note }] } })
+      result({ num_turns: 1, result: note })
+    }, 500)
   } else if (text.includes('TAKES-A-WHILE')) {
     // a turn with a step in it: Claude reads a file, and answers some seconds later
     add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_read1', name: 'Read', input: { file_path: `${process.cwd()}/src/checkout.ts` } }] } })

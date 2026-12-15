@@ -270,6 +270,16 @@ button, textarea { font: inherit; color: inherit; }
 .ctx-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font: 500 12px/1 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: help; }
 .ctx-chip.cold { border-color: color-mix(in srgb, var(--sun) 55%, transparent); }
 .ctx-chip[hidden] { display: none; }
+/* fresh start: a quiet button by the context size; amber when the conversation is very big or its cache expired */
+.fresh-btn { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; background: transparent; color: var(--ink); font: 600 11.5px/1.5 var(--font-ui); cursor: pointer; white-space: nowrap; transition: background .25s var(--ease), border-color .25s var(--ease); }
+.fresh-btn:hover { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 40%, transparent); }
+.fresh-btn.cold { color: var(--sun-ink); border-color: color-mix(in srgb, var(--sun) 60%, transparent); }
+.fresh-btn[hidden] { display: none; }
+.card-link { align-self: flex-start; max-width: 100%; margin-top: -6px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 12px/1.4 var(--font-ui); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.card-link:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
+.card-link:disabled { cursor: default; }
+.card-link::before { content: "↳ "; }
+.card-link[hidden] { display: none; }
 .card-app { margin-left: auto; display: flex; align-items: center; min-width: 0; }
 .card-branch { min-width: 0; margin-top: -4px; display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .card-branch .kind { margin-left: 4px; }
@@ -809,7 +819,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <div><dt>Branch</dt><dd id="m-branch"></dd></div>
     <div><dt>Session</dt><dd id="m-name"></dd></div>
     <div id="m-mode-row" hidden><dt>Mode</dt><dd id="m-mode"></dd></div>
-    <div id="m-ctx-row" hidden><dt>Context</dt><dd id="m-ctx"></dd></div>
+    <div id="m-ctx-row" hidden><dt>Context</dt><dd><span id="m-ctx"></span> <button class="fresh-btn" id="m-fresh" type="button">Fresh start</button></dd></div>
+    <div id="m-link-row" hidden><dt id="m-link-dt">Continues</dt><dd><button class="card-link" id="m-link" type="button"></button></dd></div>
     <div><dt>Runs in</dt><dd id="m-app"></dd></div>
     <div><dt>Open for</dt><dd id="m-open"></dd></div>
   </dl>
@@ -847,6 +858,19 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
       <div class="row"><button class="btn" type="submit" id="new-go">Start session</button><span class="result" id="new-out" aria-live="polite"></span></div>
     </form>
 
+    <div id="f-fresh" class="tool-part" hidden>
+      <p class="hint" id="fresh-p"></p>
+      <p class="hint" id="fresh-cost"></p>
+      <label id="fresh-where-label">Start the new session in</label>
+      <div class="seg pick" id="fresh-where" role="radiogroup" aria-labelledby="fresh-where-label">
+        <button type="button" role="radio" data-where="fleet">Claude Fleet</button>
+        <button type="button" role="radio" data-where="editor">VS Code</button>
+        <button type="button" role="radio" data-where="terminal">Terminal</button>
+      </div>
+      <p class="hint" id="fresh-where-hint"></p>
+      <div class="row"><button class="btn" type="button" id="fresh-go">Write the note and start</button><span class="result" id="fresh-out" aria-live="polite"></span></div>
+    </div>
+
     <div id="f-brief" class="tool-part" hidden>
       <p class="hint" id="brief-hint"></p>
       <div class="row">
@@ -881,6 +905,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <li><b>By state</b> cards, and the list on the left, are ordered by state: what needs you first, then what is working, then what is done. Above the cards, click Needs you, Working or Done to see only those; click it again, or All, to see everything. The card you are writing to stays in view even if its state changes.</li>
           <li><b>Modes</b> under the message box, next to model and effort, you pick the mode a message runs in: Manual (Claude asks before each change), Accept edits, Plan, Auto, or Don't ask. Left alone, a session keeps the mode it is already in, which is shown there and in the details above its conversation. New session has the same choice. A session in a terminal changes its own mode with Shift+Tab.</li>
           <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session. If its turn was started from here, the message goes straight in and Claude reads it at its next step, as when you type in Claude Code while it works. If it is working in a window of its own that Fleet cannot type into (VS Code, for one), the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
+          <li><b>Fresh start</b> when a conversation is big, its card has a Fresh start button (also beside Context in its conversation). The session writes a handoff note, and a new session in the same folder starts from that note and carries on, named as the next part: "Map the tiles · part 2". Each card says which part it continues or which carries it on, and the note is kept in ~/.claude/fleet/handoffs.</li>
           <li><b>Context</b> each card says how big its conversation is, as "182k context". Every message sends the whole conversation again: while its cache is warm (an hour after its last request, five minutes for agents) that is cheap, and once the cache has expired it is sent at full price and more. Then the card says "cache expired" in amber, and so does the line under the message box.</li>
           <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. Below them, "Where it went" shows which sessions used it since the 5-hour window began, and why, from what Claude Code saved on this computer. If you use two accounts on this computer, each is listed with its settings folder.</li>
           <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
@@ -2494,6 +2519,16 @@ exit 0
     }
     return { rows, sep }
   }
+  // A handoff note is kept on this computer, in this app's own folder, for the person and for the session that
+  // starts from it.
+  const saveHandoff = async (text, label) => {
+    const dir = `${fleetDir}${sep}handoffs`
+    await desktop.fs.mkdir(dir, { recursive: true })
+    const day = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+    const path = `${dir}${sep}${day}-${String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'session'}.md`
+    await desktop.fs.writeFile(path, text, 'utf8')
+    return path
+  }
   // Opens a terminal window that runs Claude Code's own sign-in.
   // Which editor a session's process belongs to, read from where its program lives.
   const editorOf = s => {
@@ -3132,7 +3167,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -3213,7 +3248,7 @@ const sampleSessions = () => {
   const contexts = {
     s1: { tokens: 182000, at: t - 20000, model: 'claude-fable-5-2', ttl: '1h' },
     s2: { tokens: 96000, at: t - m, model: 'claude-fable-5-2', ttl: '1h' },
-    s3: { tokens: 141000, at: t - 125 * m, model: 'claude-opus-5-5', ttl: '1h' },
+    s3: { tokens: 241000, at: t - 125 * m, model: 'claude-opus-5-5', ttl: '1h' },
     s4: { tokens: 28000, at: t - 3 * m, model: 'claude-sonnet-5-5', ttl: '5m' },
     s5: { tokens: 64000, at: t - 23 * m, model: 'claude-opus-5-5', ttl: '1h' },
   }
@@ -3888,8 +3923,27 @@ const keepAiName = (id, name) => {
   for (const old of keys.slice(0, Math.max(0, keys.length - 300))) delete aiNames[old]
   try { localStorage.setItem('fleet-ai-names', JSON.stringify(aiNames)) } catch { /* not kept */ }
 }
+// ---------- sessions that continue one another ----------
+// A fresh start names the new session after the one it continues: "Map the tiles · part 2". The first message
+// Fleet sends it says so, in a line of its own, so the link holds after a restart and wherever it was started;
+// one started here is known at once.
+const CONTINUES = /Continuing earlier work, part (\d+) of «([^»]{1,120})» \(session ([0-9a-fA-F-]{36})\)/
+const lineageKept = (() => { try { return JSON.parse(localStorage.getItem('fleet-lineage') ?? '{}') ?? {} } catch { return {} } })()
+const keepLineage = (id, line) => {
+  lineageKept[id] = line
+  try { localStorage.setItem('fleet-lineage', JSON.stringify(lineageKept)) } catch { /* known for this run only */ }
+}
+const lineageOf = s => {
+  if (!s) return null
+  if (lineageKept[s.id]) return lineageKept[s.id]
+  const m = CONTINUES.exec(s.firstAsk ?? '') ?? CONTINUES.exec(s.ask ?? '')
+  return m ? { part: Number(m[1]), base: m[2], fromId: m[3] } : null
+}
+const childOf = id => state.sessions.filter(x => lineageOf(x)?.fromId === id).sort((a, b) => b.startedAt - a.startedAt)[0] ?? null
 const nameOf = s => {
   if (ownNames[s.id]) return ownNames[s.id]
+  const line = lineageOf(s)
+  if (line) return `${line.base} · part ${line.part}`
   if (s.title && !isWeakName(s.title)) return s.title
   if (aiNames[s.id] && readPref('fleet-ai-summary') !== '0') return aiNames[s.id]
   if (s.firstAsk && !isWeakName(s.firstAsk)) return shortName(s.firstAsk)
@@ -4092,6 +4146,152 @@ const ctxTip = x => {
   return `${size} Its cache ${x.age === Infinity ? 'has expired' : `expired ${ago(x.age - x.ttl)} ago`} (it lasts ${x.kind === '1h' ? 'an hour' : 'five minutes'} after the last request), so your next message sends all ${fmtTok(x.tokens)} again and writes it to the cache, at more than the price of new input.`
 }
 const ctxShort = x => (!x ? '' : isCold(x) ? `${fmtTok(x.tokens)} · ${x.isOtherModel ? 'other model' : 'cache expired'}` : `${fmtTok(x.tokens)} context`)
+
+// ---------- fresh start ----------
+// A long conversation costs more with every step, because each step sends all of it again. A fresh start asks the
+// session for a handoff note (what was asked, what is done, what is left, and how), then starts a new session in the
+// same folder from that note, named as its next part, and carries on. The note is one more turn of the old session,
+// read from its cache when that is warm; the new session then works from a few thousand tokens instead of the
+// whole conversation.
+const FRESH_AT = 150000
+const HANDOFF_MARK = '[Fleet: fresh start]'
+const HANDOFF_ASK = `${HANDOFF_MARK} Write a handoff note for a new session that will carry on this work without this conversation. Write it for a capable engineer who has seen none of it, and be complete and specific:
+1. The goal, and my requirements and preferences, word for word where the wording matters.
+2. What is done: the files changed (with paths), the commands that matter, the decisions made and why.
+3. The exact state of whatever is in progress.
+4. What is left, in order.
+5. Errors met and how they were solved, and what was tried and did not work.
+6. Anything that must not be changed or redone, and any open questions.
+Do no more of the work now and run no tools: answer only with the note, and start it with the line "HANDOFF NOTE".`
+const fresh = { id: '', busy: new Set() }
+const nextPart = s => {
+  const line = lineageOf(s)
+  return line && !ownNames[s.id] ? { base: line.base, part: line.part + 1 } : { base: oneLine(nameOf(s), 80).replace(/[«»]/g, '') || s.project, part: 2 }
+}
+// why a fresh start cannot be made now, or ''
+const freshBlock = s => {
+  if (!s) return 'That session is no longer listed.'
+  if (state.mode !== 'live') return ''
+  if (s.tone === 'working' || s.tone === 'shell' || state.sending.has(s.id)) return `${s.project} is working. A fresh start can be made when it has finished.`
+  if (cannotReach(s)) return `Fleet cannot write to ${s.project} now, so it cannot ask it for a handoff note.`
+  if (s.blocked && routeOf(s) === 'turn') return `${s.project} cannot be written to from here: ${s.blocked}.`
+  if (!s.cwd) return 'Its folder is not known, so a new session cannot be started there.'
+  return ''
+}
+const openFresh = id => {
+  fresh.id = id
+  if (state.tool === 'fresh') prepareFresh()
+  else openTool('fresh')
+}
+const prepareFresh = () => {
+  const s = state.sessions.find(x => x.id === fresh.id)
+  const next = s ? nextPart(s) : { base: '', part: 2 }
+  const cx = ctxOf(s)
+  $('tool-h').textContent = s ? `Fresh start: ${nameOf(s)}` : 'Fresh start'
+  $('fresh-p').textContent = !s ? '' : `${nameOf(s)} writes a handoff note: what was asked, what is done, what is left, and how. Then a new session in ${s.project} starts from that note, named "${next.base} · part ${next.part}", and carries on. Both stay linked by name, and the note is kept on this computer.`
+  $('fresh-cost').textContent = !s ? '' : cx
+    ? `The note is one more turn on its ${fmtTok(cx.tokens)}-token conversation${cx.isWarm ? ', read from its warm cache, so it costs little' : ', sent once at full price because its cache has expired, as your next message would be anyway'}. The new session then starts from a few thousand tokens instead of ${fmtTok(cx.tokens)}, so each step it takes costs a fraction of what a step costs now.`
+    : 'The note is one more turn of this session. The new session then starts from the note alone, so each step it takes costs far less than a step on the whole conversation.'
+  const why = freshBlock(s)
+  const isBusy = s ? fresh.busy.has(s.id) : false
+  $('fresh-go').disabled = Boolean(why) || isBusy
+  if (!isBusy) $('fresh-out').textContent = why
+  const where = prefs.where()
+  for (const btn of $('fresh-where').children) {
+    btn.classList.toggle('on', btn.dataset.where === (fresh.where ?? where))
+    btn.setAttribute('aria-checked', String(btn.dataset.where === (fresh.where ?? where)))
+  }
+  $('fresh-where-hint').textContent = (fresh.where ?? where) === 'editor' ? 'VS Code opens with a short first message that points to the note; press Enter there to start it.'
+    : (fresh.where ?? where) === 'terminal' ? 'A Terminal window opens and the new session starts in it at once.'
+      : 'The new session runs here in Fleet: it asks you here for permissions, and you can open it in VS Code later from its past conversations.'
+}
+// Waits for the note: the session's reply to the handoff request, once its turn has ended.
+const waitForNote = async s => {
+  const ends = Date.now() + 20 * 60000
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  while (Date.now() < ends) {
+    const failed = (justSaid.get(s.id) ?? []).find(m => m.failed && String(m.text).startsWith(HANDOFF_MARK))
+    if (failed) return { ok: false, why: failed.failed }
+    const now = state.sessions.find(x => x.id === s.id) ?? s
+    const isBusy = now.tone === 'working' || state.sending.has(s.id)
+    const read = await state.readThread(s.id, s.cwd).catch(() => null)
+    const entries = read?.entries ?? []
+    const at = entries.map(e => e.who === 'you' && String(e.text).includes(HANDOFF_MARK)).lastIndexOf(true)
+    if (at >= 0 && !isBusy) {
+      const said = entries.slice(at + 1).filter(e => e.who === 'claude' && !e.isNote).map(e => String(e.text)).join('\n\n')
+      const from = said.indexOf('HANDOFF NOTE')
+      const note = (from >= 0 ? said.slice(from + 'HANDOFF NOTE'.length) : said).replace(/^[\s:*#-]+/, '').trim()
+      if (note.length >= 200) return { ok: true, note }
+      if (said.trim() !== '') return { ok: false, why: 'its answer was too short to carry the work on from' }
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000))
+  }
+  return { ok: false, why: 'it did not answer within 20 minutes' }
+}
+const freshStart = async (id, where) => {
+  const s = state.sessions.find(x => x.id === id)
+  const say = text => {
+    if (state.tool === 'fresh' && fresh.id === id) $('fresh-out').textContent = text
+    state.note = text
+    render()
+  }
+  if (!s || fresh.busy.has(id)) return
+  if (state.mode !== 'live') {
+    say(`In the installed app, ${nameOf(s)} now writes its handoff note, and a new session in ${s.project} starts from it.`)
+    return
+  }
+  const why = freshBlock(s)
+  if (why) { say(why); return }
+  fresh.busy.add(id)
+  if (state.tool === 'fresh') $('fresh-go').disabled = true
+  try {
+    const next = nextPart(s)
+    const label = `${next.base} · part ${next.part}`
+    say(`Asking ${nameOf(s)} for its handoff note. This takes as long as one of its turns…`)
+    deliver(s, HANDOFF_ASK, false)
+    const got = await waitForNote(s)
+    if (!got.ok) { say(`No fresh start: ${nameOf(s)} did not write its note (${got.why}).`); return }
+    say(`Starting ${label} from the note…`)
+    const notePath = await state.ops.saveHandoff(`# Handoff note: ${label}\n\nFrom session ${s.id} in ${s.cwd}, ${new Date().toLocaleString()}.\n\n${got.note}\n`, label)
+    const record = state.ops.recordPath(s.id, s.cwd)
+    const head = `Continuing earlier work, part ${next.part} of «${next.base}» (session ${s.id}).`
+    const message = `${head}\n\nThe earlier session wrote the handoff note below at its end, and this session starts from it instead of from that whole conversation. The note is also saved at ${notePath}. The full record of the earlier session is at ${record}; if a detail is missing from the note, search that record, which is long, rather than reading it whole.\n\n${got.note}\n\nCarry on from where it left off. First say in two or three lines what you understand the next step to be, then do it.`
+    const pick = { model: pickOf(s.id).model || s.model || '', effort: pickOf(s.id).effort || '', mode: pickOf(s.id).mode || (/^(acceptEdits|plan|auto|dontAsk)$/.test(s.permission ?? '') ? s.permission : '') }
+    if (where === 'editor') {
+      // VS Code takes the task through a link, so the long note goes by its file
+      const opened = await state.ops.startInEditor(s.cwd, `${head}\n\nRead the handoff note at ${notePath} first: it is what the earlier session wrote at its end. The full record of that session is at ${record}, if a detail is missing. Then carry on from where it left off.`)
+      say(opened.ok ? `${opened.text} When it starts, it shows here as ${label}.` : `No fresh start: ${opened.text}`)
+      return
+    }
+    if (where === 'terminal') {
+      const opened = await state.ops.startInTerminal(s.cwd, message, pick)
+      if (!opened.ok) { say(`No fresh start: ${opened.text}`); return }
+      say(`${label} started in a Terminal window from the note. It shows here in a few seconds.`)
+      closeCard(s.id)
+      if (state.tool === 'fresh') closeTool()
+      setTimeout(() => state.rescan?.(), 3000)
+      return
+    }
+    const made = await state.ops.startSession(s.cwd, message, (newId, request) => askApproval({ id: newId, project: s.project }, request), pick)
+    if (!made.ok) { say(`No fresh start: ${made.text}`); return }
+    keepLineage(made.id, { part: next.part, base: next.base, fromId: s.id })
+    state.sending.add(made.id)
+    state.wanted = made.id
+    made.first.then(sent => {
+      noteAuth(sent.ok, sent.text)
+      state.note = sent.ok ? `${label} finished its first turn.` : `${label} stopped: ${sent.text}`
+    }).finally(() => settleTurn(made.id))
+    closeCard(s.id)
+    say(`${label} started from the note and is working. ${nameOf(s)} stays in the list on the left.`)
+    if (state.tool === 'fresh') closeTool()
+    setTimeout(() => state.rescan?.(), 1500)
+  } catch (error) {
+    say(`No fresh start: ${error?.message ?? error}`)
+  } finally {
+    fresh.busy.delete(id)
+    if (state.tool === 'fresh' && fresh.id === id) prepareFresh()
+  }
+}
 
 // ---------- what each card says ----------
 // A card shows a summary of its session, not its last few lines: what was asked, what has been done, what
@@ -4538,6 +4738,16 @@ const renderSheet = now => {
   $('m-ctx').textContent = !cx ? '' : `${fmtTok(cx.tokens)} tokens · ${cx.isBusy ? 'in use' : cx.isWarm ? `cache warm for ${ago(cx.left)}` : cx.isOtherModel ? 'another model is picked: sends it all again' : `cache ${cx.age === Infinity ? 'expired' : `expired ${ago(cx.age - cx.ttl)} ago`}: the next message sends it all again`}`
   $('m-ctx').title = ctxTip(cx)
   $('m-ctx').classList.toggle('cold', isCold(cx))
+  $('m-fresh').hidden = !cx || cx.isBusy || fresh.busy.has(s.id)
+  $('m-fresh').classList.toggle('cold', Boolean(cx) && (isCold(cx) || cx.tokens >= 2 * FRESH_AT))
+  const line = lineageOf(s)
+  const parent = line ? state.sessions.find(x => x.id === line.fromId) : null
+  const child = childOf(s.id)
+  $('m-link-row').hidden = !child && !line
+  $('m-link-dt').textContent = child ? 'Continued in' : 'Continues'
+  $('m-link').textContent = child ? nameOf(child) : line ? (parent ? nameOf(parent) : `part ${line.part - 1}, no longer listed`) : ''
+  $('m-link').dataset.to = child?.id ?? parent?.id ?? ''
+  $('m-link').disabled = $('m-link').dataset.to === ''
   $('m-app').textContent = s.isBackground ? `a background session${s.bgName ? ` named ${s.bgName}` : ''}${s.tty ? `, attached in ${termName(s.termApp)}` : ', with no window attached'}` : s.app === 'this app' ? 'Claude Fleet (started here)' : state.sending.has(s.id) && s.app !== 'terminal' ? 'Claude Fleet (this turn runs from here)' : s.app === 'editor' ? editorName(s) : s.app === 'terminal' ? `${s.termApp ? termName(s.termApp) : 'a terminal'}${s.tty ? ` (${s.tty.replace('/dev/', '')})` : ''}` : s.app === 'desktop' ? 'Claude desktop app' : s.app || 'not known'
   $('m-open').textContent = ago(now - s.startedAt)
   const read = threadOf(s)
@@ -4833,10 +5043,21 @@ const makeCol = (s, index) => {
   const wait = el('div', 'card-wait')
   wait.hidden = true
   const ctx = el('span', 'card-ctx')
-  stateRow.append(el('span', 'dot'), stateWord, since, ctx, where)
+  const freshBtn = el('button', 'fresh-btn', 'Fresh start')
+  freshBtn.type = 'button'
+  freshBtn.hidden = true
+  freshBtn.addEventListener('click', e => { e.stopPropagation(); openFresh(s.id) })
+  freshBtn.addEventListener('pointerdown', e => e.stopPropagation())
+  freshBtn.addEventListener('keydown', e => e.stopPropagation())
+  stateRow.append(el('span', 'dot'), stateWord, since, ctx, freshBtn, where)
+  const link = el('button', 'card-link')
+  link.type = 'button'
+  link.hidden = true
+  link.addEventListener('click', e => { e.stopPropagation(); if (link.dataset.to) openSheet(link.dataset.to) })
+  link.addEventListener('pointerdown', e => e.stopPropagation())
   const branch = el('div', 'card-branch')
   const feed = el('ol', 'feed')
-  card.append(top, stateRow, branch, bg, wait, feed)
+  card.append(top, stateRow, link, branch, bg, wait, feed)
   wrap.append(card)
 
   card.addEventListener('pointerdown', e => armDrag(e, s.id))
@@ -4871,7 +5092,7 @@ const makeCol = (s, index) => {
     syncFlow()
   })
   $('fleet').append(wrap)
-  return { wrap, card, key, name, stateWord, since, ctx, where, branch, bg, bgText, bgTime, wait, feed, feedKey: null }
+  return { wrap, card, key, name, stateWord, since, ctx, freshBtn, link, where, branch, bg, bgText, bgTime, wait, feed, feedKey: null }
 }
 
 const setHero = (s, now) => {
@@ -4997,6 +5218,21 @@ const renderNow = () => {
     c.ctx.hidden = cxWords === ''
     c.ctx.classList.toggle('cold', isCold(cx))
     c.ctx.title = ctxTip(cx)
+    // a big conversation offers a fresh start, once it has finished
+    const isBig = Boolean(cx) && cx.tokens >= FRESH_AT
+    c.freshBtn.hidden = !isBig || cx.isBusy || fresh.busy.has(s.id)
+    c.freshBtn.classList.toggle('cold', isBig && (isCold(cx) || cx.tokens >= 2 * FRESH_AT))
+    c.freshBtn.title = isBig ? `Its conversation is ${fmtTok(cx.tokens)} tokens. Ask it for a handoff note and carry on in a new session from that note: each step then costs a fraction.` : ''
+    // the part before it, or the part after it
+    const line = lineageOf(s)
+    const parent = line ? state.sessions.find(x => x.id === line.fromId) : null
+    const child = childOf(s.id)
+    const linkWords = child ? `Continued in part ${lineageOf(child)?.part ?? ''}: ${nameOf(child)}` : line ? `Continues part ${line.part - 1}${parent ? '' : ', no longer listed'}` : ''
+    if (c.link.textContent !== linkWords) c.link.textContent = linkWords
+    c.link.hidden = linkWords === ''
+    c.link.dataset.to = child?.id ?? parent?.id ?? ''
+    c.link.disabled = c.link.dataset.to === ''
+    c.link.title = child ? 'Open the session that carries this work on' : parent ? `Open part ${line.part - 1}, the session this one carries on` : ''
     c.where.textContent = s.blocked && routeOf(s) === 'turn' ? `Cannot be written to from here: ${s.blocked}.` : ''
     c.where.classList.toggle('card-blocked', Boolean(s.blocked))
     const work = workOf(s)
@@ -5188,7 +5424,7 @@ const renderNow = () => {
 // ---------- tools: new session, brief, Slack and alerts ----------
 
 const tool = $('tool')
-const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Finding sessions', help: 'How it works' }
+const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Finding sessions', help: 'How it works', fresh: 'Fresh start' }
 const brief = { text: '', at: 0, isBusy: false }
 
 const closeTool = () => {
@@ -5215,6 +5451,7 @@ const openTool = kind => {
   if (kind === 'brief') prepareBrief()
   if (kind === 'slack') prepareSlack()
   if (kind === 'doctor') prepareDoctor()
+  if (kind === 'fresh') { fresh.where = undefined; prepareFresh() }
   render()
 }
 $('tools').addEventListener('click', e => {
@@ -5292,6 +5529,18 @@ $('f-new').addEventListener('submit', async e => {
   } finally {
     $('new-go').disabled = false
   }
+})
+$('m-fresh').addEventListener('click', () => { if (state.open) openFresh(state.open) })
+$('m-link').addEventListener('click', () => { const to = $('m-link').dataset.to; if (to) openSheet(to) })
+$('fresh-where').addEventListener('click', e => {
+  const where = e.target.closest('button')?.dataset.where
+  if (!where) return
+  fresh.where = where
+  prepareFresh()
+})
+$('fresh-go').addEventListener('click', () => {
+  const chosen = [...$('fresh-where').children].find(btn => btn.getAttribute('aria-checked') === 'true')?.dataset.where ?? prefs.where()
+  freshStart(fresh.id, chosen)
 })
 $('new-task').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('f-new').requestSubmit()
