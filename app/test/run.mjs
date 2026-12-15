@@ -82,7 +82,7 @@ const sample = async () => {
   check('sample: the top bar shows how much of the session and the week is used', /Session ?62%/.test(meter) && /Week ?31%/.test(meter), meter)
   await page.locator('#usage-btn').click()
   const panel = (await text('#usage-pop')).replace(/\s+/g, ' ')
-  check('sample: the usage panel lists each limit, what is left and when it resets', /Current session 62% used/.test(panel) && /38% left · resets .+, in 1h 1\dm/.test(panel) && /Current week \(all models\) 31% used 69% left · resets .+, in 3d [45]h/.test(panel) && /Current week \(Sonnet only\) 12% used/.test(panel) && /Max plan/.test(panel) && (await page.locator('#usage-pop .u-row').count()) === 3, panel)
+  check('sample: the usage panel lists each limit, what is left and when it resets', /Current session 62% used/.test(panel) && /38% left · resets .+, in 1h 1\dm/.test(panel) && /Current week \(all models\) 31% used 69% left · resets .+, in 3d [45]h/.test(panel) && /Current week \(Sonnet only\) 12% used/.test(panel) && /Max plan/.test(panel) && (await page.locator('#usage-pop .u-row:not(.u-spend)').count()) === 3, panel)
   // the panel rises into place: measure it once that has finished, however slow the machine
   await until(async () => ((await page.evaluate(() => document.getElementById('usage-pop').getAnimations().every(a => a.playState === 'finished'))) ? 'still' : null), 15000)
   const hang = await page.evaluate(() => { const b = document.getElementById('usage-btn').getBoundingClientRect(); const p = document.getElementById('usage-pop').getBoundingClientRect(); return { gap: Math.round(p.top - b.bottom), right: Math.round(p.right - b.right), inside: p.right <= innerWidth && p.left >= 0 } })
@@ -104,6 +104,38 @@ const sample = async () => {
   check('sample: New session offers the same modes', newModes[0] === 'Your default mode' && newModes.length === 6 && newModes.includes('Plan mode'), JSON.stringify(newModes))
   await page.keyboard.press('Escape')
   await sleep(400)
+
+  // how big each conversation is, and what the next message costs because of it
+  const ctxOn = async name => page.locator('.cardwrap', { hasText: name }).first().locator('.card-ctx').evaluate(e => ({ text: e.textContent, cold: e.classList.contains('cold'), tip: e.title }))
+  const warm = await ctxOn('Fix rounding in checkout totals')
+  const coldCard = await ctxOn('Speed up the home feed')
+  check('sample: a card says how big its conversation is', warm.text === '182k context' && !warm.cold && /about 182k tokens/.test(warm.tip), JSON.stringify(warm))
+  check('sample: a card whose cache expired says so', coldCard.text === '141k · cache expired' && coldCard.cold && /expired 1h \dm ago \(it lasts an hour after the last request\), so your next message sends all 141k again/.test(coldCard.tip), JSON.stringify(coldCard))
+  await page.locator('.cardwrap', { hasText: 'Speed up the home feed' }).first().locator('.card').click()
+  await sleep(300)
+  check('sample: under the message box, what the next message costs', (await text('#ctx-chip')) === 'Context 141k · cache expired: sends it all again', await text('#ctx-chip'))
+  await page.locator('.cardwrap', { hasText: 'Fix rounding in checkout totals' }).first().locator('.card').click()
+  await sleep(300)
+  check('sample: and for one at work, just its size', (await text('#ctx-chip')) === 'Context 182k', await text('#ctx-chip'))
+  // where usage went: weighed by kind, one reply counted once, agents counted with their session
+  const by = await page.evaluate(() => {
+    const row = (file, id, input, cc, read, out, h1, m5) => ({ file, ts: '2026-01-01T00:00:00.000Z', model: 'claude-fable-5-2', id, input, cc, read, out, h1, m5 })
+    const got = globalThis.fleetSpendBy({ sep: '/', rows: [
+      row('/h/.claude/projects/-w-a/aaa.jsonl', 'm1', 5, 180000, 0, 300, 180000, 0),
+      row('/h/.claude/projects/-w-a/aaa.jsonl', 'm1', 5, 180000, 0, 900, 180000, 0),
+      row('/h/.claude/projects/-w-a/aaa/subagents/agent-x.jsonl', 'm9', 2, 20000, 50000, 100, 0, 20000),
+      row('/h/.claude/projects/-w-b/bbb.jsonl', 'n1', 10, 30000, 60000, 400, 30000, 0),
+      row('/h/.claude/projects/-w-b/bbb.jsonl', 'n2', 0, 0, 0, 0, 0, 0),
+    ] }, [{ at: 1, model: 'claude-sonnet-5-5', input: 1200, cc: 0, read: 0, out: 80, h1: 0, m5: 0 }])
+    return { list: got.list.map(g => [g.key, g.requests, Math.round(g.weight), Math.round(g.agentWeight), g.bigWrites]), total: Math.round(got.total), write: Math.round(got.kinds.write) }
+  })
+  check('sample: usage is weighed by kind, a reply counts once, and agents count with their session', JSON.stringify(by.list) === JSON.stringify([['aaa', 2, 395007, 30502, 1], ['bbb', 1, 68010, 0, 0], ['fleet', 1, 1600, 0, 0]]) && by.total === 464617 && by.write === 445000, JSON.stringify(by))
+  await page.locator('#usage-btn').click()
+  const spent = await until(async () => { const t = (await page.locator('#usage-pop').innerText()).replace(/\s+/g, ' '); return /Where it went/i.test(t) && /Most of it, \d+%, went to re-reading conversations from the cache/.test(t) ? t : null }, 5000)
+  const spendNames = await page.locator('#usage-pop .u-spend .u-title').allInnerTexts()
+  check('sample: the usage panel says where it went, and why, biggest first', Boolean(spent) && JSON.stringify(spendNames) === JSON.stringify(['Fix rounding in checkout totals', 'Add PDF export for invoices', 'Backfill March orders']) && /agents 11%/.test(spent ?? ''), `${JSON.stringify(spendNames)} ${(spent ?? '').slice(0, 300)}`)
+  await page.keyboard.press('Escape')
+  await sleep(300)
 
   // a conversation: what Claude is doing shows beside the dots, and your own message is a small bubble
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
@@ -272,7 +304,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -627,11 +659,56 @@ const live = async () => {
     const livePanel = (await text('#usage-pop')).replace(/\s+/g, ' ')
     check('live: the panel lists the session, the week, one model at its limit and extra usage',
       /Current session 41% used/.test(livePanel) && /59% left · resets/.test(livePanel) && /Current week \(all models\) 87% used/.test(livePanel) && /Current week \(Sonnet only\) 5% used/.test(livePanel)
-      && /Current week \(Fable\) Limit reached/.test(livePanel) && /Extra usage \$12\.40 of \$50\.00/.test(livePanel) && /\$37\.60 left this month/.test(livePanel) && /Max plan/.test(livePanel) && (await page.locator('#usage-pop .u-who').count()) === 0, livePanel)
+      && /Current week \(Fable\) Limit reached/.test(livePanel) && /Extra usage \$12\.40 of \$50\.00/.test(livePanel) && /\$37\.60 left this month/.test(livePanel) && /Max plan/.test(livePanel) && (await page.locator('#usage-pop .u-who:not(.u-spend-head)').count()) === 0, livePanel)
     await page.keyboard.press('Escape')
     const usageReads = logged().filter(row => row.event === 'usage')
-    check('live: two settings folders on one account are shown as one plan, not twice', usageReads.some(row => row.config === '') && usageReads.some(row => /elsewhere$/.test(row.config)) && (await page.locator('#usage-pop .u-who').count()) === 0 && /Max plan/.test(livePanel) && (livePanel.match(/Current session/g) ?? []).length === 1, `folders asked: ${[...new Set(usageReads.map(row => row.config || '~/.claude'))].join(', ')}`)
+    check('live: two settings folders on one account are shown as one plan, not twice', usageReads.some(row => row.config === '') && usageReads.some(row => /elsewhere$/.test(row.config)) && (await page.locator('#usage-pop .u-who:not(.u-spend-head)').count()) === 0 && /Max plan/.test(livePanel) && (livePanel.match(/Current session/g) ?? []).length === 1, `folders asked: ${[...new Set(usageReads.map(row => row.config || '~/.claude'))].join(', ')}`)
     check('live: usage is read without sending any message', usageReads.length >= 1 && !logged().some(row => row.event === 'message' && /usage/i.test(row.text ?? '')), `${usageReads.length} read(s)`)
+
+    // what sessions used: read from the replies Claude Code saved, with their usage, agents' records included
+    const ago = mins => new Date(Date.now() - mins * 60000).toISOString()
+    const usageRow = (name, msg, mins, u, extra = {}) => JSON.stringify({ parentUuid: 'p', isSidechain: false, message: { id: msg, type: 'message', role: 'assistant', model: 'claude-fable-5-2', content: [{ type: 'text', text: extra.text ?? 'Working on it.' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: u[0], cache_creation_input_tokens: u[1], cache_read_input_tokens: u[2], output_tokens: u[3], output_tokens_details: { thinking_tokens: 0 }, cache_creation: { ephemeral_1h_input_tokens: u[4] ?? 0, ephemeral_5m_input_tokens: u[5] ?? 0 }, iterations: [] } }, type: 'assistant', uuid: `${msg}-${mins}`, timestamp: ago(mins), cwd: path.join(home, 'work', extra.folder ?? 'ledger'), sessionId: ID[name] })
+    const ledgerDir = transcript('spendA', 'Reconcile the ledger exports', 'Reading the exports.', 'ledger')
+    const ledgerFile = path.join(home, '.claude', 'projects', slug(ledgerDir), `${ID.spendA}.jsonl`)
+    fs.appendFileSync(ledgerFile, [
+      usageRow('spendA', 'msg_old', 240, [9999999, 0, 0, 0]),
+      JSON.stringify({ parentUuid: 'p', isSidechain: false, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'x'.repeat(2000000) }] }, uuid: 'big', timestamp: ago(42) }),
+      usageRow('spendA', 'msg_1', 40, [5, 180000, 0, 300, 180000, 0], { text: 'a "usage":{"input_tokens":777} and "timestamp":"2099-01-01T00:00:00.000Z" in its words' }),
+      usageRow('spendA', 'msg_1', 40, [5, 180000, 0, 900, 180000, 0]),
+      usageRow('spendA', 'msg_2', 30, [3, 1000, 181000, 0, 1000, 0]),
+    ].join('\n') + '\n')
+    const agentDir = path.join(home, '.claude', 'projects', slug(ledgerDir), ID.spendA, 'subagents')
+    fs.mkdirSync(agentDir, { recursive: true })
+    fs.writeFileSync(path.join(agentDir, 'agent-t1.jsonl'), usageRow('spendA', 'msg_9', 25, [2, 20000, 50000, 100, 0, 20000]) + '\n')
+    register('spendA', idle(ledgerDir), 'cli', 'ledger')
+    const pebbleDir = transcript('spendB', 'Polish the pebble icons', 'Polishing them.', 'pebble')
+    fs.appendFileSync(path.join(home, '.claude', 'projects', slug(pebbleDir), `${ID.spendB}.jsonl`), usageRow('spendB', 'msg_b1', 125, [10, 30000, 600000, 400, 30000, 0], { folder: 'pebble' }) + '\n')
+    register('spendB', idle(pebbleDir), 'cli', 'pebble')
+    const liveCtx = async name => page.locator('.cardwrap', { hasText: name }).first().locator('.card-ctx').evaluate(e => ({ text: e.textContent, cold: e.classList.contains('cold') })).catch(() => null)
+    const ledgerCtx = await until(async () => { const c = await liveCtx('Reconcile the ledger exports'); return c?.text === '182k context' && !c.cold ? c : null }, 30000)
+    check('live: a card says how big its conversation is, from what Claude Code saved', Boolean(ledgerCtx), JSON.stringify(await liveCtx('Reconcile the ledger exports')))
+    const pebbleCtx = await until(async () => { const c = await liveCtx('Polish the pebble icons'); return c?.text === '630k · cache expired' && c.cold ? c : null }, 30000)
+    check('live: one last used two hours ago says its cache expired', Boolean(pebbleCtx), JSON.stringify(await liveCtx('Polish the pebble icons')))
+    await page.locator('.cardwrap', { hasText: 'Polish the pebble icons' }).first().locator('.card').click()
+    const chip = await until(async () => ((await text('#ctx-chip')) === 'Context 630k · cache expired: sends it all again' ? 'ok' : null), 5000)
+    check('live: and the message box says the next message sends it all again', Boolean(chip), await text('#ctx-chip'))
+    await page.locator('#usage-btn').click()
+    // read again now: the panel was opened a moment ago, before these records were written
+    await page.locator('#usage-again').click().catch(() => {})
+    const spendText = async () => (await page.locator('#usage-pop').innerText()).replace(/\s+/g, ' ')
+    const wentWhere = await until(async () => ((await page.locator('#usage-pop .u-spend').count()) >= 2 ? spendText() : null), 30000)
+    const titles = await page.locator('#usage-pop .u-spend .u-title').allInnerTexts()
+    const subs = await page.locator('#usage-pop .u-spend .u-sub').allInnerTexts()
+    check('live: the usage panel says which sessions used it, biggest first', titles[0] === 'Reconcile the ledger exports' && titles[1] === 'Polish the pebble icons', JSON.stringify(titles))
+    check('live: a reply saved in parts counts once, an agent counts with its session, and older work is left out', /^Fable 5\.2 · 3 requests · re-read 231k · cache writes 201k · new 10 · Claude wrote 1k$/.test(subs[0] ?? ''), subs[0] ?? '')
+    check('live: and it says why, in plain words', /Most of it, \d+%, went to writing conversations into the cache/.test(wentWhere ?? '') && /Once, a session sent more than 50k tokens to the cache in one go, 180k in all/.test(wentWhere ?? ''), (wentWhere ?? '').slice(0, 500))
+    // Fleet's own summaries: one small run each, saved nowhere, and counted
+    const asks = logged().filter(row => row.event === 'ask' && row.isSummary)
+    const lean = asks.length > 0 && asks.every(row => { const a = row.args; return a[a.indexOf('--tools') + 1] === '' && a.includes('--no-session-persistence') && a.includes('--strict-mcp-config') && a[a.indexOf('--output-format') + 1] === 'json' && a.includes('--system-prompt') && row.quiet === '1' })
+    check("live: Fleet's card summaries run small: no tools, no MCP servers, nothing saved, no title", lean, JSON.stringify(asks.slice(-1)))
+    check("live: and what they used is counted under Fleet itself", titles.includes('Fleet itself: card summaries and the brief'), JSON.stringify(titles))
+    await page.keyboard.press('Escape')
+    await sleep(400)
 
     // pictures Claude read are each one row of megabytes at the end of the record: the words before them still show
     const picsDir = transcript('pics', 'Review the draft screens I attached', 'Reading the three screens now.', 'screens')

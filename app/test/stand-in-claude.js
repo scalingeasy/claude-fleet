@@ -29,7 +29,16 @@ const add = row => {
 const out = message => process.stdout.write(`${JSON.stringify(message)}\n`)
 
 if (args.includes('--help')) {
-  // the part of the help this app reads: which modes there are
+  // the parts of the help this app reads: the options that make a short run small, and which modes there are
+  console.log([
+    '  --output-format <format>              Output format (only works with --print)',
+    '  --tools <tools...>                    Built-in tools to make available',
+    '  --strict-mcp-config                   Only use MCP servers from --mcp-config',
+    '  --disable-slash-commands              Disable all skills and commands',
+    "  --no-session-persistence              Don't save sessions to disk",
+    '  --effort <level>                      Effort level for the current session',
+    '  --system-prompt <prompt>              System prompt to use for the session',
+  ].join('\n'))
   console.log('  --permission-mode <mode>              Permission mode to use for the session\n                                        (choices: "acceptEdits", "auto",\n                                        "bypassPermissions", "manual",\n                                        "dontAsk", "plan")')
   process.exit(0)
 }
@@ -48,8 +57,13 @@ if (!args.includes('stream-json')) {
   let asked = ''
   process.stdin.on('data', chunk => { asked += chunk })
   process.stdin.on('end', () => {
-    if (!asked.includes('Write a summary')) console.log('{}')
-    else console.log(`${asked.includes('NAME-ME') ? 'Name: "Spring sale banner plan."\n' : ''}Goal: A stand-in goal.\nDone: A stand-in account of progress.\nNext: Nothing waits.`)
+    const isSummary = asked.includes('Write a summary')
+    const text = !isSummary ? '{}' : `${asked.includes('NAME-ME') ? 'Name: "Spring sale banner plan."\n' : ''}Goal: A stand-in goal.\nDone: A stand-in account of progress.\nNext: Nothing waits.`
+    log({ event: 'ask', args, isSummary, quiet: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC ?? '' })
+    // asked for JSON, it answers as Claude Code does: the text, and what the run used
+    if (args[args.indexOf('--output-format') + 1] === 'json') {
+      console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text, usage: { input_tokens: 1200, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 80 }, modelUsage: { 'claude-sonnet-5-5': { inputTokens: 1200, outputTokens: 80 } } }))
+    } else console.log(text)
     process.exit(0)
   })
   return

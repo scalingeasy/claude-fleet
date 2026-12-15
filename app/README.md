@@ -65,6 +65,8 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | What Claude is doing right now | Yes: beside the working dots, in plain words, with how long |
 | Cards by state | Yes: cards and the list beside them are ordered needs you, working, done. Above the cards, All / Needs you / Working / Done show only that state, each with its count |
 | Modes | Yes: Manual, Accept edits, Plan, Auto or Don't ask, picked under the message box next to model and effort, and in New session. Left alone, a session keeps its own mode. Bypass permissions is not offered |
+| How big each conversation is | Yes: each card says its context size ("182k context"), and "cache expired" in amber when the next message would send the whole conversation again at full price. The same under the message box |
+| Where usage went | Yes: in the usage panel, which sessions used the current 5-hour window and why, from the usage Claude Code saves with each reply (agents included). Fleet's own summaries are counted too |
 | Plan usage | Yes: a meter at the top right for the 5-hour session and the week. Click it for what is left, when each resets, the week for one model, and extra usage. These are the numbers of `/usage` in Claude Code (the plugin has no equivalent) |
 | One message to several sessions, `/fleet all` | Not yet |
 | Check-ins (`/fleet status`) | Not yet |
@@ -106,6 +108,7 @@ System, Light, Dark and Night Watch (black and yellow, with searchlights sweepin
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
 - Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude -p` over its stream to start a session or send a message to one, `osascript` or `tmux` to type into a terminal session, and `open` for the sign-in window.
+- Card summaries and the brief are one small `claude -p` run each: no tools, no MCP servers, a short system prompt, low effort, nothing saved, no title request (about 1,500 tokens instead of about 25,000). What each used is counted under "Fleet itself" in the usage panel.
 - Plan usage is asked of Claude Code itself: `claude -p` is started, sent the `get_usage` request that its own `/usage` screen is built on, and closed. No prompt is sent, so nothing is spent and nothing is saved, and the app never sees your sign-in. It is read every 3 minutes while a session is working, otherwise every 10.
 - Writing the brief runs `claude -p` once, which sends the recent part of each conversation to Claude through your Claude Code account.
 
