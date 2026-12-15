@@ -408,10 +408,15 @@ const live = async () => {
     const send = async words => { await page.fill('#prompt', words); await page.keyboard.press('Enter') }
     // Opens a card's conversation and waits until it is open. Cards move as their state changes, so a double-click
     // can land on two different cards; the card's own button does not have that problem.
-    const openTalk = async card => {
+    // With a name, it also makes sure that conversation is the one that opened, and tries again if a card moved
+    // under the click.
+    const openTalk = async (card, name = '') => {
       for (let turn = 0; turn < 3; turn += 1) {
         await card.locator('[aria-label^="Open the full"]').first().click({ force: true }).catch(() => {})
-        if (await until(async () => ((await page.evaluate(() => !document.getElementById('sheet').hidden)) ? 'open' : null), 4000)) return
+        if (!(await until(async () => ((await page.evaluate(() => !document.getElementById('sheet').hidden)) ? 'open' : null), 4000))) continue
+        if (!name || (await page.evaluate(() => document.getElementById('sheet-proj')?.textContent ?? '')).includes(name)) return
+        await page.keyboard.press('Escape')
+        await until(async () => ((await page.evaluate(() => document.getElementById('sheet').hidden)) ? 'gone' : null), 4000)
       }
     }
     // a session that can take a message now: the box is open and the session is not at work (a message written
@@ -522,10 +527,10 @@ const live = async () => {
     await send('FAIL-TURN and carry on')
     const why = await until(async () => { const note = await text('#bar-note'); return /could not take the message/.test(note) ? note : null }, 10000)
     check('live: a refused turn says why, once', Boolean(why) && /could not find this conversation, although its file is there/.test(why) && (why.match(/could not find/g) ?? []).length === 1, why)
-    await openTalk(page.locator('.cardwrap', { hasText: 'Tidy the install guide' }).first())
+    await openTalk(page.locator('.cardwrap', { hasText: 'Tidy the install guide' }).first(), 'Tidy the install guide')
     const fresh = page.locator('.fail-row button', { hasText: 'Start a new session with it' })
     const hasFresh = await until(() => fresh.isVisible(), 6000)
-    check('live: the failed message offers a new session', Boolean(hasFresh))
+    check('live: the failed message offers a new session', Boolean(hasFresh), hasFresh ? '' : await page.evaluate(() => `open ${document.getElementById('sheet-proj')?.textContent}; thread: ${document.getElementById('thread').innerText.replace(/\s+/g, ' ').slice(-240)}; problems: ${localStorage.getItem('fleet-problems')?.slice(-400)}`))
     if (hasFresh) await fresh.click()
     const started = await until(() => logged().find(r => r.event === 'message' && r.isResume === false), 10000)
     check('live: the new session starts in the same folder with that message', Boolean(started) && started.cwd === path.join(home, 'work', 'docs') && started.text.includes('FAIL-TURN and carry on'), JSON.stringify(started ?? null))

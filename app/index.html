@@ -5050,10 +5050,13 @@ const timeFormat = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-dig
 const dayFormat = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' })
 const dayYearFormat = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' })
 const fullFormat = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'medium' })
-const clock = ms => timeFormat.format(ms)
+// a time that cannot be read gives no words, never an error (a formatter throws where toLocaleString said "Invalid Date")
+const asDate = ms => { const when = new Date(ms); return Number.isNaN(when.getTime()) ? null : when }
+const clock = ms => { const when = asDate(ms); return when ? timeFormat.format(when) : '' }
 // When a message was written: the time for today's, the date as well for older ones.
 const stamp = ms => {
-  const when = new Date(ms)
+  const when = asDate(ms)
+  if (!when) return ''
   const today = new Date()
   const isToday = when.getDate() === today.getDate() && when.getMonth() === today.getMonth() && when.getFullYear() === today.getFullYear()
   return isToday ? clock(ms) : `${(when.getFullYear() === today.getFullYear() ? dayFormat : dayYearFormat).format(when)}, ${clock(ms)}`
@@ -5228,7 +5231,7 @@ const renderSheet = now => {
     if ((f.who === 'you' || f.who === 'claude') && f.at > 0) {
       const time = el('time', 'msg-time', stamp(f.at))
       time.dateTime = new Date(f.at).toISOString()
-      time.title = fullFormat.format(f.at)
+      time.title = asDate(f.at) ? fullFormat.format(asDate(f.at)) : ''
       meta.append(time)
     }
     if (how) {
