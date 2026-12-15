@@ -744,17 +744,39 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .report-text:empty { display: none; }
 .card-blocked { color: var(--sun-ink); font-size: 12.5px; }
 
-/* ---------- Paper and Ink: the flat look ----------
+/* ---------- The Paper theme (data-look="flat"), with Sand and Ink, its own colours ----------
+   Every colour works with both themes: Sand and Ink bring a sky of their own to the Original theme, and the Paper theme
+   works out its panels, pills and main button from any other colour's own. Below, the Paper theme itself:
    Warm paper and ink, like a drafting table: flat surfaces with hairline borders, one monospaced face, pastel pills
    outlined in ink, and a green main button that sits on a hard ink shadow and presses into the page. No sky, no blur,
    no glow. Only a session at work moves, by transform and fade. Every colour comes from the tokens below; labels are in
    sentence case; one ease-out curve; the empty state is a line drawing (strokes only, one bright mark, no words). */
 :root[data-theme="paper"] {
-  --bg: #F4EBE0; --panel: #F9F2E8; --raised: #FBF7F1; --sunk: #EFE6DA;
-  --surface: rgb(52 48 43 / .05); --surface-on: rgb(52 48 43 / .085);
-  --ink: #1D1B18; --ink-2: #34302B; --muted: #6E655A; --line: #DDD3C5; --line-2: #C6BBAC;
-  --edge: rgb(255 255 255 / .8); --shade: rgb(80 60 35 / .45);
+  --bg: #F4EBE0; --surface: rgb(255 252 246 / .5); --surface-on: rgb(255 252 246 / .82);
+  --ink: #1D1B18; --muted: #6E655A; --line: #DDD3C5; --edge: rgb(255 255 255 / .8); --shade: rgb(80 60 35 / .45);
   --sun: #E3AE3C; --sun-ink: #8A5A00; --on-sun: #1D1B18; --live: #3E9A55; --work: #7457CC; --off: #A79E92; --hot: #C2412F;
+  --sky-1: 236 214 178; --sky-2: 207 227 178; --sky-3: 231 221 245; --sky-4: 227 174 60; --mote: 52 48 43;
+  --silk-1: 150 112 62; --silk-2: 116 87 204; --silk-3: 62 154 85; --grain: .08; --vignette: rgb(80 60 35 / .1);
+  color-scheme: light;
+}
+:root[data-theme="ink"] {
+  --bg: #0B0C11; --surface: rgb(242 243 245 / .05); --surface-on: rgb(242 243 245 / .09);
+  --ink: #F2F3F5; --muted: #9A9DA8; --line: #23262D; --edge: rgb(255 255 255 / .06); --shade: rgb(0 0 0 / .7);
+  --sun: #E3AE3C; --sun-ink: #F6D58F; --on-sun: #0B0C11; --live: #62D26F; --work: #9D88E2; --off: #5A5E6A; --hot: #F07A68;
+  --sky-1: 26 51 32; --sky-2: 42 37 67; --sky-3: 39 33 15; --sky-4: 98 210 111; --mote: 242 243 245;
+  --silk-1: 157 136 226; --silk-2: 98 210 111; --silk-3: 227 174 60; --grain: .08; --vignette: rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+/* The Paper theme with any colours: one face, no sky, one curve; hover and chosen surfaces are tints of the ink */
+:root[data-look="flat"] {
+  --surface: color-mix(in srgb, var(--ink) 5%, transparent); --surface-on: color-mix(in srgb, var(--ink) 9%, transparent);
+  --sky: none; --spring: var(--ease);
+  --font-ui: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
+  --font-display: var(--font-ui); --font-mono: var(--font-ui);
+}
+/* what the Paper theme draws with, for each colour: Sand and Ink by hand, the others worked out from their own colours */
+:root[data-look="flat"][data-theme="paper"] {
+  --panel: #F9F2E8; --raised: #FBF7F1; --sunk: #EFE6DA; --ink-2: #34302B; --line-2: #C6BBAC;
   --go: #CFE3B2; --go-hover: #C2DAA1; --go-ink: #1D1B18; --go-line: #1D1B18;
   --warn-fill: #F6E6C9; --warn-text: #1D1B18; --warn-line: #34302B;
   --work-fill: #E7DDF5; --work-text: #1D1B18; --work-line: #34302B;
@@ -765,19 +787,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   --soft-sm: inset 0 1px 0 rgb(255 255 255 / .65), 0 1px 0 rgb(80 60 35 / .06), 0 10px 22px -16px rgb(80 60 35 / .35);
   --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%2334302B' stroke-opacity='.06' fill='none'/%3E%3C/svg%3E");
   --focus: #1D1B18;
-  --sky: none; --grain: 0; --vignette: transparent;
-  --sky-1: 0 0 0; --sky-2: 0 0 0; --sky-3: 0 0 0; --sky-4: 0 0 0; --mote: 0 0 0; --silk-1: 0 0 0; --silk-2: 0 0 0; --silk-3: 0 0 0;
-  --font-ui: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
-  --font-display: var(--font-ui); --font-mono: var(--font-ui);
-  --spring: var(--ease);
-  color-scheme: light;
 }
-:root[data-theme="ink"] {
-  --bg: #0B0C11; --panel: #111318; --raised: #15171D; --sunk: #0E1015;
-  --surface: rgb(242 243 245 / .045); --surface-on: rgb(242 243 245 / .08);
-  --ink: #F2F3F5; --ink-2: #5A5E6A; --muted: #9A9DA8; --line: #23262D; --line-2: #2F333C;
-  --edge: rgb(255 255 255 / .04); --shade: rgb(0 0 0 / .7);
-  --sun: #E3AE3C; --sun-ink: #F6D58F; --on-sun: #0B0C11; --live: #62D26F; --work: #9D88E2; --off: #5A5E6A; --hot: #F07A68;
+:root[data-look="flat"][data-theme="ink"] {
+  --panel: #111318; --raised: #15171D; --sunk: #0E1015; --ink-2: #5A5E6A; --line-2: #2F333C;
   --go: #1A3320; --go-hover: #214029; --go-ink: #62D26F; --go-line: #62D26F;
   --warn-fill: #27210F; --warn-text: #F6D58F; --warn-line: #E3AE3C;
   --work-fill: #2A2543; --work-text: #D5CAFF; --work-line: #9D88E2;
@@ -788,12 +800,114 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
   --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23F2F3F5' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E");
   --focus: #62D26F;
-  --sky: none; --grain: 0; --vignette: transparent;
-  --sky-1: 0 0 0; --sky-2: 0 0 0; --sky-3: 0 0 0; --sky-4: 0 0 0; --mote: 0 0 0; --silk-1: 0 0 0; --silk-2: 0 0 0; --silk-3: 0 0 0;
-  --font-ui: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
-  --font-display: var(--font-ui); --font-mono: var(--font-ui);
-  --spring: var(--ease);
-  color-scheme: dark;
+}
+:root[data-look="flat"][data-theme="light"] {
+  --panel: #F1F2F5; --raised: #F6F7F9; --sunk: #DFE2E7; --ink-2: #2D344A; --line-2: #BDC1C9;
+  --go: #FBE5C4; --go-hover: #FADDB1; --go-ink: #141B33; --go-line: #141B33;
+  --warn-fill: #FBE5C4; --warn-text: #141B33; --warn-line: #2D344A;
+  --work-fill: #D5E5F9; --work-text: #141B33; --work-line: #2D344A;
+  --done-fill: #D6EDE6; --done-text: #141B33; --done-line: #2D344A;
+  --off-fill: #DCE0E6; --off-text: #59627E; --off-line: #9397A4;
+  --hard: 1.5px 2.5px 0 0 #141B33; --hard-lg: 3px 4px 0 0 rgb(20 27 51 / .9); --press: 0 1.5px 0 #2D344A;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .75), 0 1px 0 rgb(20 27 51 / .05), 0 18px 40px -30px rgb(20 27 51 / .4);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .6), 0 1px 0 rgb(20 27 51 / .06), 0 10px 22px -16px rgb(20 27 51 / .3);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23141B33' stroke-opacity='.06' fill='none'/%3E%3C/svg%3E"); --focus: #141B33;
+}
+:root[data-look="flat"][data-theme="dark"] {
+  --panel: #141A2B; --raised: #191F30; --sunk: #080D19; --ink-2: #5A5F6D; --line-2: #2D3242;
+  --go: #352D28; --go-hover: #43362A; --go-ink: #F4BC63; --go-line: #F2A93B;
+  --warn-fill: #2E2927; --warn-text: #F4BC63; --warn-line: #F2A93B;
+  --work-fill: #1F3250; --work-text: #BDDDFF; --work-line: #6DB4FF;
+  --done-fill: #1E373D; --done-text: #B7EED6; --done-line: #6FDDAE;
+  --off-fill: #171D2E; --off-text: #AFB7C9; --off-line: #5A5F6D;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #5A5F6D;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23E6E9EE' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #F2A93B;
+}
+:root[data-look="flat"][data-theme="midnight"] {
+  --panel: #101012; --raised: #161617; --sunk: #060607; --ink-2: #5B5A58; --line-2: #2B2A2B;
+  --go: #342D08; --go-hover: #433908; --go-ink: #FFDC3D; --go-line: #FFD400;
+  --warn-fill: #2D2708; --warn-text: #FFDC3D; --warn-line: #FFD400;
+  --work-fill: #232B38; --work-text: #CCDFF8; --work-line: #8DB8F0;
+  --done-fill: #1D2D22; --done-text: #BDECC7; --done-line: #7BD88F;
+  --off-fill: #141315; --off-text: #B4B0A6; --off-line: #5B5A58;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #5B5A58;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23EFECE4' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #FFD400;
+}
+:root[data-look="flat"][data-theme="galaxy"] {
+  --panel: #0A0A0D; --raised: #101013; --sunk: #010104; --ink-2: #56565B; --line-2: #252529;
+  --go: #302517; --go-hover: #3F311D; --go-ink: #FFD08A; --go-line: #FFC46B;
+  --warn-fill: #281F14; --warn-text: #FFD08A; --warn-line: #FFC46B;
+  --work-fill: #1A2937; --work-text: #C4E4FF; --work-line: #7CC4FF;
+  --done-fill: #152B25; --done-text: #B6F3DB; --done-line: #6EE7B7;
+  --off-fill: #0E0E11; --off-text: #AEB0BF; --off-line: #56565B;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #56565B;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23ECECF4' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #FFC46B;
+}
+:root[data-look="flat"][data-theme="ember"] {
+  --panel: #2D2B29; --raised: #32302E; --sunk: #1B1918; --ink-2: #706F6C; --line-2: #454341;
+  --go: #4D2C22; --go-hover: #5A2F22; --go-ink: #FF7B57; --go-line: #FF5024;
+  --warn-fill: #472B22; --warn-text: #FF7B57; --warn-line: #FF5024;
+  --work-fill: #3B424B; --work-text: #CCDFF8; --work-line: #8DB8F0;
+  --done-fill: #354436; --done-text: #BDECC7; --done-line: #7BD88F;
+  --off-fill: #302E2C; --off-text: #C6C1B9; --off-line: #706F6C;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #706F6C;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23F4F3EF' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #FF5024;
+}
+:root[data-look="flat"][data-theme="amber"] {
+  --panel: #F5F1E6; --raised: #F9F6EF; --sunk: #E9E1CD; --ink-2: #75471A; --line-2: #D3C3AB;
+  --go: #EFD0B3; --go-hover: #EAC19A; --go-ink: #643100; --go-line: #643100;
+  --warn-fill: #EFD0B3; --warn-text: #643100; --warn-line: #75471A;
+  --work-fill: #D5E2F2; --work-text: #643100; --work-line: #75471A;
+  --done-fill: #D6EAE2; --done-text: #643100; --done-line: #75471A;
+  --off-fill: #E8DFCB; --off-text: #974900; --off-line: #B79F80;
+  --hard: 1.5px 2.5px 0 0 #643100; --hard-lg: 3px 4px 0 0 rgb(100 49 0 / .9); --press: 0 1.5px 0 #75471A;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .75), 0 1px 0 rgb(100 49 0 / .05), 0 18px 40px -30px rgb(100 49 0 / .4);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .6), 0 1px 0 rgb(100 49 0 / .06), 0 10px 22px -16px rgb(100 49 0 / .3);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23643100' stroke-opacity='.06' fill='none'/%3E%3C/svg%3E"); --focus: #643100;
+}
+:root[data-look="flat"][data-theme="pine"] {
+  --panel: #143229; --raised: #1A372E; --sunk: #081E18; --ink-2: #61746D; --line-2: #304A41;
+  --go: #375047; --go-hover: #455C54; --go-ink: #F9F7F2; --go-line: #F9F7F2;
+  --warn-fill: #304A41; --warn-text: #F9F7F2; --warn-line: #F9F7F2;
+  --work-fill: #264A4B; --work-text: #CCE4F8; --work-line: #8DC4F0;
+  --done-fill: #1E4B3B; --done-text: #B7EED6; --done-line: #6FDDAE;
+  --off-fill: #18352C; --off-text: #BCCAC2; --off-line: #61746D;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #61746D;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23F9F7F2' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #F9F7F2;
+}
+:root[data-look="flat"][data-theme="mono"] {
+  --panel: #F7F7F7; --raised: #FAFAFA; --sunk: #E9E9E9; --ink-2: #2A2A2A; --line-2: #C5C5C5;
+  --go: #B7B7B7; --go-hover: #9F9F9F; --go-ink: #0F0F0F; --go-line: #0F0F0F;
+  --warn-fill: #B7B7B7; --warn-text: #0F0F0F; --warn-line: #2A2A2A;
+  --work-fill: #D5E5F9; --work-text: #0F0F0F; --work-line: #2A2A2A;
+  --done-fill: #D6EDE6; --done-text: #0F0F0F; --done-line: #2A2A2A;
+  --off-fill: #E7E7E7; --off-text: #6D6D6D; --off-line: #979797;
+  --hard: 1.5px 2.5px 0 0 #0F0F0F; --hard-lg: 3px 4px 0 0 rgb(15 15 15 / .9); --press: 0 1.5px 0 #2A2A2A;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .75), 0 1px 0 rgb(15 15 15 / .05), 0 18px 40px -30px rgb(15 15 15 / .4);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .6), 0 1px 0 rgb(15 15 15 / .06), 0 10px 22px -16px rgb(15 15 15 / .3);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%230F0F0F' stroke-opacity='.06' fill='none'/%3E%3C/svg%3E"); --focus: #0F0F0F;
+}
+:root[data-look="flat"][data-theme="tide"] {
+  --panel: #1E2B2B; --raised: #243030; --sunk: #0F1818; --ink-2: #6A7272; --line-2: #394444;
+  --go: #3A4747; --go-hover: #465353; --go-ink: #E0EAE9; --go-line: #E0EAE9;
+  --warn-fill: #344141; --warn-text: #E0EAE9; --warn-line: #E0EAE9;
+  --work-fill: #2E434C; --work-text: #CCE4F8; --work-line: #8DC4F0;
+  --done-fill: #26443C; --done-text: #B7EED6; --done-line: #6FDDAE;
+  --off-fill: #222E2E; --off-text: #C1D0CF; --off-line: #6A7272;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #6A7272;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23FFFFFF' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #E0EAE9;
 }
 @keyframes rise-flat { from { opacity: 0; transform: translateY(8px); } }
 @keyframes fade-rise { from { opacity: 0; transform: translateY(6px); } }
@@ -1033,20 +1147,29 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .art-mark { fill: var(--live); }
 </style>
 <script>
-// The look, set before anything is drawn so the page never shows another theme first. No choice means the system's:
-// Paper by day, Ink by night. Once, the new look is put on for everyone; any theme can be picked again after.
+// The theme and its colours, set before anything is drawn so the page never shows another first. Two choices: the
+// theme (Original or Paper) and the colours (any of them, with either). No colours chosen means the system's: Light or
+// Dark with the Original theme, Sand or Ink with Paper. Once, Paper with Sand is put on for everyone.
 (() => {
   let name = ''
+  let style = 'flat'
   try {
     if (localStorage.getItem('fleet-look-intro') !== '1') {
       localStorage.setItem('fleet-theme', 'paper')
+      localStorage.setItem('fleet-style', 'flat')
       localStorage.setItem('fleet-look-intro', '1')
     }
     name = localStorage.getItem('fleet-theme') ?? ''
-  } catch { /* nothing kept here: the system's look */ }
-  const shown = name || (matchMedia('(prefers-color-scheme: dark)').matches ? 'ink' : 'paper')
-  document.documentElement.dataset.theme = shown
-  document.documentElement.dataset.look = shown === 'paper' || shown === 'ink' ? 'flat' : ''
+    style = localStorage.getItem('fleet-style') ?? ''
+    // before the two were separate, Sand, Ink and System meant the Paper theme, and every other colour the Original
+    if (style !== 'flat' && style !== 'glass') {
+      style = name === '' || name === 'paper' || name === 'ink' ? 'flat' : 'glass'
+      localStorage.setItem('fleet-style', style)
+    }
+  } catch { style = 'flat' }
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.dataset.theme = name || (style === 'flat' ? (dark ? 'ink' : 'paper') : (dark ? 'dark' : 'light'))
+  document.documentElement.dataset.look = style === 'flat' ? 'flat' : ''
 })()
 </script>
 </head>
@@ -1350,13 +1473,19 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         </div>
         <div class="tool-part">
           <h3>On this computer</h3>
-          <div class="row"><span id="theme-label">Theme</span>
+          <div class="row"><span id="style-label">Theme</span>
+            <div class="seg pick" id="style-pick" role="radiogroup" aria-labelledby="style-label">
+              <button type="button" role="radio" data-style-pick="glass" title="Glass cards over a moving sky, in the system's own type">Original</button>
+              <button type="button" role="radio" data-style-pick="flat" title="Flat paper panels outlined in ink, one monospaced face, no moving sky">Paper</button>
+            </div>
+          </div>
+          <div class="row"><span id="theme-label">Colours</span>
             <div class="seg pick" id="theme" role="radiogroup" aria-labelledby="theme-label">
-              <button type="button" role="radio" data-theme-pick="paper">Paper</button>
+              <button type="button" role="radio" data-theme-pick="" title="As your computer is set: Light or Dark with the Original theme, Sand or Ink with Paper">System</button>
+              <button type="button" role="radio" data-theme-pick="light">Light</button>
+              <button type="button" role="radio" data-theme-pick="dark">Dark</button>
+              <button type="button" role="radio" data-theme-pick="paper">Sand</button>
               <button type="button" role="radio" data-theme-pick="ink">Ink</button>
-              <button type="button" role="radio" data-theme-pick="" title="Paper by day, Ink by night, as your computer is set">System</button>
-              <button type="button" role="radio" data-theme-pick="light">Glass light</button>
-              <button type="button" role="radio" data-theme-pick="dark">Glass dark</button>
               <button type="button" role="radio" data-theme-pick="midnight">Night Watch</button>
               <button type="button" role="radio" data-theme-pick="galaxy">Galaxy</button>
               <button type="button" role="radio" data-theme-pick="ember">Ember</button>
@@ -1415,20 +1544,26 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 </div>
 
 <script type="module">
-// The look the person chose. No choice means the system's: Paper by day, Ink by night. Paper and Ink are the flat
-// look (data-look="flat"); the others keep their glass and their sky.
+// The theme the person chose (Original, or Paper: data-look="flat") and its colours (data-theme). No colours chosen
+// means the system's: Light or Dark with the Original theme, Sand or Ink with Paper.
 const darkQuery = matchMedia('(prefers-color-scheme: dark)')
-const applyTheme = name => {
-  const shown = name || (darkQuery.matches ? 'ink' : 'paper')
-  document.documentElement.dataset.theme = shown
-  document.documentElement.dataset.look = shown === 'paper' || shown === 'ink' ? 'flat' : ''
-}
-try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { applyTheme('') }
-darkQuery.addEventListener('change', () => {
+const lookChosen = () => {
   let name = ''
-  try { name = localStorage.getItem('fleet-theme') ?? '' } catch { /* the system's */ }
-  if (name === '') applyTheme('')
-})
+  let style = 'flat'
+  try {
+    name = localStorage.getItem('fleet-theme') ?? ''
+    style = localStorage.getItem('fleet-style') === 'glass' ? 'glass' : 'flat'
+  } catch { /* the system's colours, with Paper */ }
+  return { name, style }
+}
+const applyTheme = () => {
+  const { name, style } = lookChosen()
+  const dark = darkQuery.matches
+  document.documentElement.dataset.theme = name || (style === 'flat' ? (dark ? 'ink' : 'paper') : (dark ? 'dark' : 'light'))
+  document.documentElement.dataset.look = style === 'flat' ? 'flat' : ''
+}
+applyTheme()
+darkQuery.addEventListener('change', applyTheme)
 // What went wrong lately: a part of the page that broke, or a message that could not be delivered. Kept so
 // "Report a problem" can say it. It never holds a message's text, only the reason and where it happened.
 // What Claude Code says when a model's allowance, or the plan's limit, is used up, said plainly with the model
@@ -6324,6 +6459,11 @@ act('team-save', 'team-out', async () => {
 })
 act('team-off', 'team-out', async () => { await state.ops.saveHook('team-webhook', ''); return 'The daily update no longer goes to the team channel.' })
 const drawTheme = () => {
+  const style = lookChosen().style
+  for (const btn of $('style-pick').children) {
+    btn.classList.toggle('on', btn.dataset.stylePick === style)
+    btn.setAttribute('aria-checked', String(btn.dataset.stylePick === style))
+  }
   const now = readPref('fleet-theme') ?? ''
   for (const btn of $('theme').children) {
     btn.classList.toggle('on', btn.dataset.themePick === now)
@@ -6334,7 +6474,14 @@ $('theme').addEventListener('click', e => {
   const btn = e.target.closest('button')
   if (!btn) return
   writePref('fleet-theme', btn.dataset.themePick)
-  applyTheme(btn.dataset.themePick)
+  applyTheme()
+  drawTheme()
+})
+$('style-pick').addEventListener('click', e => {
+  const btn = e.target.closest('button')
+  if (!btn) return
+  writePref('fleet-style', btn.dataset.stylePick)
+  applyTheme()
   drawTheme()
 })
 $('ask-here').addEventListener('change', async () => {
@@ -7205,7 +7352,7 @@ document.addEventListener('keydown', e => {
   addEventListener('resize', reset)
   addEventListener('pointermove', e => { aim.x = e.clientX / innerWidth - .5; aim.y = e.clientY / innerHeight - .5 })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', reset)
-  new MutationObserver(reset).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  new MutationObserver(reset).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-look'] })
 }
 
 $('brand').title = `Claude Fleet ${APP_VERSION}`

@@ -95,9 +95,11 @@ This record is a file in your home folder, so it is only as trustworthy as what 
 
 ## Themes
 
-Paper (the default: warm paper, ink outlines, one monospaced face, pastel state pills and a green button on a hard shadow) and Ink, its dark version. System picks Paper by day and Ink by night. The older looks are still there: Glass light, Glass dark, Night Watch (black and yellow, with searchlights sweeping a night sky), Galaxy (deep space with a turning spiral galaxy, drifting rocks and meteors), Ember, Amber, Pine, Mono and Tide. All under Slack and alerts.
+Two themes, under Slack and alerts: Paper (the default: flat paper panels outlined in ink, one monospaced face, pastel state pills and a main button on a hard shadow) and Original (glass cards over a moving sky, in the system's own type).
 
-Paper and Ink have no moving background and no blur. In the other looks the background rests while you type, scroll or read a conversation, and nothing in them is blurred live any more.
+Both take the same colours: System, Light, Dark, Sand, Ink, Night Watch (black and yellow; with the Original theme, searchlights sweep a night sky), Galaxy (with the Original theme, deep space with a turning spiral galaxy, drifting rocks and meteors), Ember, Amber, Pine, Mono and Tide. System follows the computer: Light or Dark with the Original theme, Sand or Ink with Paper. With Paper, each colour's panels, pills and main button are worked out from its own colours.
+
+The Paper theme has no moving background and no blur. With the Original theme the background rests while you type, scroll or read a conversation, and nothing is blurred live any more.
 
 ## Speed
 

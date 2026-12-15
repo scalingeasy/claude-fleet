@@ -305,6 +305,17 @@ const sample = async () => {
     if (process.env.FLEET_TEST_SHOTS) { await page.keyboard.press('Escape'); await sleep(700); await page.screenshot({ path: `${process.env.FLEET_TEST_SHOTS}/theme-${name}.png` }); await page.click('[data-tool="slack"]'); await page.evaluate(() => { document.getElementById('slack-set').disabled = false }) }
   }
   check('sample: each palette theme applies its own colours', Object.keys(looks).every(name => got[name] === looks[name]), JSON.stringify(got))
+  // the two themes take the same colours: Paper with Night Watch's colours, and the Original theme with Sand's
+  await page.click('[data-theme-pick="midnight"]')
+  await sleep(400)
+  const paperNight = await page.evaluate(() => ({ look: document.documentElement.dataset.look, bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily, sky: getComputedStyle(document.getElementById('sky')).display }))
+  check("sample: the Paper theme takes any colours, Night Watch's here", paperNight.look === 'flat' && paperNight.bg === 'rgb(8, 8, 10)' && /Mono/.test(paperNight.font) && paperNight.sky === 'none', JSON.stringify(paperNight))
+  await page.click('[data-style-pick="glass"]')
+  await page.click('[data-theme-pick="paper"]')
+  await sleep(400)
+  const glassSand = await page.evaluate(() => ({ look: document.documentElement.dataset.look, theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily, sky: getComputedStyle(document.getElementById('sky')).display, picked: [...document.querySelectorAll('#style-pick .on, #theme .on')].map(b => b.textContent) }))
+  check('sample: and the Original theme takes the Paper colours, Sand here', glassSand.look === '' && glassSand.theme === 'paper' && glassSand.bg === 'rgb(244, 235, 224)' && !/Mono/.test(glassSand.font) && glassSand.sky !== 'none' && JSON.stringify(glassSand.picked) === '["Original","Sand"]', JSON.stringify(glassSand))
+  await page.click('[data-style-pick="flat"]')
   await page.click('[data-theme-pick=""]')
   const drew = await page.evaluate(() => [...(globalThis.fleetRenders ?? [])].sort((a, b) => a - b))
   check('sample: drawing the page is quick', drew.length > 5 && drew[Math.floor(drew.length / 2)] < 100, `${drew.length} drawings, usually ${drew[Math.floor(drew.length / 2)]} ms, at most ${drew[drew.length - 1]} ms`)
