@@ -415,7 +415,27 @@ const live = async () => {
     const text = sel => page.locator(sel).innerText()
     const logged = () => fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
     const cardOf = name => page.locator('.cardwrap', { hasText: name }).locator('.card')
-    const pick = async name => { await cardOf(name).click(); await sleep(200) }
+    // what is on screen, for a check that cannot find what it looks for
+    const screenNow = () => page.evaluate(() => [
+      `focus: ${document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName}`,
+      `open: ${document.getElementById('sheet').hidden ? 'none' : document.getElementById('sheet-proj').textContent}`,
+      `tool: ${[...document.querySelectorAll('#tools button.on')].map(b => b.textContent).join(',') || 'none'}`,
+      `mid: ${document.getElementById('mid').className}`,
+      `filter: ${document.querySelector('.filter-chip.on')?.dataset.filter ?? '?'}`, `scope: ${localStorage.getItem('fleet-scope')}`,
+      `cards: ${[...document.querySelectorAll('.cardwrap')].map(w => `${w.querySelector('.card-proj')?.textContent} [${w.className.replace('cardwrap', '').trim()}; ${getComputedStyle(w).visibility}/${getComputedStyle(w).opacity}/${getComputedStyle(w.closest('.stage')).visibility}]`).join(' | ')}`,
+      `side: ${[...document.querySelectorAll('.side-row')].map(r => r.innerText.replace(/\s+/g, ' ').slice(0, 40)).join(' | ')}`,
+      `hidden: ${localStorage.getItem('fleet-hidden')}`, `note: ${document.getElementById('bar-note')?.textContent}`,
+      `problems: ${(localStorage.getItem('fleet-problems') ?? '').slice(-400)}`,
+    ].join('\n  '))
+    const pick = async name => {
+      try {
+        await cardOf(name).click({ timeout: 20000 })
+      } catch (error) {
+        console.log(`PICK FAILED for "${name}": ${error.message.split('\n').slice(0, 8).join(' / ')}\n  ${await screenNow().catch(e => e.message)}`)
+        throw error
+      }
+      await sleep(200)
+    }
     const send = async words => { await page.fill('#prompt', words); await page.keyboard.press('Enter') }
     // Opens a card's conversation and waits until it is open. Cards move as their state changes, so a double-click
     // can land on two different cards; the card's own button does not have that problem.
@@ -549,7 +569,8 @@ const live = async () => {
     // a session whose folder is gone says so before anything is typed
     fs.renameSync(path.join(home, 'work', 'shop'), path.join(home, 'work', 'shop-moved'))
     const blocked = await until(async () => (await page.locator('.cardwrap', { hasText: 'Fix the checkout rounding' }).innerText()).includes('Cannot be written to from here'), 30000)
-    check('live: a session whose folder is gone says so on its card', Boolean(blocked), blocked ? '' : await page.evaluate(() => `cards: ${[...document.querySelectorAll('.cardwrap')].map(w => `${w.querySelector('.card-proj')?.textContent} (${w.className.replace('cardwrap', '').trim()})`).join(' | ')}; open: ${document.getElementById('sheet').hidden ? 'none' : document.getElementById('sheet-proj').textContent}; filter: ${document.querySelector('.filter-chip.on')?.dataset.filter ?? '?'}; side: ${[...document.querySelectorAll('.side-row')].map(r => r.innerText.replace(/\s+/g, ' ').slice(0, 50)).join(' | ')}; problems: ${(localStorage.getItem('fleet-problems') ?? '').slice(-300)}`))
+    if (!blocked) console.log(`FOLDER-GONE CHECK FAILED\n  ${await screenNow().catch(e => e.message)}`)
+    check('live: a session whose folder is gone says so on its card', Boolean(blocked))
     await page.keyboard.press('Escape')
     await sleep(600)
     await pick('Fix the checkout rounding')
