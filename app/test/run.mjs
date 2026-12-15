@@ -56,6 +56,14 @@ const sample = async () => {
   await sleep(1200)
   const cards = await page.locator('.cardwrap').count()
   check('sample: cards show', cards >= 3, `${cards} cards`)
+  // the new look: Paper is put on once for everyone, flat, with no sky and no live blur
+  const look = await page.evaluate(() => ({
+    theme: document.documentElement.dataset.theme, flat: document.documentElement.dataset.look,
+    sky: getComputedStyle(document.getElementById('sky')).display, blur: getComputedStyle(document.querySelector('.bar-row')).backdropFilter,
+    font: getComputedStyle(document.body).fontFamily, art: getComputedStyle(document.querySelector('.panel-art')).display,
+  }))
+  check('sample: the new look (Paper) is on by default', look.theme === 'paper' && look.flat === 'flat' && /Mono/.test(look.font), JSON.stringify(look))
+  check('sample: Paper has no moving sky and no live blur', look.sky === 'none' && (look.blur === 'none' || look.blur === ''), JSON.stringify(look))
   const rows = await page.locator('.side-row').count()
 
   await page.keyboard.press(`${mod}+k`)
@@ -288,7 +296,7 @@ const sample = async () => {
 
   await page.click('[data-tool="slack"]')
   await page.evaluate(() => { document.getElementById('slack-set').disabled = false })
-  const looks = { ember: 'rgb(38, 36, 34)', amber: 'rgb(239, 232, 214)', pine: 'rgb(12, 43, 34)', mono: 'rgb(242, 242, 242)', tide: 'rgb(22, 35, 35)' }
+  const looks = { paper: 'rgb(244, 235, 224)', ink: 'rgb(11, 12, 17)', ember: 'rgb(38, 36, 34)', amber: 'rgb(239, 232, 214)', pine: 'rgb(12, 43, 34)', mono: 'rgb(242, 242, 242)', tide: 'rgb(22, 35, 35)' }
   const got = {}
   for (const name of Object.keys(looks)) {
     await page.click(`[data-theme-pick="${name}"]`)
@@ -298,6 +306,9 @@ const sample = async () => {
   }
   check('sample: each palette theme applies its own colours', Object.keys(looks).every(name => got[name] === looks[name]), JSON.stringify(got))
   await page.click('[data-theme-pick=""]')
+  const drew = await page.evaluate(() => [...(globalThis.fleetRenders ?? [])].sort((a, b) => a - b))
+  check('sample: drawing the page is quick', drew.length > 5 && drew[Math.floor(drew.length / 2)] < 100, `${drew.length} drawings, usually ${drew[Math.floor(drew.length / 2)]} ms, at most ${drew[drew.length - 1]} ms`)
+  check('sample: System follows the computer with the new look', await page.evaluate(() => document.documentElement.dataset.theme === 'paper' && document.documentElement.dataset.look === 'flat'))
   const project = await page.locator('.color-name').first().innerText()
   await page.locator('.color-row').first().locator('.swatch').nth(6).click()
   await sleep(200)
@@ -786,6 +797,8 @@ const live = async () => {
     await openTalk(page.locator('.cardwrap', { hasText: 'tillwork' }).first())
     const liveNow = await until(async () => { const t = (await text('#thread .typing').catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Reading checkout\.ts/.test(t) ? t : null }, 12000)
     check('live: a working conversation says what Claude is doing', Boolean(liveNow), (await text('#thread .typing').catch(() => 'no dots')).replace(/\s+/g, ' '))
+    // the conversation keeps the rows it already shows: only what is new gets drawn
+    await page.evaluate(() => { const first = document.querySelector('#thread li'); if (first) first.dataset.kept = 'yes' })
     // its turn runs from here, so a message written meanwhile goes into that same turn
     check('live: a session working in a turn run from here can be written to', !(await page.locator('#send').isDisabled()) && /your message goes straight in, and Claude reads it at its next step/.test(await text('#bar-note')), await text('#bar-note'))
     await send('also check the totals')
@@ -796,6 +809,8 @@ const live = async () => {
     const oneAnswer = await until(() => (fs.readFileSync(busyFile, 'utf8').includes('Stand-in reply to: TAKES-A-WHILE first job, and to: also check the totals') ? 'ok' : null), 20000)
     const traceBoth = async () => page.evaluate(id => (JSON.parse(localStorage.getItem('fleet-deliveries') ?? '{}')[id] ?? []).map(d => `${d.state}: ${d.trace ?? ''}`), ID.busy)
     const bothDone = await until(async () => { const t = await traceBoth(); return t.length === 2 && t.every(x => x.startsWith('done')) ? t : null }, 15000)
+    const rowsKept = await until(async () => page.evaluate(() => { const t = document.getElementById('thread'); return t.textContent.includes('Stand-in reply to: TAKES-A-WHILE first job') && t.querySelector('li')?.dataset.kept === 'yes' ? 'kept' : null }), 15000)
+    check('live: a conversation keeps the rows it shows and adds only what is new', Boolean(rowsKept), await page.evaluate(() => `${document.querySelector('#thread li')?.dataset.kept ?? 'first row redrawn'}: ${document.getElementById('thread').textContent.slice(-160)}`))
     check('live: one turn answers both, and both are marked answered', Boolean(oneAnswer) && Boolean(bothDone) && /taken into the running turn/.test(bothDone?.[1] ?? '') && /one turn for 2 messages/.test(bothDone?.[0] ?? ''), JSON.stringify(await traceBoth()))
     await ready()
     check('live: and the session is free again afterwards', !(await page.locator('#stop').isVisible()) && (await page.locator('#thread .typing').count()) === 0)

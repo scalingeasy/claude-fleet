@@ -85,11 +85,12 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-event
 button, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--sun); outline-offset: 3px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Glass: a tint over the sky instead of a live blur. A blur over a moving background is worked out again on every
+   frame and for every keystroke in the box, which is what made the app feel heavy. */
 .glass {
-  background: linear-gradient(180deg, var(--surface-on), var(--surface));
+  background: linear-gradient(180deg, var(--surface-on), var(--surface)), color-mix(in srgb, var(--bg) 84%, transparent);
   border: 1px solid var(--line);
   box-shadow: inset 0 1px 0 var(--edge), 0 30px 60px -44px var(--shade);
-  -webkit-backdrop-filter: blur(28px) saturate(1.4); backdrop-filter: blur(28px) saturate(1.4);
 }
 @keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.985); } }
 @keyframes fade { from { opacity: 0; } }
@@ -107,7 +108,7 @@ button, textarea { font: inherit; color: inherit; }
 .um { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .um-bar, .u-bar { display: block; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--ink) 13%, transparent); }
 .um-bar { width: 34px; height: 4px; }
-.um-bar b, .u-bar b { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: var(--work); transition: width .6s var(--ease); }
+.um-bar b, .u-bar b { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: var(--work); }
 .um em { font-style: normal; font-weight: 600; color: var(--ink); }
 .um.near .um-bar b, .u-row.near .u-bar b { background: var(--sun); }
 .um.full .um-bar b, .u-row.full .u-bar b { background: var(--hot); }
@@ -171,9 +172,9 @@ button, textarea { font: inherit; color: inherit; }
 @keyframes hover { 0%, 100% { transform: translateY(-3px); } 50% { transform: translateY(4px); } }
 .hero-text {
   height: 118px; max-width: 860px; display: flex; flex-direction: column; justify-content: center; gap: 6px; overflow: hidden;
-  transition: opacity .22s ease, filter .22s ease, transform .22s ease;
+  transition: opacity .22s ease, transform .22s ease;
 }
-.hero-text.out { opacity: 0; filter: blur(8px); transform: translateY(-8px); }
+.hero-text.out { opacity: 0; transform: translateY(-8px); }
 .hero-who { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .hero-who b { color: var(--ink); font-weight: 600; }
 .hero-who i { font-style: normal; color: var(--c, var(--muted)); }
@@ -187,7 +188,7 @@ button, textarea { font: inherit; color: inherit; }
   animation: wordin .9s var(--ease) both;
 }
 .word { display: inline-block; animation: wordin .8s var(--ease) both; }
-@keyframes wordin { from { opacity: 0; transform: translateY(14px); filter: blur(10px); } }
+@keyframes wordin { from { opacity: 0; transform: translateY(10px); } }
 
 /* Island: one breathing dot per live session; the one being read out opens up */
 /* The cards by state: All, Needs you, Working, Done */
@@ -196,6 +197,7 @@ button, textarea { font: inherit; color: inherit; }
 .filter-chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: 600 12.5px/1 var(--font-ui); cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease), border-color .3s var(--ease), opacity .3s var(--ease); }
 .filter-chip:hover { color: var(--ink); background: var(--surface); }
 .filter-chip .dot { width: 7px; height: 7px; animation: none; box-shadow: none; }
+.filter-chip .dot::after { display: none; }
 .filter-count { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
 .filter-chip.none { opacity: .55; }
 .filter-chip.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }
@@ -220,14 +222,14 @@ button, textarea { font: inherit; color: inherit; }
 
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--off)); }
 .work { --c: var(--work); } .done { --c: var(--live); } .warn { --c: var(--sun); } .off { --c: var(--off); }
+.dot { position: relative; }
 .work .dot { animation: flash 1.5s ease-in-out infinite; }
+.work .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--c); animation: ring 1.5s ease-out infinite; }
 .done .dot { box-shadow: 0 0 10px color-mix(in srgb, var(--c) 55%, transparent); }
 .warn .dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent), 0 0 12px color-mix(in srgb, var(--c) 60%, transparent); }
 .warn .card-state b, .card-state.warn b, .hero-who.warn i { color: var(--sun-ink); }
-@keyframes flash {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 70%, transparent); opacity: .35; transform: scale(.85); }
-  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--c) 0%, transparent); opacity: 1; transform: scale(1.1); }
-}
+@keyframes flash { 0%, 100% { opacity: .45; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.1); } }
+@keyframes ring { 0% { opacity: .55; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.4); } }
 
 /* Cards */
 .stage { display: flex; flex-direction: column; justify-content: flex-start; scroll-snap-type: x proximity; scroll-padding: 0 14px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); overflow: auto hidden; min-height: 0; padding: 18px 12px 26px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -239,22 +241,22 @@ button, textarea { font: inherit; color: inherit; }
   transform: translateY(var(--lift, 0px)) scale(var(--grow, 1)); transform-origin: 50% 100%;
   transition: transform .22s var(--ease), border-color .2s var(--ease), box-shadow .22s var(--ease);
 }
-.card::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s var(--ease);
-  background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / .13), transparent 62%);
+.card-glow {
+  position: absolute; left: -236px; top: -236px; width: 472px; height: 472px; border-radius: 50%; pointer-events: none;
+  opacity: 0; transition: opacity .25s var(--ease); background: radial-gradient(closest-side, rgb(255 255 255 / .13), transparent);
 }
-.card:hover::before { opacity: 1; }
+.card:hover .card-glow { opacity: 1; will-change: transform; }
 .card:hover { --lift: -3px; --grow: 1.012; }
 .col-on .card { --lift: -2px; }
 .card.glass { border: 1.5px solid color-mix(in srgb, var(--app, var(--line)) 58%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 14px 26px -20px var(--shade); }
 .spot .card.glass { border-color: color-mix(in srgb, var(--app, var(--ink)) 80%, transparent); box-shadow: inset 0 1px 0 var(--edge), 0 16px 28px -18px var(--shade); }
 .col-on .card.glass { border-color: var(--app, var(--sun)); box-shadow: inset 0 1px 0 var(--edge), 0 0 0 3px color-mix(in srgb, var(--app, var(--sun)) 22%, transparent), 0 14px 28px -16px color-mix(in srgb, var(--app, var(--sun)) 55%, transparent); }
 .busy .card::after {
-  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; opacity: .8;
-  background: linear-gradient(90deg, transparent, var(--c), transparent) no-repeat; background-size: 50% 100%;
+  content: ""; position: absolute; top: 0; left: 0; width: 50%; height: 2px; pointer-events: none; opacity: .8;
+  background: linear-gradient(90deg, transparent, var(--c), transparent);
   animation: sweep 3.2s cubic-bezier(.4, 0, .2, 1) infinite;
 }
-@keyframes sweep { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
 .card-top { display: flex; align-items: baseline; gap: 10px; }
 .card-proj { margin: 0; font: 700 16.5px/1.25 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .key { flex: none; color: var(--muted); opacity: .55; font-size: 12px; font-variant-numeric: tabular-nums; transition: color .2s var(--ease), opacity .2s var(--ease); }
@@ -305,7 +307,7 @@ button, textarea { font: inherit; color: inherit; }
 .sumline.now .sum-v { font: 400 12px/1.5 var(--font-mono); color: var(--muted); }
 .sum-by { font-size: 11px; color: var(--muted); opacity: .7; }
 .feed li.new { animation: fade .5s var(--ease) both; }
-@keyframes pop { from { opacity: 0; transform: translateY(14px) scale(.94); filter: blur(6px); } }
+@keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.96); } }
 .feed .you { align-self: flex-end; max-width: 92%; padding: 6px 11px; border-radius: 14px 14px 4px 14px; color: var(--ink); background: color-mix(in srgb, var(--sun) 15%, var(--surface-on)); border: 1px solid color-mix(in srgb, var(--sun) 38%, transparent); }
 .feed .shell { font: 400 12px/1.5 var(--font-mono); align-self: flex-end; max-width: 92%; padding: 6px 11px; border-radius: 10px; color: var(--ink); background: color-mix(in srgb, var(--bg) 60%, transparent); border: 1px solid var(--line); }
 .feed .tool { font: 400 12px/1.5 var(--font-mono); color: var(--muted); }
@@ -377,7 +379,7 @@ button, textarea { font: inherit; color: inherit; }
 .target { flex: 1 1 100%; display: flex; align-items: center; gap: 9px; padding: 6px 0 0; min-width: 0; max-width: 100%; color: var(--muted); font-size: 13px; }
 .target-name { color: var(--ink); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .target-name.swap { animation: wordin .6s var(--ease) both; }
-#prompt { flex: 1 1 160px; min-width: 0; resize: none; min-height: 40px; max-height: 132px; background: transparent; border: 0; padding: 9px 6px; line-height: 1.5; outline: none; font-size: 15px; }
+#prompt { flex: 1 1 160px; min-width: 0; resize: none; min-height: 40px; max-height: 132px; field-sizing: content; overflow-y: auto; background: transparent; border: 0; padding: 9px 6px; line-height: 1.5; outline: none; font-size: 15px; }
 #prompt::placeholder { color: var(--muted); opacity: .8; }
 #stop { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; flex: none; background: transparent; border: 1.5px solid var(--ink); }
 #stop span { width: 12px; height: 12px; border-radius: 3px; background: var(--ink); }
@@ -457,6 +459,8 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .mid { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 .mid > .hero, .mid > .stage { transition: opacity .22s var(--ease), transform .3s var(--ease); }
 .mid.open > .hero, .mid.open > .stage { opacity: 0; transform: scale(.97); pointer-events: none; visibility: hidden; transition: opacity .22s var(--ease), transform .3s var(--ease), visibility 0s .3s; }
+/* what a conversation or a tool covers does not move: a hidden animation is still worked out on every frame */
+.mid.open > :is(.hero, .stage) *, .mid.open > :is(.hero, .stage) *::before, .mid.open > :is(.hero, .stage) *::after { animation-play-state: paused !important; }
 .expand {
   flex: none; width: 28px; height: 28px; margin: -5px -8px -5px 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted);
   display: grid; place-items: center; cursor: pointer; opacity: 0; transform: scale(.7);
@@ -679,7 +683,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .fleet.dragging .cardwrap[data-drag="drop"] { transition: transform .2s var(--ease); z-index: 5; }
 .fleet.dragging .cardwrap[data-drag] .card { --lift: -6px; --grow: 1.03; border-color: var(--app, var(--sun)); box-shadow: inset 0 1px 0 var(--edge), 0 30px 50px -18px var(--shade), 0 0 0 1px color-mix(in srgb, var(--app, var(--sun)) 50%, transparent); }
 .fleet.dragging .card { cursor: grabbing; }
-.fleet.dragging .card::before { opacity: 0; }
+.fleet.dragging .card-glow { opacity: 0; }
 .fleet.settling .cardwrap { transition: none !important; }
 .stage.dragging { scroll-snap-type: none; }
 body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
@@ -739,7 +743,312 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .report-text { white-space: pre-wrap; font: 12px/1.5 var(--font-mono, ui-monospace, monospace); color: var(--muted); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; max-height: 260px; overflow: auto; margin: 0; user-select: text; }
 .report-text:empty { display: none; }
 .card-blocked { color: var(--sun-ink); font-size: 12.5px; }
+
+/* ---------- Paper and Ink: the flat look ----------
+   Warm paper and ink, like a drafting table: flat surfaces with hairline borders, one monospaced face, pastel pills
+   outlined in ink, and a green main button that sits on a hard ink shadow and presses into the page. No sky, no blur,
+   no glow. Only a session at work moves, by transform and fade. Every colour comes from the tokens below; labels are in
+   sentence case; one ease-out curve; the empty state is a line drawing (strokes only, one bright mark, no words). */
+:root[data-theme="paper"] {
+  --bg: #F4EBE0; --panel: #F9F2E8; --raised: #FBF7F1; --sunk: #EFE6DA;
+  --surface: rgb(52 48 43 / .05); --surface-on: rgb(52 48 43 / .085);
+  --ink: #1D1B18; --ink-2: #34302B; --muted: #6E655A; --line: #DDD3C5; --line-2: #C6BBAC;
+  --edge: rgb(255 255 255 / .8); --shade: rgb(80 60 35 / .45);
+  --sun: #E3AE3C; --sun-ink: #8A5A00; --on-sun: #1D1B18; --live: #3E9A55; --work: #7457CC; --off: #A79E92; --hot: #C2412F;
+  --go: #CFE3B2; --go-hover: #C2DAA1; --go-ink: #1D1B18; --go-line: #1D1B18;
+  --warn-fill: #F6E6C9; --warn-text: #1D1B18; --warn-line: #34302B;
+  --work-fill: #E7DDF5; --work-text: #1D1B18; --work-line: #34302B;
+  --done-fill: #DFF0DE; --done-text: #1D1B18; --done-line: #34302B;
+  --off-fill: #EDE5DA; --off-text: #4A443D; --off-line: #8F867A;
+  --hard: 1.5px 2.5px 0 0 #1D1B18; --hard-lg: 3px 4px 0 0 rgb(29 27 24 / .9); --press: 0 1.5px 0 #34302B;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .8), 0 1px 0 rgb(80 60 35 / .05), 0 18px 40px -30px rgb(80 60 35 / .45);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .65), 0 1px 0 rgb(80 60 35 / .06), 0 10px 22px -16px rgb(80 60 35 / .35);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%2334302B' stroke-opacity='.06' fill='none'/%3E%3C/svg%3E");
+  --focus: #1D1B18;
+  --sky: none; --grain: 0; --vignette: transparent;
+  --sky-1: 0 0 0; --sky-2: 0 0 0; --sky-3: 0 0 0; --sky-4: 0 0 0; --mote: 0 0 0; --silk-1: 0 0 0; --silk-2: 0 0 0; --silk-3: 0 0 0;
+  --font-ui: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
+  --font-display: var(--font-ui); --font-mono: var(--font-ui);
+  --spring: var(--ease);
+  color-scheme: light;
+}
+:root[data-theme="ink"] {
+  --bg: #0B0C11; --panel: #111318; --raised: #15171D; --sunk: #0E1015;
+  --surface: rgb(242 243 245 / .045); --surface-on: rgb(242 243 245 / .08);
+  --ink: #F2F3F5; --ink-2: #5A5E6A; --muted: #9A9DA8; --line: #23262D; --line-2: #2F333C;
+  --edge: rgb(255 255 255 / .04); --shade: rgb(0 0 0 / .7);
+  --sun: #E3AE3C; --sun-ink: #F6D58F; --on-sun: #0B0C11; --live: #62D26F; --work: #9D88E2; --off: #5A5E6A; --hot: #F07A68;
+  --go: #1A3320; --go-hover: #214029; --go-ink: #62D26F; --go-line: #62D26F;
+  --warn-fill: #27210F; --warn-text: #F6D58F; --warn-line: #E3AE3C;
+  --work-fill: #2A2543; --work-text: #D5CAFF; --work-line: #9D88E2;
+  --done-fill: #15281C; --done-text: #B6EDBA; --done-line: #62D26F;
+  --off-fill: #16181E; --off-text: #B4B7C0; --off-line: #5A5E6A;
+  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #5A5E6A;
+  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
+  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23F2F3F5' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E");
+  --focus: #62D26F;
+  --sky: none; --grain: 0; --vignette: transparent;
+  --sky-1: 0 0 0; --sky-2: 0 0 0; --sky-3: 0 0 0; --sky-4: 0 0 0; --mote: 0 0 0; --silk-1: 0 0 0; --silk-2: 0 0 0; --silk-3: 0 0 0;
+  --font-ui: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
+  --font-display: var(--font-ui); --font-mono: var(--font-ui);
+  --spring: var(--ease);
+  color-scheme: dark;
+}
+@keyframes rise-flat { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fade-rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* ground: paper with a faint isometric grid, drawn once */
+:root[data-look="flat"] body { font: 400 13px/1.55 var(--font-ui); background: var(--bg) var(--grid-img); letter-spacing: 0; }
+:root[data-look="flat"] body::before, :root[data-look="flat"] #grain, :root[data-look="flat"] #sky, :root[data-look="flat"] #motes { display: none; }
+:root[data-look="flat"] ::selection { background: var(--go); color: var(--go-ink); }
+:root[data-look="flat"] :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root[data-look="flat"] * { scrollbar-color: var(--line-2) transparent; }
+
+/* surfaces: flat panels with a hairline and a soft warm shadow */
+:root[data-look="flat"] .glass,
+:root[data-look="flat"] .card.glass, :root[data-look="flat"] .side.glass, :root[data-look="flat"] .island.glass {
+  background: var(--panel); border: 1px solid var(--line); box-shadow: var(--soft);
+}
+:root[data-look="flat"] .side { border-radius: 14px; }
+:root[data-look="flat"] .sheet { border-radius: 14px; }
+:root[data-look="flat"] .panel { border-radius: 14px; text-align: center; }
+:root[data-look="flat"] .usage-pop { border-radius: 12px; background: var(--panel); border: 1.25px solid var(--ink-2); box-shadow: var(--hard-lg); }
+
+/* top bar */
+:root[data-look="flat"] .top { animation: fade .5s var(--ease) both; }
+:root[data-look="flat"] .brand { font-size: 14px; letter-spacing: -.01em; }
+:root[data-look="flat"] .brand b { width: 16px; height: 16px; border-radius: 4px; background: var(--go); box-shadow: inset 0 0 0 1.25px var(--go-line), 1px 1.5px 0 0 var(--go-line); }
+:root[data-look="flat"] .tally { font-size: 12px; }
+:root[data-look="flat"] .tag { border-radius: 999px; border-color: var(--line-2); font-size: 11.5px; padding: 1px 10px; }
+:root[data-look="flat"] .tag.sample { background: var(--warn-fill); color: var(--warn-text); border-color: var(--warn-line); }
+:root[data-look="flat"] .seg { border-radius: 10px; padding: 3px; gap: 2px; box-shadow: var(--soft-sm); }
+:root[data-look="flat"] .seg button { border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; transition: background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease), transform .1s var(--ease); }
+:root[data-look="flat"] .seg button.on { background: var(--go); color: var(--go-ink); box-shadow: inset 0 0 0 1.25px var(--go-line), var(--hard); }
+:root[data-look="flat"] .seg button:active:not(:disabled) { transform: translate(1px, 1.5px); }
+:root[data-look="flat"] .seg.pick { border-radius: 10px; }
+:root[data-look="flat"] .usage-btn { border-radius: 8px; height: 28px; border: 1.25px solid var(--ink-2); background: var(--raised); box-shadow: var(--press); font: 500 11.5px/1 var(--font-ui); color: var(--muted); }
+:root[data-look="flat"] .usage-btn:hover, :root[data-look="flat"] .usage-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--ink-2); background: var(--panel); }
+:root[data-look="flat"] .um-bar, :root[data-look="flat"] .u-bar { border-radius: 3px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
+:root[data-look="flat"] .um-bar b, :root[data-look="flat"] .u-bar b { border-radius: 3px; background: var(--ink-2); }
+:root[data-look="flat"] .um.near .um-bar b, :root[data-look="flat"] .u-row.near .u-bar b { background: var(--sun); }
+:root[data-look="flat"] .um.full .um-bar b, :root[data-look="flat"] .u-row.full .u-bar b { background: var(--hot); }
+:root[data-look="flat"] .u-spend .u-bar b { background: var(--line-2); }
+:root[data-look="flat"] .u-who { font: 600 11.5px/1.3 var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--muted); }
+:root[data-look="flat"] .u-head h3 { font: 700 14px/1.2 var(--font-display); }
+:root[data-look="flat"] .u-plan { border-radius: 999px; border-color: var(--ink-2); background: var(--work-fill); color: var(--work-text); }
+:root[data-look="flat"] .u-foot { border-top-color: var(--line); }
+
+/* buttons: the main one is green on a hard ink shadow and presses into the page; the others are paper with an ink rim */
+:root[data-look="flat"] .round {
+  width: 30px; height: 30px; border-radius: 8px; background: var(--raised); color: var(--ink);
+  box-shadow: inset 0 0 0 1.25px var(--ink-2), var(--press); transition: background .15s var(--ease), transform .1s var(--ease);
+}
+:root[data-look="flat"] .round:hover, :root[data-look="flat"] .round.help-btn:hover, :root[data-look="flat"] .side-toggle:hover { transform: none; background: var(--panel); color: var(--ink); }
+:root[data-look="flat"] .round:active { transform: translateY(1.5px); box-shadow: inset 0 0 0 1.25px var(--ink-2); }
+:root[data-look="flat"] .btn, :root[data-look="flat"] #send, :root[data-look="flat"] .quick button:first-child {
+  background: var(--go); color: var(--go-ink); border: 1.25px solid var(--go-line); border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), var(--hard); font-weight: 600; filter: none;
+  transition: background .15s var(--ease), transform .1s var(--ease), box-shadow .1s var(--ease), opacity .2s var(--ease);
+}
+:root[data-look="flat"] .btn { padding: 6px 14px; font-size: 12.5px; }
+:root[data-look="flat"] .btn:hover:not(:disabled), :root[data-look="flat"] #send:hover:not(:disabled), :root[data-look="flat"] .quick button:first-child:hover { background: var(--go-hover); transform: none; filter: none; }
+:root[data-look="flat"] .btn:active:not(:disabled), :root[data-look="flat"] #send:active:not(:disabled), :root[data-look="flat"] .quick button:first-child:active { transform: translate(1.5px, 2.5px); box-shadow: none; }
+:root[data-look="flat"] .btn:disabled, :root[data-look="flat"] #send:disabled { opacity: .45; box-shadow: none; }
+:root[data-look="flat"] .btn.quiet, :root[data-look="flat"] .md-copy, :root[data-look="flat"] .u-again, :root[data-look="flat"] .chip,
+:root[data-look="flat"] .quick button, :root[data-look="flat"] .fresh-btn, :root[data-look="flat"] .via, :root[data-look="flat"] .more {
+  background: var(--raised); color: var(--ink); border: 1.25px solid var(--ink-2); border-radius: 8px; box-shadow: var(--press); font-weight: 600;
+  transition: background .15s var(--ease), transform .1s var(--ease), box-shadow .1s var(--ease), color .15s var(--ease);
+}
+:root[data-look="flat"] .md-copy, :root[data-look="flat"] .u-again, :root[data-look="flat"] .fresh-btn { border-width: 1px; border-color: var(--line-2); box-shadow: none; color: var(--muted); font-weight: 500; border-radius: 7px; }
+:root[data-look="flat"] .md-copy:hover, :root[data-look="flat"] .u-again:hover:not(:disabled), :root[data-look="flat"] .fresh-btn:hover { color: var(--ink); border-color: var(--ink-2); background: var(--raised); }
+:root[data-look="flat"] :is(.btn.quiet, .chip, .quick button, .via, .more):hover:not(:disabled) { background: var(--panel); transform: none; }
+:root[data-look="flat"] :is(.btn.quiet, .chip, .quick button, .via, .more, .md-copy):active:not(:disabled) { transform: translateY(1.5px); box-shadow: none; }
+:root[data-look="flat"] .fresh-btn.cold { background: var(--warn-fill); color: var(--warn-text); border-color: var(--warn-line); }
+:root[data-look="flat"] .expand { border-radius: 7px; }
+:root[data-look="flat"] .expand:hover { transform: none; background: var(--surface-on); }
+
+/* pills: a pastel by state, outlined in ink */
+:root[data-look="flat"] .filter-chip { height: 26px; padding: 0 11px; border-radius: 999px; border-color: var(--line-2); font: 600 11.5px/1 var(--font-ui); transition: background .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease); }
+:root[data-look="flat"] .filter-chip:hover { background: var(--raised); }
+:root[data-look="flat"] .filter-chip.on { background: var(--raised); color: var(--ink); border-color: var(--ink-2); box-shadow: var(--press); }
+:root[data-look="flat"] .filter-chip.warn.on { background: var(--warn-fill); color: var(--warn-text); border-color: var(--warn-line); }
+:root[data-look="flat"] .filter-chip.work.on { background: var(--work-fill); color: var(--work-text); border-color: var(--work-line); }
+:root[data-look="flat"] .filter-chip.done.on { background: var(--done-fill); color: var(--done-text); border-color: var(--done-line); }
+:root[data-look="flat"] .filter-count { color: inherit; }
+:root[data-look="flat"] .tag-proj { border-radius: 999px; border-color: color-mix(in srgb, var(--app, var(--work)) 55%, var(--ink-2)); background: color-mix(in srgb, var(--app, var(--work)) 14%, var(--raised)); font: 600 11px/1.75 var(--font-ui); }
+:root[data-look="flat"] .scope-pill { border-radius: 999px; border-color: var(--line-2); font: 600 11.5px var(--font-ui); background: var(--raised); }
+:root[data-look="flat"] .scope-pill.on { border-color: var(--ink-2); background: color-mix(in srgb, var(--app, var(--ink)) 16%, var(--raised)); box-shadow: var(--press); }
+:root[data-look="flat"] .ctx-chip { border-radius: 8px; border-color: var(--line-2); font: 500 11.5px/1 var(--font-ui); }
+:root[data-look="flat"] .ctx-chip.cold, :root[data-look="flat"] .card-ctx.cold, :root[data-look="flat"] #m-ctx.cold { color: var(--sun-ink); }
+:root[data-look="flat"] .ctx-chip.cold { border-color: var(--warn-line); background: var(--warn-fill); }
+:root[data-look="flat"] .opt { border-radius: 8px; border: 1.25px solid var(--line-2); background-color: var(--raised); font: 500 12px var(--font-ui); }
+:root[data-look="flat"] .opt:hover:not(:disabled) { border-color: var(--ink-2); }
+
+/* the state of a session: the dot sits inside a pill of its state's colour */
+:root[data-look="flat"] .card-state { gap: 4px 8px; margin-top: -2px; font-size: 12px; }
+:root[data-look="flat"] .card-state > .dot { width: 7px; height: 7px; margin: 0 -23px 0 8px; }
+:root[data-look="flat"] .card-state b {
+  padding: 0 9px 0 21px; border-radius: 999px; border: 1px solid var(--off-line); background: var(--off-fill); color: var(--off-text);
+  font-size: 11.5px; font-weight: 600; line-height: 20px;
+}
+:root[data-look="flat"] :is(.work .card-state, .card-state.work) b { background: var(--work-fill); color: var(--work-text); border-color: var(--work-line); }
+:root[data-look="flat"] :is(.done .card-state, .card-state.done) b { background: var(--done-fill); color: var(--done-text); border-color: var(--done-line); }
+:root[data-look="flat"] :is(.warn .card-state, .card-state.warn) b { background: var(--warn-fill); color: var(--warn-text); border-color: var(--warn-line); }
+:root[data-look="flat"] .done .dot { box-shadow: none; }
+:root[data-look="flat"] .work .dot::after { display: none; }
+:root[data-look="flat"] :is(.side, .island, .target, .hero-who) .dot { animation: none; }
+:root[data-look="flat"] .warn .dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--sun) 28%, transparent); }
+:root[data-look="flat"] .hero-who.warn i { color: var(--sun-ink); }
+
+/* hero: the summary of the session in view */
+:root[data-look="flat"] .hero-float { animation: none; }
+:root[data-look="flat"] .hero-who { font-size: 12px; }
+:root[data-look="flat"] .hero-title { font: 700 24px/1.25 var(--font-display); letter-spacing: -.02em; }
+:root[data-look="flat"] .hero-last { font-size: 13px; line-height: 1.55; animation: none; }
+:root[data-look="flat"] .word { animation: none; }
+:root[data-look="flat"] .island { border-radius: 12px; padding: 4px; box-shadow: var(--soft-sm); }
+:root[data-look="flat"] .isl { border-radius: 8px; height: 30px; transition: background .2s var(--ease), padding .3s var(--ease); }
+:root[data-look="flat"] .isl-label { font-size: 12px; transition: max-width .35s var(--ease), opacity .25s var(--ease), margin .35s var(--ease); }
+:root[data-look="flat"] .isl.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-2); }
+:root[data-look="flat"] .isl-fill { background: var(--ink-2); }
+
+/* cards: paper on paper, a stripe of the app's colour, the chosen one outlined in ink on a hard shadow */
+:root[data-look="flat"] .cardwrap { animation: rise-flat .4s var(--ease) both; }
+:root[data-look="flat"] .card {
+  border-radius: 14px; padding: 18px 18px 0; gap: 11px;
+  transition: border-color .15s var(--ease), box-shadow .15s var(--ease), transform .15s var(--ease);
+}
+:root[data-look="flat"] .card.glass { background: var(--raised); border: 1px solid var(--line-2); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--app, transparent) 80%, transparent), var(--soft-sm); }
+:root[data-look="flat"] .card:hover { --lift: 0px; --grow: 1; }
+:root[data-look="flat"] .card.glass:hover { border-color: var(--ink-2); }
+:root[data-look="flat"] .col-on .card { --lift: 0px; }
+:root[data-look="flat"] .spot .card.glass { border-color: var(--ink-2); }
+:root[data-look="flat"] .col-on .card.glass { border: 1.25px solid var(--ink); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--app, transparent) 80%, transparent), var(--hard); }
+:root[data-look="flat"] .card-glow { display: none; }
+:root[data-look="flat"] .busy .card::after { top: 0; height: 3px; opacity: .9; }
+:root[data-look="flat"] .card-proj { font: 700 13.5px/1.4 var(--font-display); letter-spacing: -.01em; }
+:root[data-look="flat"] .key { font-size: 11px; }
+:root[data-look="flat"] .col-on .key { color: var(--ink); }
+:root[data-look="flat"] .card-ctx { font-size: 11.5px; }
+:root[data-look="flat"] .card-git { font: 400 11px var(--font-mono); }
+:root[data-look="flat"] .card-bg, :root[data-look="flat"] .card-wait, :root[data-look="flat"] .card-link, :root[data-look="flat"] .card-fresh-run { font-size: 12px; }
+:root[data-look="flat"] .feed { border-top: 1px dashed var(--line-2); gap: 10px; }
+:root[data-look="flat"] .sum-k { font-size: 11px; }
+:root[data-look="flat"] .sum-v { font-size: 12.5px; line-height: 1.5; }
+:root[data-look="flat"] .sumline.mine, :root[data-look="flat"] .feed .you { border-radius: 10px 10px 3px 10px; background: var(--warn-fill); color: var(--warn-text); border: 1px solid var(--warn-line); }
+:root[data-look="flat"] .sumline.mine .sum-k { color: var(--warn-text); opacity: .75; }
+:root[data-look="flat"] .sumline.now .sum-v { font-size: 11.5px; }
+:root[data-look="flat"] .feed li.new { animation: fade .3s var(--ease) both; }
+
+/* the box you write in */
+:root[data-look="flat"] .bar { animation: rise-flat .4s var(--ease) .05s both; }
+:root[data-look="flat"] .bar-row { border-radius: 14px; padding: 8px 8px 8px 16px; border: 1px solid var(--line-2); background: var(--panel); transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+:root[data-look="flat"] .bar-row:focus-within { transform: none; border-color: var(--ink-2); box-shadow: var(--soft); }
+:root[data-look="flat"] .bar.dropping .bar-row { border-color: var(--ink-2); box-shadow: 0 0 0 3px var(--go); }
+:root[data-look="flat"] .bar-row.is-shell { border-color: var(--work-line); }
+:root[data-look="flat"] .target { font-size: 12px; }
+:root[data-look="flat"] #prompt { font-size: 13.5px; }
+:root[data-look="flat"] .bar-row.is-shell #prompt { font-size: 13px; }
+:root[data-look="flat"] #send { width: 38px; height: 38px; border-radius: 9px; }
+:root[data-look="flat"] #stop { width: 38px; height: 38px; border-radius: 9px; border: 1.25px solid var(--ink-2); box-shadow: var(--press); }
+:root[data-look="flat"] #stop span { border-radius: 2px; }
+:root[data-look="flat"] .attach-btn { border-radius: 8px; }
+:root[data-look="flat"] .attach-chip { border-radius: 999px; border-color: var(--line-2); background: var(--raised); }
+:root[data-look="flat"] .bar-note { font-size: 11.5px; }
+
+/* the list of sessions */
+:root[data-look="flat"] .side { width: 258px; animation: rise-flat .4s var(--ease) both; }
+:root[data-look="flat"] .side.shut { width: 0; }
+:root[data-look="flat"] .side-head { font-size: 12px; }
+:root[data-look="flat"] .side-row { border-radius: 8px; transition: background .15s var(--ease), opacity .2s var(--ease); }
+:root[data-look="flat"] .side-row.on { background: var(--surface-on); }
+:root[data-look="flat"] .side-item { border-radius: 8px; padding: 7px 4px 7px 10px; }
+:root[data-look="flat"] .side-name { font-size: 12.5px; }
+:root[data-look="flat"] .side-sub { font-size: 11px; }
+:root[data-look="flat"] .side-group .side-fold { font-size: 12px; }
+:root[data-look="flat"] .side-find .field { border-radius: 8px; font-size: 12px; }
+:root[data-look="flat"] .side-act { border-radius: 7px; }
+:root[data-look="flat"] .side-clear { border-radius: 7px; }
+
+/* a session's whole conversation */
+:root[data-look="flat"] .sheet.in > * { animation: fade .3s var(--ease) .05s both; }
+:root[data-look="flat"] .sheet-head h2 { font: 700 17px/1.3 var(--font-display); letter-spacing: -.01em; }
+:root[data-look="flat"] .sheet-title { font-size: 12px; }
+:root[data-look="flat"] .sheet-meta { font-size: 12px; border-bottom: 1px dashed var(--line-2); }
+:root[data-look="flat"] .name-edit { border-radius: 7px; }
+:root[data-look="flat"] .thread { gap: 14px; }
+:root[data-look="flat"] .thread li { font-size: 13.5px; line-height: 1.65; }
+:root[data-look="flat"] .thread .you .bubble { border-radius: 12px 12px 4px 12px; background: var(--warn-fill); color: var(--warn-text); border: 1px solid var(--warn-line); font-weight: 500; }
+:root[data-look="flat"] .thread li.new { animation: fade-rise .35s var(--ease) both; }
+:root[data-look="flat"] .thread .tool { font-size: 12px; }
+:root[data-look="flat"] .md-h { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
+:root[data-look="flat"] .md-h1 { font-size: 17px; } :root[data-look="flat"] .md-h2 { font-size: 15px; } :root[data-look="flat"] .md-h3 { font-size: 13.5px; }
+:root[data-look="flat"] .md-code { border-radius: 5px; background: var(--sunk); border-color: var(--line); font-size: .92em; }
+:root[data-look="flat"] .md-pre { border-radius: 10px; background: var(--sunk); border-color: var(--line); }
+:root[data-look="flat"] .md-pre pre { font-size: 12.5px; }
+:root[data-look="flat"] .md-link { color: var(--ink); text-decoration-color: var(--line-2); }
+:root[data-look="flat"] .md-table th { color: var(--muted); }
+:root[data-look="flat"] .tool-cmd { border-radius: 8px; background: var(--sunk); }
+:root[data-look="flat"] .m-bg { border-radius: 10px; border-color: var(--work-line); background: color-mix(in srgb, var(--work-fill) 55%, transparent); }
+:root[data-look="flat"] .run-head { font: 600 11.5px var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--ink); }
+:root[data-look="flat"] .run-count { background: var(--work-fill); color: var(--work-text); box-shadow: inset 0 0 0 1px var(--work-line); }
+:root[data-look="flat"] .run-tag { border-color: var(--work-line); color: var(--work-text); background: var(--work-fill); }
+:root[data-look="flat"] .run-dot { background: var(--work); }
+
+/* tools and settings */
+:root[data-look="flat"] .tool:not([hidden]) { animation: rise-flat .3s var(--ease) both; }
+:root[data-look="flat"] .tool .sheet-head h2 { font-size: 19px; }
+:root[data-look="flat"] .tool-part h3 { font: 700 14px/1.3 var(--font-display); letter-spacing: -.01em; }
+:root[data-look="flat"] .tool-part + .tool-part { border-top: 1px dashed var(--line-2); }
+:root[data-look="flat"] .tool-body label { font-size: 12.5px; }
+:root[data-look="flat"] .hint { font-size: 12.5px; line-height: 1.6; }
+:root[data-look="flat"] .field { border-radius: 8px; background: var(--raised); border: 1.25px solid var(--line-2); font-size: 13px; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+:root[data-look="flat"] .field:focus-visible { outline: none; border-color: var(--ink-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--go) 80%, transparent); }
+:root[data-look="flat"] .check input { accent-color: var(--live); }
+:root[data-look="flat"] .help kbd { border-radius: 5px; border-color: var(--ink-2); box-shadow: 0 1px 0 var(--ink-2); background: var(--raised); font: 600 11px var(--font-ui); }
+:root[data-look="flat"] .swatch[aria-pressed="true"] { border-color: var(--ink); }
+:root[data-look="flat"] .report-text { border-radius: 8px; background: var(--sunk); }
+:root[data-look="flat"] .brief li { border-bottom: 1px dashed var(--line-2); }
+
+/* menus over the box: solid paper on a hard shadow, no blur */
+:root[data-look="flat"] .cmd-menu, :root[data-look="flat"] .approve {
+  border-radius: 12px; background: var(--panel); border: 1.25px solid var(--ink-2); box-shadow: var(--hard-lg);
+  -webkit-backdrop-filter: none; backdrop-filter: none; animation-duration: .2s;
+}
+:root[data-look="flat"] .approve { border-color: var(--warn-line); }
+:root[data-look="flat"] .cmd-row { border-radius: 8px; }
+:root[data-look="flat"] .cmd-row.on { background: var(--surface-on); }
+:root[data-look="flat"] .cmd-name { font-size: 12.5px; }
+:root[data-look="flat"] .cmd-about { font-size: 12px; }
+:root[data-look="flat"] .crash-note { border-radius: 10px; background: var(--panel); border: 1.25px solid var(--ink-2); box-shadow: var(--hard-lg); }
+
+/* nothing to show: a line drawing of a stack of cards, waiting */
+.panel-art { display: none; }
+:root[data-look="flat"] .panel-art { display: block; width: 168px; height: auto; margin: 2px auto 16px; }
+:root[data-look="flat"] .panel h2 { font: 700 17px/1.3 var(--font-display); letter-spacing: -.01em; }
+:root[data-look="flat"] .panel p { font-size: 13px; line-height: 1.6; }
+.art-plate { fill: var(--panel); stroke: var(--ink); stroke-width: 1.25; stroke-opacity: .85; }
+.art-crease { stroke: var(--ink); stroke-width: 1; stroke-opacity: .28; }
+.art-mark { fill: var(--live); }
 </style>
+<script>
+// The look, set before anything is drawn so the page never shows another theme first. No choice means the system's:
+// Paper by day, Ink by night. Once, the new look is put on for everyone; any theme can be picked again after.
+(() => {
+  let name = ''
+  try {
+    if (localStorage.getItem('fleet-look-intro') !== '1') {
+      localStorage.setItem('fleet-theme', 'paper')
+      localStorage.setItem('fleet-look-intro', '1')
+    }
+    name = localStorage.getItem('fleet-theme') ?? ''
+  } catch { /* nothing kept here: the system's look */ }
+  const shown = name || (matchMedia('(prefers-color-scheme: dark)').matches ? 'ink' : 'paper')
+  document.documentElement.dataset.theme = shown
+  document.documentElement.dataset.look = shown === 'paper' || shown === 'ink' ? 'flat' : ''
+})()
+</script>
 </head>
 <body>
 
@@ -803,6 +1112,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 <main class="stage" id="stage">
   <div class="fleet" id="fleet"></div>
   <div class="panel glass" id="panel" hidden>
+    <svg class="panel-art" viewBox="-95 -38 200 159" width="200" height="159" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="art-plate" d="M-89.3 56.0 L-89.1 55.0 L-88.7 54.1 L-88.1 53.1 L-87.2 52.3 L-39.7 14.5 L-38.5 13.8 L-37.2 13.1 L-35.7 12.6 L-34.1 12.2 L-32.5 12.0 L-30.7 11.9 L-29.0 12.0 L-27.3 12.2 L-25.7 12.6 L-24.3 13.1 L84.7 58.8 L86.0 59.5 L87.2 60.2 L88.1 61.1 L88.7 62.0 L89.1 63.0 L89.3 64.0 L89.3 71.0 L89.1 72.0 L88.7 72.9 L88.1 73.9 L87.2 74.7 L39.7 112.5 L38.5 113.2 L37.2 113.9 L35.7 114.4 L34.1 114.8 L32.5 115.0 L30.7 115.1 L29.0 115.0 L27.3 114.8 L25.7 114.4 L24.3 113.9 L-84.7 68.2 L-86.0 67.5 L-87.2 66.8 L-88.1 65.9 L-88.7 65.0 L-89.1 64.0 L-89.3 63.0 Z"/><path class="art-crease" d="M89.1 65.0 L88.7 65.9 L88.1 66.9 L87.2 67.7 L39.7 105.5 L38.5 106.2 L37.2 106.9 L35.7 107.4 L34.1 107.8 L32.5 108.0 L30.7 108.1 L29.0 108.0 L27.3 107.8 L25.7 107.4 L24.3 106.9 L-84.7 61.2 L-86.0 60.5 L-87.2 59.8 L-88.1 58.9 L-88.7 58.0 L-89.1 57.0"/><path class="art-plate" d="M-75.7 24.4 L-75.5 23.4 L-75.0 22.4 L-74.3 21.5 L-73.3 20.7 L-72.1 20.0 L-12.0 -11.2 L-10.6 -11.9 L-9.1 -12.3 L-7.5 -12.7 L-5.8 -12.8 L-4.1 -12.9 L-2.4 -12.7 L-0.7 -12.5 L0.9 -12.0 L2.3 -11.5 L3.5 -10.8 L93.7 47.0 L94.7 47.8 L95.6 48.7 L96.1 49.6 L96.5 50.6 L96.5 51.6 L96.5 58.6 L96.3 59.6 L95.8 60.6 L95.0 61.5 L94.1 62.3 L92.9 63.0 L32.8 94.2 L31.4 94.9 L29.9 95.3 L28.3 95.7 L26.6 95.8 L24.9 95.9 L23.1 95.7 L21.5 95.5 L19.9 95.0 L18.5 94.5 L17.2 93.8 L-72.9 36.0 L-74.0 35.2 L-74.8 34.3 L-75.4 33.4 L-75.7 32.4 L-75.7 31.4 Z"/><path class="art-crease" d="M96.3 52.6 L95.8 53.6 L95.0 54.5 L94.1 55.3 L92.9 56.0 L32.8 87.2 L31.4 87.9 L29.9 88.3 L28.3 88.7 L26.6 88.8 L24.9 88.9 L23.1 88.7 L21.5 88.5 L19.9 88.0 L18.5 87.5 L17.2 86.8 L-72.9 29.0 L-74.0 28.2 L-74.8 27.3 L-75.4 26.4 L-75.7 25.4"/><path class="art-plate" d="M-63.6 -1.1 L-63.4 -2.0 L-62.9 -3.0 L-62.1 -3.9 L-61.1 -4.7 L-59.9 -5.4 L-58.5 -6.0 L10.1 -30.7 L11.6 -31.2 L13.2 -31.5 L14.9 -31.7 L16.7 -31.7 L18.4 -31.5 L20.0 -31.2 L21.6 -30.8 L23.0 -30.2 L24.2 -29.5 L25.2 -28.7 L96.6 37.2 L97.4 38.1 L98.0 39.1 L98.3 40.1 L98.3 41.1 L98.3 48.1 L98.0 49.0 L97.5 50.0 L96.7 50.9 L95.7 51.7 L94.5 52.4 L93.1 53.0 L24.6 77.7 L23.0 78.2 L21.4 78.5 L19.7 78.7 L18.0 78.7 L16.3 78.5 L14.6 78.2 L13.1 77.8 L11.7 77.2 L10.4 76.5 L9.4 75.7 L-62.0 9.8 L-62.8 8.9 L-63.3 7.9 L-63.6 6.9 L-63.6 5.9 Z"/><path class="art-crease" d="M98.0 42.0 L97.5 43.0 L96.7 43.9 L95.7 44.7 L94.5 45.4 L93.1 46.0 L24.6 70.7 L23.0 71.2 L21.4 71.5 L19.7 71.7 L18.0 71.7 L16.3 71.5 L14.6 71.2 L13.1 70.8 L11.7 70.2 L10.4 69.5 L9.4 68.7 L-62.0 2.8 L-62.8 1.9 L-63.3 0.9 L-63.6 -0.1"/><ellipse class="art-mark" cx="62.4" cy="28.0" rx="5.1" ry="3.0"/></svg>
     <h2 id="panel-h"></h2>
     <p id="panel-p"></p>
     <button id="panel-btn" class="btn" type="button" hidden></button>
@@ -1042,9 +1352,11 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <h3>On this computer</h3>
           <div class="row"><span id="theme-label">Theme</span>
             <div class="seg pick" id="theme" role="radiogroup" aria-labelledby="theme-label">
-              <button type="button" role="radio" data-theme-pick="">System</button>
-              <button type="button" role="radio" data-theme-pick="light">Light</button>
-              <button type="button" role="radio" data-theme-pick="dark">Dark</button>
+              <button type="button" role="radio" data-theme-pick="paper">Paper</button>
+              <button type="button" role="radio" data-theme-pick="ink">Ink</button>
+              <button type="button" role="radio" data-theme-pick="" title="Paper by day, Ink by night, as your computer is set">System</button>
+              <button type="button" role="radio" data-theme-pick="light">Glass light</button>
+              <button type="button" role="radio" data-theme-pick="dark">Glass dark</button>
               <button type="button" role="radio" data-theme-pick="midnight">Night Watch</button>
               <button type="button" role="radio" data-theme-pick="galaxy">Galaxy</button>
               <button type="button" role="radio" data-theme-pick="ember">Ember</button>
@@ -1103,12 +1415,20 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 </div>
 
 <script type="module">
-// The look the person chose, applied before anything draws. No choice means the system's light or dark.
+// The look the person chose. No choice means the system's: Paper by day, Ink by night. Paper and Ink are the flat
+// look (data-look="flat"); the others keep their glass and their sky.
+const darkQuery = matchMedia('(prefers-color-scheme: dark)')
 const applyTheme = name => {
-  if (name) document.documentElement.dataset.theme = name
-  else delete document.documentElement.dataset.theme
+  const shown = name || (darkQuery.matches ? 'ink' : 'paper')
+  document.documentElement.dataset.theme = shown
+  document.documentElement.dataset.look = shown === 'paper' || shown === 'ink' ? 'flat' : ''
 }
-try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { /* system look */ }
+try { applyTheme(localStorage.getItem('fleet-theme') ?? '') } catch { applyTheme('') }
+darkQuery.addEventListener('change', () => {
+  let name = ''
+  try { name = localStorage.getItem('fleet-theme') ?? '' } catch { /* the system's */ }
+  if (name === '') applyTheme('')
+})
 // What went wrong lately: a part of the page that broke, or a message that could not be delivered. Kept so
 // "Report a problem" can say it. It never holds a message's text, only the reason and where it happened.
 // What Claude Code says when a model's allowance, or the plan's limit, is used up, said plainly with the model
@@ -1731,10 +2051,20 @@ const makeLive = async desktop => {
     }
     return /^sdk/.test(entrypoint) ? 'a script' : entrypoint ? `background (${entrypoint})` : 'background, no window'
   }
+  // Whether these processes are alive and which terminal each is in: one look answers both, so a scan that asks the
+  // two questions about the same processes starts one program instead of two.
+  let psSeen = { key: '', at: 0, out: null }
+  const psOf = async pids => {
+    const key = pids.join(',')
+    if (psSeen.key === key && Date.now() - psSeen.at < 1500) return psSeen.out
+    const out = await run('ps', ['-o', 'pid=,tty=', '-p', key])
+    psSeen = { key, at: Date.now(), out }
+    return out
+  }
   const ttyMap = async pids => {
     const map = new Map()
     if (isWin || pids.length === 0) return map
-    const out = await run('ps', ['-o', 'pid=,tty=', '-p', pids.join(',')])
+    const out = await psOf(pids)
     for (const line of (out ?? '').split('\n')) {
       const m = /^\s*(\d+)\s+(\S+)/.exec(line)
       if (m && !/^\?+$/.test(m[2]) && m[2] !== '-') map.set(Number(m[1]), m[2].startsWith('/dev/') ? m[2] : `/dev/${m[2]}`)
@@ -1835,8 +2165,8 @@ end run`
       if (out === null) return null
       return new Set(out.split('\n').map(l => Number(/^"[^"]*","(\d+)"/.exec(l)?.[1])).filter(Boolean))
     }
-    const out = await run('ps', ['-o', 'pid=', '-p', pids.join(',')])
-    return out === null ? null : new Set(out.split(/\s+/).filter(Boolean).map(Number))
+    const out = await psOf(pids)
+    return out === null ? null : new Set(out.split('\n').map(line => Number(/^\s*(\d+)/.exec(line)?.[1])).filter(Boolean))
   }
 
   const readHead = async path => {
@@ -1861,7 +2191,8 @@ end run`
       const text = await run('sh', ['-c', `tail -c "$1" "$2" | LC_ALL=C cut -b 1-${BIG_ROW + 1} | LC_ALL=C awk 'length($0) <= ${BIG_ROW}' | tail -c "$3"`, 'sh', String(raw), path, String(bytes)], 15000)
       if (text === null) break
       const isWhole = size > 0 && raw >= size
-      const isFull = new TextEncoder().encode(text).length >= bytes - 8
+      // counting the bytes of a megabyte of text is slow: its length in characters, or the file's size, says so first
+      const isFull = text.length >= bytes - 8 || (!(isWhole && size < bytes - 8) && new TextEncoder().encode(text).length >= bytes - 8)
       if (isFull || isWhole || raw > bytes * 4) return { text, isCut: isFull || !isWhole }
     }
     return { text: await run('tail', ['-c', String(bytes), path], 8000), isCut: size === 0 || size > bytes }
@@ -3264,6 +3595,8 @@ const sampleSessions = () => {
 
 const CYCLE_MS = 6500
 const still = matchMedia('(prefers-reduced-motion: reduce)')
+// set by the sky below: starts it again after it has rested
+let wakeSky = () => {}
 const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
 const cols = new Map()
 const isles = new Map()
@@ -4562,6 +4895,15 @@ const shellItem = entry => {
 
 const sheet = $('sheet')
 let sheetKey = ''
+// The conversation's rows on screen, by what each shows, so a new drawing keeps the ones that have not changed.
+let sheetRows = new Map()
+// whose conversation those rows are: a forced redraw (sheetKey cleared) still keeps them, another session does not
+let sheetRowsId = ''
+// What a row of the conversation shows: two rows with the same of this look the same.
+const rowSig = (f, how, isHeld) => f.who === 'shell'
+  ? ['shell', f.at ?? 0, f.cmd ?? '', f.isRunning ? 1 : 0, f.code ?? '', (f.out ?? '').length].join('\u0001')
+  : [f.who, f.at ?? 0, (f.text ?? '').length, (f.text ?? '').slice(0, 60), (f.text ?? '').slice(-60), f.cmd ?? '', f.failed ?? '', f.retryModel ?? '',
+    f.queued ? `queued ${f.queued.at ?? ''} ${isHeld ? 1 : 0}` : '', f.isNote ? 'note' : '', how ? `${how.isWarn ? 1 : 0} ${how.text} ${how.full}` : ''].join('\u0001')
 let isClosing = false
 const EXPAND_ICON = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 2H12v3.5M12 2 8 6M5.5 12H2V8.5M2 12l4-4"></path></svg>'
 
@@ -4704,12 +5046,17 @@ const deliveryFor = (id, f) => {
   const before = same.filter(d => d.at <= f.at + 5000)
   return before.length > 0 ? before.reduce((a, b) => (b.at > a.at ? b : a)) : same.reduce((a, b) => (b.at < a.at ? b : a))
 }
-const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const timeFormat = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' })
+const dayFormat = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' })
+const dayYearFormat = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' })
+const fullFormat = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'medium' })
+const clock = ms => timeFormat.format(ms)
 // When a message was written: the time for today's, the date as well for older ones.
 const stamp = ms => {
   const when = new Date(ms)
-  const isToday = when.toDateString() === new Date().toDateString()
-  return isToday ? clock(ms) : `${when.toLocaleDateString([], { day: 'numeric', month: 'short', ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${clock(ms)}`
+  const today = new Date()
+  const isToday = when.getDate() === today.getDate() && when.getMonth() === today.getMonth() && when.getFullYear() === today.getFullYear()
+  return isToday ? clock(ms) : `${(when.getFullYear() === today.getFullYear() ? dayFormat : dayYearFormat).format(when)}, ${clock(ms)}`
 }
 // Returns the words, the whole sentence for the tooltip, and whether it is a warning.
 const howLine = (d, entries, n) => {
@@ -4741,8 +5088,9 @@ const drawLive = (s, now) => {
   const words = liveWords(s)
   if (what.textContent !== words) what.textContent = words
   const time = liveTime(s, now)
-  what.nextElementSibling.textContent = time
-  what.nextElementSibling.hidden = time === ''
+  const box = what.nextElementSibling
+  if (box.textContent !== time) box.textContent = time
+  box.hidden = time === ''
 }
 const renderSheet = now => {
   if (state.open === '') return
@@ -4812,9 +5160,10 @@ const renderSheet = now => {
   const isSame = sheetKey.split('|')[1] === s.id
   const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80
   sheetKey = key
-  const items = found.entries.map((f, n) => {
+  const isHeld = (justSaid.get(s.id) ?? []).some(m => m.failed)
+  const make = (f, n, how) => {
     if (f.who === 'shell') return shellItem(f)
-    const li = el('li', f.who + (f.queued ? ' queued' : '') + (isSame && n === found.entries.length - 1 ? ' new' : ''))
+    const li = el('li', f.who + (f.queued ? ' queued' : ''))
     // your own words sit in a bubble as wide as they are; everything about the message goes under it
     const body = f.who === 'you' ? el('div', 'bubble') : li
     if (body !== li) li.append(body)
@@ -4879,17 +5228,13 @@ const renderSheet = now => {
     if ((f.who === 'you' || f.who === 'claude') && f.at > 0) {
       const time = el('time', 'msg-time', stamp(f.at))
       time.dateTime = new Date(f.at).toISOString()
-      time.title = new Date(f.at).toLocaleString()
+      time.title = fullFormat.format(f.at)
       meta.append(time)
     }
-    if (f.who === 'you' && !f.failed) {
-      const d = deliveryFor(s.id, f)
-      if (d) {
-        const how = howLine(d, found.entries, n)
-        const note = el('span', `sent-how${how.isWarn ? ' warn' : ''}`, how.text)
-        note.title = how.full
-        meta.append(note)
-      }
+    if (how) {
+      const note = el('span', `sent-how${how.isWarn ? ' warn' : ''}`, how.text)
+      note.title = how.full
+      meta.append(note)
     }
     if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
       const copy = el('button', 'md-copy msg-copy', 'Copy')
@@ -4902,19 +5247,50 @@ const renderSheet = now => {
     }
     if (meta.childElementCount > 0) li.append(meta)
     return li
+  }
+  // Only what changed is drawn again. A row already on screen keeps its element: a long conversation stays smooth
+  // while the session writes, and a selection, a "Copied" or where you scrolled to stay as they were.
+  const canKeep = sheetRowsId === s.id
+  const had = canKeep ? sheetRows : new Map()
+  const rows = []
+  const take = (sig, build) => {
+    const kept = had.get(sig)?.shift()
+    rows.push([sig, kept ?? build(), !kept])
+  }
+  const note = words => take(`none\u0001${words}`, () => el('li', 'none', words))
+  if (read.isMissing) note('Nothing is saved for this session yet. Claude Code saves a conversation once its first message is sent; until then it can only be written to in its own window.')
+  if (found.isCut) note(state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…')
+  found.entries.forEach((f, n) => {
+    const d = f.who === 'you' && !f.failed ? deliveryFor(s.id, f) : null
+    const how = d ? howLine(d, found.entries, n) : null
+    take(rowSig(f, how, isHeld), () => make(f, n, how))
   })
-  if (found.isCut) items.unshift(el('li', 'none', state.threads.has(s.id) ? 'Earlier messages are not shown.' : 'Reading the session…'))
-  if (read.isMissing) items.unshift(el('li', 'none', 'Nothing is saved for this session yet. Claude Code saves a conversation once its first message is sent; until then it can only be written to in its own window.'))
-  if (found.entries.length === 0 && !found.isCut && !read.isMissing) items.push(el('li', 'none', 'Nothing has been said in this session yet.'))
+  if (found.entries.length === 0 && !found.isCut && !read.isMissing) note('Nothing has been said in this session yet.')
   if (isBusy) {
     // the dots say it is working; the words beside them say on what, and for how long
-    const typing = el('li', 'typing live')
-    const time = el('span', 'live-time', liveTime(s, now))
-    time.hidden = time.textContent === ''
-    typing.append(el('i'), el('i'), el('i'), el('span', 'live-what', liveWords(s)), time)
-    items.push(typing)
+    take('live', () => {
+      const typing = el('li', 'typing live')
+      const time = el('span', 'live-time', '')
+      typing.append(el('i'), el('i'), el('i'), el('span', 'live-what', ''), time)
+      return typing
+    })
   }
-  list.replaceChildren(...items)
+  // a row new to a conversation already open comes in with a short rise; the last few only, never a whole list
+  if (canKeep) rows.forEach(([sig, node, isNew], n) => { if (isNew && sig !== 'live' && n >= rows.length - 4) node.classList.add('new') })
+  const keep = new Set(rows.map(row => row[1]))
+  for (const node of [...list.children]) if (!keep.has(node)) node.remove()
+  let at = list.firstElementChild
+  for (const [, node] of rows) {
+    if (node === at) at = at.nextElementSibling
+    else list.insertBefore(node, at)
+  }
+  sheetRows = new Map()
+  sheetRowsId = s.id
+  for (const [sig, node] of rows) {
+    if (!sheetRows.has(sig)) sheetRows.set(sig, [])
+    sheetRows.get(sig).push(node)
+  }
+  if (isBusy) drawLive(s, now)
   if (!isSame || isAtEnd) list.scrollTop = list.scrollHeight
 }
 
@@ -5102,7 +5478,8 @@ const makeCol = (s, index) => {
   link.addEventListener('pointerdown', e => e.stopPropagation())
   const branch = el('div', 'card-branch')
   const feed = el('ol', 'feed')
-  card.append(top, stateRow, freshRun, link, branch, bg, wait, feed)
+  const glow = el('i', 'card-glow')
+  card.append(top, stateRow, freshRun, link, branch, bg, wait, feed, glow)
   wrap.append(card)
 
   card.addEventListener('pointerdown', e => armDrag(e, s.id))
@@ -5128,8 +5505,7 @@ const makeCol = (s, index) => {
     const { clientX, clientY } = e
     frame = requestAnimationFrame(() => {
       frame = 0
-      card.style.setProperty('--mx', `${((clientX - box.left) / box.width) * 100}%`)
-      card.style.setProperty('--my', `${((clientY - box.top) / box.height) * 100}%`)
+      glow.style.transform = `translate(${Math.round(clientX - box.left)}px, ${Math.round(clientY - box.top)}px)`
     })
   })
   card.addEventListener('pointerleave', () => {
@@ -5170,8 +5546,15 @@ const setHero = (s, now) => {
   }, isFirst || still.matches ? 0 : 230)
 }
 
+// How long each drawing of the page took, the last 40, for the problem report and the checks.
+const renders = []
+globalThis.fleetRenders = renders
 const render = () => {
+  const t0 = performance.now()
   try { renderNow() } catch (error) { noteProblem('crash', error?.message ?? error, whereOf(error)) }
+  renders.push(Math.round((performance.now() - t0) * 10) / 10)
+  if (renders.length > 40) renders.shift()
+  wakeSky()
 }
 // ---------- the cards by state ----------
 // Above the cards: All, Needs you, Working, Done, each with its count. One click shows only that state; a second
@@ -5642,6 +6025,10 @@ const buildReport = async () => {
   }
   lines.push(`Sessions shown: ${state.sessions.length}`, ...[...tally].map(([key, n]) => `- ${n} × ${key}`))
   lines.push(`What went wrong lately: ${problems.length === 0 ? 'nothing recorded' : ''}`, ...problems.slice(-25).map(q => `- ${q.at} v${q.v} ${q.kind}${q.n > 1 ? ` ×${q.n}` : ''}: ${q.what}${q.where ? ` [${q.where}]` : ''}`))
+  if (renders.length > 0) {
+    const drew = [...renders].sort((a, b) => a - b)
+    lines.push(`Drawing the page: ${drew[Math.floor(drew.length / 2)]} ms usually, ${drew[drew.length - 1]} ms at most, over the last ${drew.length} times. Look: ${document.documentElement.dataset.theme ?? 'none'}${still.matches ? ', reduced motion' : ''}`)
+  }
   if (scans.length > 0) {
     const took = scans.map(x => x.ms).sort((a, b) => a - b)
     const last = scans[scans.length - 1]
@@ -6080,9 +6467,12 @@ promptBox.addEventListener('keydown', e => {
 })
 promptBox.addEventListener('blur', () => setTimeout(hideMenu, 120))
 
+const sizesItself = Boolean(globalThis.CSS?.supports?.('field-sizing', 'content'))
 promptBox.addEventListener('input', () => {
-  promptBox.style.height = 'auto'
-  promptBox.style.height = `${Math.min(132, promptBox.scrollHeight)}px`
+  if (!sizesItself) {
+    promptBox.style.height = 'auto'
+    promptBox.style.height = `${Math.min(132, promptBox.scrollHeight)}px`
+  }
   commands.at = 0
   drawMenu()
   const isShell = promptBox.value.trimStart().startsWith('!')
@@ -6451,6 +6841,8 @@ document.addEventListener('keydown', e => {
   let isDark = true
   let night = false
   let space = false
+  // a look can have no sky at all (--sky: none): then nothing here runs
+  let hasSky = true
   // Galaxy: a field of stars, one slowly turning spiral galaxy, rocks drifting past and a meteor now and then.
   // The galaxy is painted once onto its own small canvas and only turned and placed each frame.
   const rand = (lo, hi) => lo + Math.random() * (hi - lo)
@@ -6516,6 +6908,9 @@ document.addEventListener('keydown', e => {
     isDark = css.colorScheme.includes('dark')
     night = document.documentElement.dataset.theme === 'midnight'
     space = document.documentElement.dataset.theme === 'galaxy'
+    hasSky = css.getPropertyValue('--sky').trim() !== 'none'
+    sky.hidden = !hasSky
+    air.hidden = !hasSky
   }
   const fit = () => {
     dpr = Math.min(1.5, devicePixelRatio || 1)
@@ -6762,21 +7157,52 @@ document.addEventListener('keydown', e => {
     n.putImageData(px, 0, 0)
     $('grain').style.backgroundImage = `url(${tile.toDataURL('image/png')})`
   }
+  // The sky moves only when nothing else wants the frame. It rests while you type or scroll, while a conversation or
+  // a tool is open over it, while a card is dragged, when the window is in the background, for reduced motion, and in
+  // looks that have no sky at all. Resting, it asks for no frames; its own clock stops, so it never jumps on waking.
   let lastAt = 0
+  let skyMs = 0
+  let frame = 0
+  let busyUntil = 0
+  let restTimer = 0
+  const isResting = () => !hasSky || document.hidden || still.matches || !document.hasFocus() || state.open !== '' || state.tool !== '' || Boolean(drag?.isOn) || performance.now() < busyUntil
   const loop = ms => {
-    requestAnimationFrame(loop)
-    if (document.hidden || still.matches || !document.hasFocus() || ms - lastAt < 48) return
-    const dt = Math.min(.1, (ms - lastAt) / 1000)
+    frame = 0
+    if (isResting()) return
+    frame = requestAnimationFrame(loop)
+    if (lastAt !== 0 && ms - lastAt < 48) return
+    const step = lastAt === 0 ? 0 : Math.min(100, ms - lastAt)
     lastAt = ms
-    paint(ms, dt)
+    skyMs += step
+    paint(skyMs, step / 1000)
   }
-  const reset = () => { readColors(); fit(); paint(performance.now(), 0) }
+  wakeSky = () => {
+    if (frame !== 0 || isResting()) return
+    lastAt = 0
+    frame = requestAnimationFrame(loop)
+  }
+  const rest = () => {
+    busyUntil = performance.now() + 1200
+    clearTimeout(restTimer)
+    restTimer = setTimeout(wakeSky, 1300)
+  }
+  addEventListener('keydown', rest, true)
+  addEventListener('wheel', rest, { capture: true, passive: true })
+  addEventListener('focus', wakeSky)
+  document.addEventListener('visibilitychange', wakeSky)
+  still.addEventListener('change', wakeSky)
+  const reset = () => {
+    readColors()
+    if (!hasSky) return
+    fit()
+    paint(skyMs, 0)
+    wakeSky()
+  }
   reset()
   addEventListener('resize', reset)
   addEventListener('pointermove', e => { aim.x = e.clientX / innerWidth - .5; aim.y = e.clientY / innerHeight - .5 })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', reset)
   new MutationObserver(reset).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-  requestAnimationFrame(loop)
 }
 
 $('brand').title = `Claude Fleet ${APP_VERSION}`

@@ -95,7 +95,13 @@ This record is a file in your home folder, so it is only as trustworthy as what 
 
 ## Themes
 
-System, Light, Dark and Night Watch (black and yellow, with searchlights sweeping a night sky) and Galaxy (deep space with a turning spiral galaxy, drifting rocks and meteors), under Slack and alerts.
+Paper (the default: warm paper, ink outlines, one monospaced face, pastel state pills and a green button on a hard shadow) and Ink, its dark version. System picks Paper by day and Ink by night. The older looks are still there: Glass light, Glass dark, Night Watch (black and yellow, with searchlights sweeping a night sky), Galaxy (deep space with a turning spiral galaxy, drifting rocks and meteors), Ember, Amber, Pine, Mono and Tide. All under Slack and alerts.
+
+Paper and Ink have no moving background and no blur. In the other looks the background rests while you type, scroll or read a conversation, and nothing in them is blurred live any more.
+
+## Speed
+
+A conversation only draws the messages that are new or changed, so a long one stays smooth while the session writes. The message box sizes itself, without measuring on every key. Animations move by transform and fade only, and stop while they are hidden behind a conversation or a tool. Report a problem says how long drawing the page usually takes.
 
 ## Dot colours
 
