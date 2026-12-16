@@ -986,6 +986,12 @@ const live = async () => {
     const nameOn = async project => page.locator('.cardwrap', { hasText: project }).locator('.card-proj').first().innerText().catch(() => '')
     const nudgeName = await until(async () => ((await nameOn('letters')) === 'Plan the autumn newsletter' ? 'ok' : null), 30000)
     check('live: a session is named after what was first asked, not a later "go on."', Boolean(nudgeName), await nameOn('letters'))
+    // the summary at the top calls a session by the same name as its card, even with no title of its own
+    await page.locator('.cardwrap', { hasText: 'letters' }).first().hover().catch(() => {})
+    const heroName = await until(async () => ((await text('#hero-title')).replace(/\s+/g, ' ').trim() === 'Plan the autumn newsletter' ? 'ok' : null), 8000)
+    check('live: the summary at the top names a session as its card does', Boolean(heroName), await text('#hero-title'))
+    const placeLines = await page.evaluate(() => [...document.querySelectorAll('.card-branch .kind')].map(k => ({ text: k.textContent, tall: k.getBoundingClientRect().height / parseFloat(getComputedStyle(k).fontSize) })))
+    check('live: where a session runs and its model stay on one line on each card', placeLines.length > 0 && placeLines.every(k => k.tall < 2), JSON.stringify(placeLines.slice(0, 4)))
     const aiName = await until(async () => ((await nameOn('banners')) === 'Spring sale banner plan' ? 'ok' : null), 60000)
     check("live: Claude's short title names a session when there is one", Boolean(aiName), await nameOn('banners'))
 
@@ -1014,10 +1020,13 @@ const live = async () => {
     // Demo mode switches in place: made-up sessions only, and back to yours with the switch
     await page.keyboard.press('Escape').catch(() => {})
     await sleep(500)
-    if (await page.evaluate(() => document.getElementById('f-slack').hidden)) await page.click('[data-tool="slack"]')
-    await sleep(600)
+    // open Slack and alerts, where the switch is, unless it is open already (its button would close it)
+    for (let i = 0; i < 3 && !(await page.locator('[data-demo-pick="on"]').isVisible().catch(() => false)); i++) {
+      if (await page.evaluate(() => document.getElementById('tool').hidden || document.getElementById('f-slack').hidden)) await page.click('[data-tool="slack"]')
+      await sleep(700)
+    }
     const demoSwitch = await page.evaluate(() => { const b = document.querySelector('[data-demo-pick="on"]'); const r = b.getBoundingClientRect(); return { box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], hidden: b.closest('[hidden]')?.id ?? null, row: document.getElementById('demo-row').hidden, tool: [...document.querySelectorAll('#tools button.on')].map(x => x.textContent).join(','), sheet: document.getElementById('sheet').hidden ? 'closed' : 'open' } })
-    console.log(`DEMO SWITCH ${JSON.stringify(demoSwitch)}`)
+    if (!(await page.locator('[data-demo-pick="on"]').isVisible().catch(() => false))) console.log(`DEMO SWITCH NOT SHOWN ${JSON.stringify(demoSwitch)}`)
     await page.click('[data-demo-pick="on"]', { timeout: 10000 })
     const demoShown = await until(async () => page.evaluate(() => {
       const names = [...document.querySelectorAll('.cardwrap .card-proj')].map(n => n.textContent)
