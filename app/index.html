@@ -248,7 +248,7 @@ button, textarea { font: inherit; color: inherit; }
 .cardwrap { container: card / inline-size; scroll-snap-align: start; padding: 8px 10px 14px; min-width: 0; min-height: 0; display: flex; animation: rise .6s var(--ease) both; }
 .card {
   position: relative; overflow: hidden; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px;
-  border-radius: 26px; padding: 20px 20px 0; cursor: pointer;
+  border-radius: 26px; padding: 20px 20px 0; cursor: pointer; container-type: inline-size;
   transform: translateY(var(--lift, 0px)) scale(var(--grow, 1)); transform-origin: 50% 100%;
   transition: transform .22s var(--ease), border-color .2s var(--ease), box-shadow .22s var(--ease);
 }
@@ -269,16 +269,20 @@ button, textarea { font: inherit; color: inherit; }
 }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
 .card-top { display: flex; align-items: baseline; gap: 10px; }
-.card-proj { margin: 0; font: 700 16.5px/1.25 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.card-proj { margin: 0; font: 700 16.5px/1.25 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .key { flex: none; color: var(--muted); opacity: .55; font-size: 12px; font-variant-numeric: tabular-nums; transition: color .2s var(--ease), opacity .2s var(--ease); }
 .col-on .key { color: var(--sun-ink); opacity: 1; }
-.card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: -4px; }
+.card-state { display: flex; align-items: center; gap: 2px 9px; min-width: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: -4px; }
 .card-state b, .card-state span { white-space: nowrap; }
+.card-since { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .card-state b { color: var(--c, var(--muted)); font-weight: 600; transition: color .25s var(--ease); }
-/* how big the conversation is; amber when the next message sends it all again */
-.card-ctx { margin-left: auto; font-size: 12px; }
+/* how big the conversation is; amber when the next message sends it all again. A narrow card keeps the number and
+   lets the words go: the tooltip and the message box say them in full */
+.card-ctx { flex: none; margin-left: auto; font-size: 12px; }
 .card-ctx[hidden] { display: none; }
-.card-ctx:not([hidden]) ~ .card-app { margin-left: 0; }
+@container (max-width: 259px) { .card-ctx:not(.cold) .ctx-w { display: none; } }
+@container (max-width: 299px) { .card-ctx.cold .ctx-w { display: none; } }
+@container (max-width: 259px) { .card-git { display: none; } }
 .card-ctx.cold, .ctx-chip.cold, #m-ctx.cold { color: var(--sun-ink); }
 .ctx-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font: 500 12px/1 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: help; }
 .ctx-chip.cold { border-color: color-mix(in srgb, var(--sun) 55%, transparent); }
@@ -293,18 +297,25 @@ button, textarea { font: inherit; color: inherit; }
 .card-fresh-run::before { content: "↻ "; }
 .card-fresh-run.failed { color: var(--sun-ink); white-space: normal; }
 .card-fresh-run[hidden] { display: none; }
+.card-fresh { align-self: flex-start; max-width: 100%; margin-top: -6px; padding: 0; border: 0; background: none; color: var(--muted); font: 600 12px/1.4 var(--font-ui); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.card-fresh::before { content: "↻ "; }
+.card-fresh:hover { color: var(--ink); text-decoration: underline; }
+.card-fresh.cold { color: var(--sun-ink); }
+.card-fresh[hidden] { display: none; }
 .card-link { align-self: flex-start; max-width: 100%; margin-top: -6px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 12px/1.4 var(--font-ui); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .card-link:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
 .card-link:disabled { cursor: default; }
 .card-link::before { content: "↳ "; }
 .card-link[hidden] { display: none; }
-.card-app { margin-left: auto; display: flex; align-items: center; min-width: 0; }
+.card-app { margin-top: -4px; min-width: 0; font-size: 12.5px; }
+.card-app:empty { display: none; }
 .card-branch { min-width: 0; margin-top: -4px; display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .card-branch .kind { margin-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-git { flex: 0 4 auto; max-width: 42%; margin-left: auto; min-width: 0; font: 400 11.5px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed {
   list-style: none; margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 11px; flex: 1; min-height: 0;
   overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
 }
 .feed li { overflow-wrap: anywhere; }
 .sumline { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; align-items: baseline; }
@@ -628,6 +639,13 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 3px 12px; font-size: 13px; cursor: pointer; transition: background .4s var(--ease), transform .5s var(--spring); }
 .chip:hover { background: var(--surface-on); transform: translateY(-1px); }
+/* a folder for a new session: its name picks it, its × takes it off the list */
+.new-chip { display: inline-flex; align-items: center; padding: 0; }
+.new-chip-pick { border: 0; background: none; color: inherit; font: inherit; padding: 3px 3px 3px 12px; cursor: pointer; }
+.new-chip-x { border: 0; background: none; color: var(--muted); font: inherit; line-height: 1; padding: 3px 10px 3px 5px; cursor: pointer; }
+.new-chip-x:hover { color: var(--ink); }
+.new-chips-back { border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; padding: 3px 4px; cursor: pointer; }
+.new-chips-back:hover { color: var(--ink); }
 .btn.quiet { background: var(--surface-on); color: var(--ink); border: 1px solid var(--line); }
 .result { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; flex: 1 1 200px; min-width: 0; }
 .status { margin: 0; color: var(--muted); font-size: 13px; }
@@ -639,7 +657,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .brief p.head { color: var(--ink); font-weight: 700; margin-top: 12px; }
 .check { display: flex; align-items: center; gap: 10px; font-weight: 400 !important; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--sun); }
-.quiet-mark .card-state span:not(.dot):not(.card-app) { color: var(--sun-ink); font-weight: 600; }
+.quiet-mark .card-since { color: var(--sun-ink); font-weight: 600; }
 
 @media (max-width: 860px) {
   .top { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -1056,7 +1074,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .col-on .key { color: var(--ink); }
 :root[data-look="flat"] .card-ctx { font-size: 11.5px; }
 :root[data-look="flat"] .card-git { font: 400 11px var(--font-mono); }
-:root[data-look="flat"] .card-bg, :root[data-look="flat"] .card-wait, :root[data-look="flat"] .card-link, :root[data-look="flat"] .card-fresh-run { font-size: 12px; }
+:root[data-look="flat"] .card-bg, :root[data-look="flat"] .card-wait, :root[data-look="flat"] .card-link, :root[data-look="flat"] .card-fresh-run, :root[data-look="flat"] .card-fresh, :root[data-look="flat"] .card-app { font-size: 12px; }
 :root[data-look="flat"] .feed { border-top: 1px dashed var(--line-2); gap: 10px; }
 :root[data-look="flat"] .sum-k { font-size: 11px; }
 :root[data-look="flat"] .sum-v { font-size: 12.5px; line-height: 1.5; }
@@ -1632,7 +1650,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.61'
+const APP_VERSION = '0.3.62'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -4467,6 +4485,22 @@ const nameOf = s => {
   return givenNames[s.id] || s.project
 }
 const projectTag = s => el('span', 'tag-proj', s.project)
+// Where a session runs, in a word or two for its card (its details in the conversation say it in full): Fleet for one
+// started or run from here, closed for one whose window is gone, an editor by its name when that is known.
+const editorShort = s => {
+  const bin = String(s.via?.bin ?? '')
+  return /\.cursor\//.test(bin) ? 'Cursor' : /\.windsurf\//.test(bin) ? 'Windsurf' : /\.vscode-insiders\//.test(bin) ? 'VS Code Insiders' : /\.vscode\//.test(bin) ? 'VS Code' : 'editor'
+}
+const whereShort = s => {
+  const app = s.app ?? ''
+  return app === 'this app' || app === 'a turn from this app' ? 'Fleet'
+    : app === 'not running now' ? 'closed'
+    : /^ended mid-task/.test(app) ? 'ended mid-task'
+    : /^background/.test(app) ? 'background'
+    : app === 'desktop' ? 'Claude app'
+    : app === 'editor' ? editorShort(s)
+    : app
+}
 
 // ---------- where you work ----------
 // Each session already says where it runs. Two things are a matter of preference, and are remembered:
@@ -4655,7 +4689,6 @@ const ctxTip = x => {
   if (x.isWarm) return `${size} Its cache is warm for ${ago(x.left)} more, so your next message re-reads it at a tenth of the price of new input.`
   return `${size} Its cache ${x.age === Infinity ? 'has expired' : `expired ${ago(x.age - x.ttl)} ago`} (it lasts ${x.kind === '1h' ? 'an hour' : 'five minutes'} after the last request), so your next message sends all ${fmtTok(x.tokens)} again and writes it to the cache, at more than the price of new input.`
 }
-const ctxShort = x => (!x ? '' : isCold(x) ? `${fmtTok(x.tokens)} · ${x.isOtherModel ? 'other model' : 'cache expired'}` : `${fmtTok(x.tokens)} context`)
 
 // ---------- fresh start ----------
 // A long conversation costs more with every step, because each step sends all of it again. A fresh start asks the
@@ -5624,8 +5657,8 @@ const makeCol = (s, index) => {
   top.append(name, key, expand, shut)
   const stateRow = el('div', 'card-state')
   const stateWord = el('b')
-  const since = el('span')
-  const where = el('span', 'card-app')
+  const since = el('span', 'card-since')
+  const where = el('div', 'card-app')
   const bg = el('div', 'card-bg')
   const bgText = el('span', 'card-bg-text')
   const bgTime = el('span', 'card-bg-time')
@@ -5634,13 +5667,16 @@ const makeCol = (s, index) => {
   const wait = el('div', 'card-wait')
   wait.hidden = true
   const ctx = el('span', 'card-ctx')
-  const freshBtn = el('button', 'fresh-btn', 'Fresh start')
+  const ctxN = el('span', 'ctx-n')
+  const ctxW = el('span', 'ctx-w')
+  ctx.append(ctxN, ctxW)
+  const freshBtn = el('button', 'card-fresh', 'Fresh start')
   freshBtn.type = 'button'
   freshBtn.hidden = true
   freshBtn.addEventListener('click', e => { e.stopPropagation(); openFresh(s.id) })
   freshBtn.addEventListener('pointerdown', e => e.stopPropagation())
   freshBtn.addEventListener('keydown', e => e.stopPropagation())
-  stateRow.append(el('span', 'dot'), stateWord, since, ctx, freshBtn, where)
+  stateRow.append(el('span', 'dot'), stateWord, since, ctx)
   const freshRun = el('button', 'card-fresh-run')
   freshRun.type = 'button'
   freshRun.hidden = true
@@ -5654,7 +5690,8 @@ const makeCol = (s, index) => {
   const branch = el('div', 'card-branch')
   const feed = el('ol', 'feed')
   const glow = el('i', 'card-glow')
-  card.append(top, stateRow, freshRun, link, branch, bg, wait, feed, glow)
+  // what it is and where, then what is going on with it, then its summary
+  card.append(top, stateRow, branch, where, freshRun, freshBtn, link, bg, wait, feed, glow)
   wrap.append(card)
 
   card.addEventListener('pointerdown', e => armDrag(e, s.id))
@@ -5688,7 +5725,7 @@ const makeCol = (s, index) => {
     syncFlow()
   })
   $('fleet').append(wrap)
-  return { wrap, card, key, name, stateWord, since, ctx, freshBtn, freshRun, link, where, branch, bg, bgText, bgTime, wait, feed, feedKey: null }
+  return { wrap, card, key, name, stateWord, since, ctx, ctxN, ctxW, freshBtn, freshRun, link, where, branch, bg, bgText, bgTime, wait, feed, feedKey: null }
 }
 
 const setHero = (s, now) => {
@@ -5820,9 +5857,11 @@ const renderNow = () => {
     c.stateWord.textContent = look.label
     c.since.textContent = s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
     const cx = ctxOf(s, now)
-    const cxWords = ctxShort(cx)
-    if (c.ctx.textContent !== cxWords) c.ctx.textContent = cxWords
-    c.ctx.hidden = cxWords === ''
+    const cxN = cx ? fmtTok(cx.tokens) : ''
+    const cxW = !cx ? '' : isCold(cx) ? ` · ${cx.isOtherModel ? 'other model' : 'cache expired'}` : ' context'
+    if (c.ctxN.textContent !== cxN) c.ctxN.textContent = cxN
+    if (c.ctxW.textContent !== cxW) c.ctxW.textContent = cxW
+    c.ctx.hidden = !cx
     c.ctx.classList.toggle('cold', isCold(cx))
     c.ctx.title = ctxTip(cx)
     // a big conversation offers a fresh start, once it has finished
@@ -5863,10 +5902,14 @@ const renderNow = () => {
     const waitWords = held === 0 ? '' : `${held === 1 ? 'Your message is' : `${held} messages are`} waiting · sent when it has finished`
     if (c.wait.textContent !== waitWords) c.wait.textContent = waitWords
     c.wait.hidden = held === 0
-    const branchKey = `${s.project}\n${s.app ?? ''}\n${shortModel(s.model)}\n${s.branch ?? ''}`
+    // the project, where it runs and its model; its branch only when it is not the usual main one
+    const placeWords = [whereShort(s), shortModel(s.model)].filter(Boolean).join(' · ')
+    const gitWords = s.branch && !/^(main|master)$/.test(s.branch) ? s.branch : ''
+    const branchKey = `${s.project}\n${placeWords}\n${gitWords}`
     if (c.branchKey !== branchKey) {
       c.branchKey = branchKey
-      c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
+      c.branch.replaceChildren(projectTag(s), ...(placeWords ? [el('span', 'kind', placeWords)] : []), ...(gitWords ? [el('span', 'card-git', gitWords)] : []))
+      c.branch.title = [s.app, shortModel(s.model), s.branch ? `branch ${s.branch}` : ''].filter(Boolean).join(' · ')
     }
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
@@ -6085,15 +6128,39 @@ $('tools').addEventListener('click', e => {
 $('tool-close').addEventListener('click', closeTool)
 $('help-btn').addEventListener('click', () => openTool('help'))
 
-const prepareNew = () => {
-  const folders = [...new Map(state.sessions.filter(s => s.cwd).map(s => [s.cwd, s.project])).entries()]
+// The folders offered for a new session: the ones your sessions are in, the latest first. One you no longer use comes
+// off the list with its ×, and stays off; nothing happens to the folder itself, and Show removed puts them all back.
+const hiddenFolders = () => {
+  try { return new Set(JSON.parse(readPref('fleet-new-hidden') ?? '[]')) } catch { return new Set() }
+}
+const drawNewChips = () => {
+  const hidden = hiddenFolders()
+  const latest = [...state.sessions].filter(s => s.cwd).sort((a, b) => (b.since ?? 0) - (a.since ?? 0))
+  const folders = [...new Map(latest.filter(s => !hidden.has(s.cwd)).map(s => [s.cwd, s.project])).entries()]
+  const gone = new Set(latest.filter(s => hidden.has(s.cwd)).map(s => s.cwd)).size
+  const back = el('button', 'new-chips-back', `Show removed (${gone})`)
+  back.type = 'button'
+  back.addEventListener('click', () => { writePref('fleet-new-hidden', '[]'); drawNewChips() })
   $('new-chips').replaceChildren(...folders.map(([cwd, project]) => {
-    const chip = el('button', 'chip', project)
-    chip.type = 'button'
-    chip.title = cwd
-    chip.addEventListener('click', () => { $('new-folder').value = cwd; $('new-task').focus() })
+    const chip = el('span', 'chip new-chip')
+    const pick = el('button', 'new-chip-pick', project)
+    pick.type = 'button'
+    pick.title = cwd
+    pick.addEventListener('click', () => { $('new-folder').value = cwd; $('new-task').focus() })
+    const drop = el('button', 'new-chip-x', '×')
+    drop.type = 'button'
+    drop.title = `Remove ${project} from this list. The folder itself is not touched.`
+    drop.setAttribute('aria-label', `Remove ${project} from this list`)
+    drop.addEventListener('click', () => {
+      writePref('fleet-new-hidden', JSON.stringify([...hiddenFolders(), cwd]))
+      drawNewChips()
+    })
+    chip.append(pick, drop)
     return chip
-  }))
+  }), ...(gone > 0 ? [back] : []))
+}
+const prepareNew = () => {
+  drawNewChips()
   $('new-out').textContent = ''
   drawWhere()
   $('new-folder').focus()
