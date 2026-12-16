@@ -66,22 +66,6 @@ const sample = async () => {
   }))
   check('sample: the original Paper look is on by default (Paper with Light)', look.theme === 'paper' && look.flat === 'flat' && /Mono/.test(look.font) && look.kept === 'flat light 2', JSON.stringify(look))
   check('sample: Paper draws no sky and no live blur, and its grid moves', look.sky === 'none' && look.motes !== 'none' && (look.blur === 'none' || look.blur === ''), JSON.stringify(look))
-  // hovering a card raises columns from the grid under it, on a small canvas of their own drawn on every frame the
-  // screen shows; once they are still they are not drawn again, and they go when the pointer leaves the card
-  const riseCard = await page.locator('.cardwrap').nth(1).locator('.card').boundingBox()
-  const rise0 = await page.evaluate(() => globalThis.fleetRiseFrames ?? 0)
-  await page.mouse.move(riseCard.x + riseCard.width * .3, riseCard.y + 60)
-  await sleep(600)
-  const rising = await page.evaluate(() => ({ frames: globalThis.fleetRiseFrames ?? 0, shown: [...document.querySelectorAll('canvas.rise')].filter(c => !c.hidden).length }))
-  check('sample: hovering a card raises columns under it, drawn on every frame', rising.shown === 1 && rising.frames - rise0 >= 20, JSON.stringify({ frames: rising.frames - rise0, shown: rising.shown }))
-  await sleep(5500)
-  const restA = await page.evaluate(() => globalThis.fleetRiseFrames)
-  await sleep(1000)
-  const restB = await page.evaluate(() => globalThis.fleetRiseFrames)
-  check('sample: columns that are still are not drawn again', restB - restA <= 3, `${restB - restA} frames in a second`)
-  await page.mouse.move(3, 3)
-  await sleep(1000)
-  check('sample: the columns go when the pointer leaves the card', await page.evaluate(() => [...document.querySelectorAll('canvas.rise')].every(c => c.hidden)))
   const rows = await page.locator('.side-row').count()
 
   await page.keyboard.press(`${mod}+k`)
@@ -198,6 +182,37 @@ const sample = async () => {
   await page.keyboard.press('Escape')
   await until(async () => ((await page.evaluate(() => document.getElementById('sheet').hidden)) ? 'gone' : null), 15000)
   await sleep(400)
+  // hovering a card raises columns from the grid under it, on a small canvas of their own drawn on every frame the
+  // page gets (counted against frames asked for alongside, so a slow machine is not held to 60 a second); once they
+  // are still they are not drawn again, and they go when the pointer leaves the card
+  await page.mouse.move(3, 3)
+  await sleep(400)
+  const riseCard = await page.locator('.cardwrap').nth(1).locator('.card').boundingBox()
+  await page.evaluate(() => {
+    globalThis.fleetRiseLog = []
+    globalThis.__raf = 0
+    globalThis.__rafOn = true
+    globalThis.__sky0 = globalThis.fleetSkyFrames
+    const tick = () => { globalThis.__raf += 1; if (globalThis.__rafOn) requestAnimationFrame(tick) }
+    requestAnimationFrame(tick)
+  })
+  const rise0 = await page.evaluate(() => globalThis.fleetRiseFrames ?? 0)
+  await page.mouse.move(riseCard.x + riseCard.width * .3, riseCard.y + 60)
+  await sleep(900)
+  const rising = await page.evaluate(() => {
+    globalThis.__rafOn = false
+    const log = globalThis.fleetRiseLog ?? []
+    return { frames: globalThis.fleetRiseFrames ?? 0, raf: globalThis.__raf, sky: globalThis.fleetSkyFrames - globalThis.__sky0, shown: [...document.querySelectorAll('canvas.rise')].filter(c => !c.hidden).length, gaps: log.slice(1, 16).map((t, i) => Math.round(t - log[i])) }
+  })
+  check('sample: hovering a card raises columns under it, drawn on every frame', rising.shown === 1 && rising.frames - rise0 >= Math.max(4, rising.raf * .7), JSON.stringify({ ...rising, frames: rising.frames - rise0 }))
+  await sleep(5500)
+  const restA = await page.evaluate(() => globalThis.fleetRiseFrames)
+  await sleep(1000)
+  const restB = await page.evaluate(() => globalThis.fleetRiseFrames)
+  check('sample: columns that are still are not drawn again', restB - restA <= 3, `${restB - restA} frames in a second`)
+  await page.mouse.move(3, 3)
+  await sleep(1000)
+  check('sample: the columns go when the pointer leaves the card', await page.evaluate(() => [...document.querySelectorAll('canvas.rise')].every(c => c.hidden)))
 
   // what a session has running: a command named by what Claude called it, and an agent in the background
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
