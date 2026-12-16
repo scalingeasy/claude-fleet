@@ -1015,7 +1015,10 @@ const live = async () => {
     await page.keyboard.press('Escape').catch(() => {})
     await sleep(500)
     if (await page.evaluate(() => document.getElementById('f-slack').hidden)) await page.click('[data-tool="slack"]')
-    await page.click('[data-demo-pick="on"]')
+    await sleep(600)
+    const demoSwitch = await page.evaluate(() => { const b = document.querySelector('[data-demo-pick="on"]'); const r = b.getBoundingClientRect(); return { box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], hidden: b.closest('[hidden]')?.id ?? null, row: document.getElementById('demo-row').hidden, tool: [...document.querySelectorAll('#tools button.on')].map(x => x.textContent).join(','), sheet: document.getElementById('sheet').hidden ? 'closed' : 'open' } })
+    console.log(`DEMO SWITCH ${JSON.stringify(demoSwitch)}`)
+    await page.click('[data-demo-pick="on"]', { timeout: 10000 })
     const demoShown = await until(async () => page.evaluate(() => {
       const names = [...document.querySelectorAll('.cardwrap .card-proj')].map(n => n.textContent)
       return document.getElementById('src-tag')?.textContent === 'Demo' && names.includes('Fix rounding in checkout totals') ? { names, tag: 'Demo' } : null

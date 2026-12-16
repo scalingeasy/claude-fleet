@@ -298,8 +298,8 @@ button, textarea { font: inherit; color: inherit; }
 .card-link[hidden] { display: none; }
 .card-app { margin-left: auto; display: flex; align-items: center; min-width: 0; }
 .card-branch { min-width: 0; margin-top: -4px; display: flex; align-items: center; gap: 4px; color: var(--muted); }
-.card-branch .kind { margin-left: 4px; }
-.card-git { margin-left: auto; min-width: 0; font: 400 11.5px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-branch .kind { margin-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-git { flex: 0 1 auto; max-width: 42%; margin-left: auto; min-width: 0; font: 400 11.5px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed {
   list-style: none; margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 11px; flex: 1; min-height: 0;
   overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
@@ -1630,7 +1630,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.56'
+const APP_VERSION = '0.3.57'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -5677,7 +5677,8 @@ const setHero = (s, now) => {
   $('hero-proj').textContent = s.project
   $('hero-state').textContent = look.label
   $('hero-since').textContent = s.quietMs > 0 ? `and quiet for ${ago(s.quietMs)}` : `for ${ago(now - s.since)}`
-  const title = s.title || s.ask || 'No title yet'
+  // the same name the card and the list give it
+  const title = nameOf(s) || 'No title yet'
   const last = (s.tone === 'attention' ? '' : summaries.get(s.id)?.done) || s.last || 'Nothing written yet.'
   const key = `${s.id}\n${title}\n${last}`
   if (key === heroKey) return
