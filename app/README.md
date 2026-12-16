@@ -103,7 +103,7 @@ Moving background: On or Off. With Paper and the other colours, the background i
 
 ## Demo mode
 
-Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Nothing is read from this computer and nothing is sent. The Demo tag at the top opens the switch. Switching reloads Fleet; if a session is working inside Fleet, it asks for a second click, since that session would stop as when you quit.
+Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Nothing is read from this computer and nothing is sent. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.
 
 ## Speed
 

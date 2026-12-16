@@ -1007,6 +1007,19 @@ const live = async () => {
     check('live: reading many sessions does not list the processes once for each', looks.length === 4 && looks.every(x => x.sessions >= 12 && (x.by.ps ?? 0) <= 8 && x.runs <= 20), JSON.stringify(looks))
     check('live: the report says how long reading the sessions takes', /Reading the sessions: \d+ ms usually, \d+ ms at most/.test(report ?? ''), (report ?? '').split('\n').find(l => l.startsWith('Reading the sessions')) ?? 'not in the report')
     check('live: no page errors', errors.length === 0, errors.join(' // '))
+    // Demo mode switches in place: made-up sessions only, and back to yours with the switch
+    await page.keyboard.press('Escape').catch(() => {})
+    await sleep(500)
+    if (await page.evaluate(() => document.getElementById('f-slack').hidden)) await page.click('[data-tool="slack"]')
+    await page.click('[data-demo-pick="on"]')
+    const demoShown = await until(async () => page.evaluate(() => {
+      const names = [...document.querySelectorAll('.cardwrap .card-proj')].map(n => n.textContent)
+      return document.getElementById('src-tag')?.textContent === 'Demo' && names.includes('Fix rounding in checkout totals') ? { names, tag: 'Demo' } : null
+    }).catch(() => null), 15000)
+    check('live: demo mode shows only made-up sessions', Boolean(demoShown) && !demoShown.names.some(n => /Tidy the till|launch post|install guide/.test(n)), JSON.stringify(demoShown))
+    await page.click('[data-demo-pick="off"]')
+    const realAgain = await until(async () => page.evaluate(() => (document.getElementById('src-tag')?.textContent === 'This computer' && [...document.querySelectorAll('.cardwrap .card-proj')].some(n => !/Fix rounding in checkout totals|Write the webhooks guide/.test(n.textContent)) ? 'back' : null)).catch(() => null), 30000)
+    check('live: turning demo mode off brings your sessions back, with no restart', Boolean(realAgain))
     await browser.close()
   } finally {
     stop()

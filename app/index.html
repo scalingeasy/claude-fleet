@@ -352,6 +352,8 @@ button, textarea { font: inherit; color: inherit; }
 /* Help */
 .help-btn { width: 28px; height: 28px; font-weight: 700; font-size: 14px; }
 .tag.demo { cursor: pointer; }
+/* in the Mac title bar a plain element drags the window: the Demo tag must take the click */
+.top .tag.demo { -webkit-app-region: no-drag; app-region: no-drag; }
 .round.help-btn:hover { transform: scale(1.1); }
 /* How it works: short and scannable. The states as pills, a grid of one-line tiles, the keys as chips, and the two
    longer parts folded away until asked for. */
@@ -1453,6 +1455,17 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         </div>
         <div class="tool-part">
           <h3>On this computer</h3>
+          <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
+          <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
+          <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
+          <span class="result" id="ask-here-out" aria-live="polite"></span>
+          <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
+          <span class="result" id="notify-out" aria-live="polite"></span>
+        </div>
+      </fieldset>
+      <!-- The look and demo mode work whatever Fleet shows, so they sit outside the settings that need your sessions -->
+      <div class="tool-part" id="look-part">
+        <h3>Look</h3>
           <div class="row"><span id="style-label">Theme</span>
             <div class="seg pick" id="style-pick" role="radiogroup" aria-labelledby="style-label">
               <button type="button" role="radio" data-style-pick="glass" title="Glass cards over a moving sky, in the system's own type">Original</button>
@@ -1492,16 +1505,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
               <button type="button" role="radio" data-demo-pick="on">On</button>
             </div>
           </div>
-          <p class="hint" id="demo-hint" hidden>Shows made-up sessions, conversations and usage, for showing Fleet to someone. Your own sessions stay hidden and untouched until you turn it off. Switching reloads Fleet.</p>
+          <p class="hint" id="demo-hint" hidden>Shows made-up sessions, conversations and usage, for showing Fleet to someone. Your own sessions stay hidden until you turn it off; any running inside Fleet keep running.</p>
           <span class="result" id="demo-out" aria-live="polite"></span>
-          <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
-          <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
-          <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
-          <span class="result" id="ask-here-out" aria-live="polite"></span>
-          <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
-          <span class="result" id="notify-out" aria-live="polite"></span>
-        </div>
-      </fieldset>
+      </div>
     </div>
 
   </div>
@@ -1615,7 +1621,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.54'
+const APP_VERSION = '0.3.55'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -6494,22 +6500,18 @@ $('theme').addEventListener('click', e => {
   applyTheme()
   drawTheme()
 })
-// Demo mode: Fleet starts with made-up sessions instead of yours. It is a reload either way, so nothing of one is left
-// in the other. Sessions running inside Fleet stop on a reload, as when you quit, so then it asks for a second click.
-let demoArmed = 0
+// Demo mode: Fleet shows made-up sessions instead of yours. It switches in place, both ways: nothing reloads, and
+// sessions running inside Fleet carry on while the demo is shown (the app's window does not let the page reload itself).
 $('demo-pick').addEventListener('click', e => {
   const btn = e.target.closest('button')
   if (!btn) return
   const isOn = btn.dataset.demoPick === 'on'
-  if (isOn === (readPref('fleet-demo') === '1')) return
-  const inside = state.sessions.filter(x => runsHere(x)).length
-  if (inside > 0 && Date.now() - demoArmed > 8000) {
-    demoArmed = Date.now()
-    $('demo-out').textContent = `${inside === 1 ? 'A session is' : `${inside} sessions are`} working inside Fleet and would stop, as when you quit. Click ${isOn ? 'On' : 'Off'} again to switch anyway.`
-    return
-  }
+  if (isOn === Boolean(state.isDemo)) return
   writePref('fleet-demo', isOn ? '1' : '0')
-  location.reload()
+  $('demo-out').textContent = ''
+  if (isOn) startDemo()
+  else stopDemo().catch(error => { $('demo-out').textContent = `Could not show your sessions: ${error?.message ?? error}` })
+  drawTheme()
 })
 $('motion-pick').addEventListener('click', e => {
   const btn = e.target.closest('button')
@@ -8084,11 +8086,11 @@ const startLive = async desktop => {
   drawUsage()
   $('src-tag').className = 'tag'
   $('src-tag').textContent = 'This computer'
-  setInterval(() => { pollAsks().catch(() => {}) }, 1500)
+  setInterval(() => { if (!state.isDemo) pollAsks().catch(() => {}) }, 1500)
   let isScanning = false
   let idleTicks = 0
   const tick = async isForced => {
-    if (isScanning || document.hidden) return
+    if (isScanning || document.hidden || state.isDemo) return
     if (isForced !== true && !document.hasFocus() && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
     isScanning = true
     const began = { at: performance.now(), runs: state.ops?.perf?.runs ?? 0, by: { ...(state.ops?.perf?.by ?? {}) } }
@@ -8192,6 +8194,7 @@ const boot = async () => {
     : { width: 1280, height: 820, minWidth: 820, minHeight: 600 }).catch(console.error)
   $('demo-row').hidden = false
   $('demo-hint').hidden = false
+  state.bootDesktop = desktop
   if (readPref('fleet-demo') === '1') {
     startDemo()
     return
@@ -8202,16 +8205,70 @@ const boot = async () => {
 }
 // Demo mode, in the installed app: the made-up sessions the page shows outside the app, and none of yours. Nothing is
 // read from this computer and nothing is sent anywhere; the tag at the top says so and opens the switch.
+const leaveConversation = () => {
+  if (state.open === '') return
+  sheet.hidden = true
+  state.open = ''
+  if (!state.tool) $('mid').classList.remove('open')
+}
 const startDemo = () => {
   state.isDemo = true
+  state.mode = 'sample'
+  state.sessions = sampleSessions()
+  state.selected = 's1'
+  state.spot = 's1'
+  state.filter = ''
+  state.note = ''
+  leaveConversation()
+  sheetKey = ''
+  usage.at = 0
+  usage.list = []
   const tag = $('src-tag')
   tag.className = 'tag sample demo'
   tag.textContent = 'Demo'
   tag.title = 'Made-up sessions, for showing Fleet. Click to turn demo mode off.'
-  tag.onclick = () => openTool('slack')
+  tag.onclick = () => {
+    if (state.tool !== 'slack') openTool('slack')
+    setTimeout(() => $('demo-row').scrollIntoView({ block: 'center', behavior: still.matches ? 'auto' : 'smooth' }), 80)
+  }
   $('src-note').textContent = ''
   refreshUsage()
   render()
+}
+// Back to your own sessions: carry on reading them if they were read before the demo, or start now.
+const stopDemo = async () => {
+  state.isDemo = false
+  state.sessions = []
+  state.selected = ''
+  state.spot = ''
+  state.note = ''
+  leaveConversation()
+  sheetKey = ''
+  usage.at = 0
+  usage.list = []
+  const tag = $('src-tag')
+  tag.className = 'tag'
+  tag.textContent = 'This computer'
+  tag.title = ''
+  tag.onclick = null
+  if (state.ops) {
+    state.mode = 'live'
+    drawUsage()
+    render()
+    await state.rescan?.()
+    refreshUsage(true).catch(() => {})
+    return
+  }
+  const desktop = state.bootDesktop
+  if (!desktop) {
+    state.mode = 'sample'
+    state.sessions = sampleSessions()
+    render()
+    return
+  }
+  const access = await desktop.permissions.state('full-access').catch(() => 'unavailable')
+  if (access === 'granted') await startLive(desktop)
+  else gate(desktop, access)
 }
 boot().catch(console.error)
 </script>
