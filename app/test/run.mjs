@@ -167,6 +167,13 @@ const sample = async () => {
   await sleep(900)
   const live = (await text('#thread .typing')).replace(/\s+/g, ' ')
   check('sample: a working conversation says what Claude is doing and for how long', /^Running: Run the cart and tax test suites ?\d+s$/.test(live.trim()), live)
+  // the moving background does not stop while a conversation is open, nor while you type
+  const framesAt = await page.evaluate(() => globalThis.fleetSkyFrames ?? 0)
+  await page.locator('#prompt').pressSequentially('still moving', { delay: 50 })
+  await sleep(1000)
+  const framesLater = await page.evaluate(() => globalThis.fleetSkyFrames ?? 0)
+  await page.fill('#prompt', '')
+  check('sample: the moving background keeps going with a conversation open and while typing', framesLater >= framesAt + 15, `${framesAt} then ${framesLater} frames`)
   const mine = await page.evaluate(() => { const li = [...document.querySelectorAll('#thread li.you')].pop(); const b = li.querySelector('.bubble').getBoundingClientRect(); const t = document.getElementById('thread').getBoundingClientRect(); return { atRight: Math.round(t.right - b.right) < 60, label: getComputedStyle(li, '::before').content, copyShown: Number(getComputedStyle(li.querySelector('.msg-copy')).opacity), border: getComputedStyle(li.querySelector('.bubble')).borderTopWidth } })
   check('sample: your own message is a plain bubble on the right, with nothing loud around it', mine.atRight && (mine.label === 'none' || mine.label === 'normal') && mine.copyShown === 0 && mine.border === '1px', JSON.stringify(mine))
   await page.keyboard.press('Escape')

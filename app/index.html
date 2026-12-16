@@ -1481,10 +1481,10 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <div class="row"><span id="bg-label">Paper background</span>
             <div class="seg pick" id="bg-pick" role="radiogroup" aria-labelledby="bg-label">
               <button type="button" role="radio" data-bg-pick="charge" title="Sparks of charge running along the grid lines, turning where two lines cross">Charge</button>
-              <button type="button" role="radio" data-bg-pick="code" title="Lines of code drifting down behind the cards">Code</button>
+              <button type="button" role="radio" data-bg-pick="code" title="Little chips of code travelling the grid lines, dropping characters as they go">Code</button>
             </div>
           </div>
-          <p class="hint">Night Watch and Galaxy bring their own scenes, with either theme. A moving background rests while you type, scroll or read a conversation, and when Fleet is in the background.</p>
+          <p class="hint">Night Watch and Galaxy bring their own scenes, with either theme. A moving background stops only when Fleet is hidden.</p>
           <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
@@ -1606,7 +1606,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.51'
+const APP_VERSION = '0.3.52'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -7016,7 +7016,23 @@ document.addEventListener('keydown', e => {
   let isMoving = true
   let spark = ['62,154,85', '116,87,204']
   let codeInk = '110,101,90'
+  let inkRgb = '29,27,24'
+  let panelRgb = '249,242,232'
   let codeFont = '12px monospace'
+  // each spark's soft glow, drawn once per colour and size and stamped on every frame
+  let glows = []
+  const makeGlow = rgb => {
+    const r = Math.ceil(8 * dpr)
+    const c = document.createElement('canvas')
+    c.width = c.height = r * 2
+    const x = c.getContext('2d')
+    const soft = x.createRadialGradient(r, r, 0, r, r, r)
+    soft.addColorStop(0, `rgba(${rgb},${isDark ? .5 : .35})`)
+    soft.addColorStop(1, `rgba(${rgb},0)`)
+    x.fillStyle = soft
+    x.fillRect(0, 0, r * 2, r * 2)
+    return c
+  }
   const rgbOf = value => {
     const v = String(value).trim()
     const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v)
@@ -7097,6 +7113,8 @@ document.addEventListener('keydown', e => {
     mode = !isFlat ? 'sky' : night || space ? 'scene' : readPref('fleet-bg') === 'code' ? 'code' : 'charge'
     spark = [rgbOf(css.getPropertyValue('--live')), rgbOf(css.getPropertyValue('--work'))]
     codeInk = rgbOf(css.getPropertyValue('--muted'))
+    inkRgb = rgbOf(css.getPropertyValue('--ink'))
+    panelRgb = rgbOf(css.getPropertyValue('--panel').trim() || css.getPropertyValue('--bg'))
     const onGrid = mode === 'charge' || mode === 'code'
     sky.hidden = onGrid
     air.hidden = onGrid && !isMoving
@@ -7108,7 +7126,7 @@ document.addEventListener('keydown', e => {
     sky.height = Math.max(64, Math.round(innerHeight / 6))
     air.width = Math.round(innerWidth * dpr)
     air.height = Math.round(innerHeight * dpr)
-    codeFont = `${Math.round(12 * dpr)}px "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace`
+    codeFont = `600 ${Math.round(11 * dpr)}px "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace`
   }
   // The Paper theme's grid is tiles of 52 by 30 with both diagonals, so its lines cross every 26 across and 15 down.
   // A spark runs from crossing to crossing and sometimes takes the other line where two cross (mostly the gentle
@@ -7158,44 +7176,80 @@ document.addEventListener('keydown', e => {
         a.lineTo(pts[k][0] * dpr, pts[k][1] * dpr)
         a.stroke()
       }
-      const glow = a.createRadialGradient(hx * dpr, hy * dpr, 0, hx * dpr, hy * dpr, 8 * dpr)
-      glow.addColorStop(0, `rgba(${color},${(isDark ? .5 : .35) * fade})`)
-      glow.addColorStop(1, `rgba(${color},0)`)
-      a.fillStyle = glow
-      a.beginPath(); a.arc(hx * dpr, hy * dpr, 8 * dpr, 0, 6.3); a.fill()
+      const glow = glows[c.hue]
+      if (glow) {
+        a.globalAlpha = fade
+        a.drawImage(glow, hx * dpr - glow.width / 2, hy * dpr - glow.height / 2)
+        a.globalAlpha = 1
+      }
       a.fillStyle = `rgba(${isDark ? '255,255,255' : color},${.9 * fade})`
       a.beginPath(); a.arc(hx * dpr, hy * dpr, 1.6 * dpr, 0, 6.3); a.fill()
     }
   }
-  // The other choice: a few columns of code drifting down behind the cards. Each column writes one character as it
-  // moves down a line, and everything written fades a little every frame, so each trails off behind its head.
+  // The other choice: small chips of code travelling the grid the way the sparks do, turning where two lines cross and
+  // dropping a character on each crossing they pass, which fades behind them.
   const GLYPHS = '{}[]()<>=+-*/;:._|&!?#$%0123456789abcdefxyz'
-  const LINE = 16
-  const streams = []
-  const newStream = anywhere => ({
-    x: Math.floor(Math.random() * Math.ceil(innerWidth / LINE)) * LINE + 3,
-    y: anywhere ? rand(-40, innerHeight) : rand(-140, -10), speed: rand(34, 92), moved: 0, hue: Math.random() < .25 ? 1 : 0,
-  })
+  const TOKENS = ['{ }', '=>', '</>', '0x1F', 'fn()', 'if', '&&', '[ ]', '//', '++', '!=', 'git', 'npm', 'ok', '200', 'λ', '#!', '::', 'let', 'async']
+  const packets = []
+  const newPacket = () => ({ ...newCharge(), speed: rand(1.4, 2.4), span: rand(6, 11), token: TOKENS[Math.floor(Math.random() * TOKENS.length)], marks: [], w: 0 })
   const paintCode = dt => {
-    a.globalCompositeOperation = 'destination-out'
-    a.fillStyle = `rgba(0,0,0,${Math.min(1, 1 - Math.pow(1 - .045, dt * 30))})`
-    a.fillRect(0, 0, air.width, air.height)
-    a.globalCompositeOperation = 'source-over'
-    const want = Math.round(Math.min(34, Math.max(12, innerWidth / 48)))
-    while (streams.length < want) streams.push(newStream(true))
-    if (streams.length > want) streams.length = want
+    a.clearRect(0, 0, air.width, air.height)
+    const want = Math.round(Math.min(14, Math.max(6, (innerWidth * innerHeight) / 140000)))
+    while (packets.length < want) packets.push(newPacket())
+    if (packets.length > want) packets.length = want
     a.font = codeFont
-    a.textBaseline = 'top'
-    for (let i = 0; i < streams.length; i += 1) {
-      const st = streams[i]
-      st.y += st.speed * dt
-      st.moved += st.speed * dt
-      if (st.y > innerHeight + 24) { streams[i] = newStream(false); continue }
-      while (st.moved >= LINE) {
-        st.moved -= LINE
-        a.fillStyle = st.hue ? `rgba(${spark[1]},${isDark ? .62 : .5})` : isDark ? `rgba(${spark[0]},.58)` : `rgba(${codeInk},.5)`
-        a.fillText(GLYPHS[Math.floor(Math.random() * GLYPHS.length)], st.x * dpr, (st.y - st.moved) * dpr)
+    a.textAlign = 'center'
+    a.textBaseline = 'middle'
+    a.lineCap = 'round'
+    for (let i = 0; i < packets.length; i += 1) {
+      const c = packets[i]
+      c.life += dt
+      c.at += c.speed * dt
+      for (const mark of c.marks) mark.age += dt
+      while (c.marks.length > 0 && c.marks[0].age > 1.8) c.marks.shift()
+      while (c.at >= 1) {
+        c.at -= 1
+        c.trail.push([c.m, c.n])
+        if (c.trail.length > 3) c.trail.shift()
+        c.m += c.dx
+        c.n += c.dy
+        const own = c.token.replace(/\s/g, '')
+        c.marks.push({ m: c.m, n: c.n, ch: Math.random() < .6 ? own[Math.floor(Math.random() * own.length)] : GLYPHS[Math.floor(Math.random() * GLYPHS.length)], age: 0 })
+        if (Math.random() < .3) [c.dx, c.dy] = Math.random() < .8 ? [c.dx, -c.dy] : [-c.dx, c.dy]
       }
+      const hx = (c.m + c.dx * c.at) * GX
+      const hy = (c.n + c.dy * c.at) * GY
+      if (c.life > c.span || hx < -80 || hx > innerWidth + 80 || hy < -80 || hy > innerHeight + 80) { packets[i] = newPacket(); continue }
+      const fade = Math.max(0, Math.min(1, c.life / .6, (c.span - c.life) / 1))
+      const color = spark[c.hue]
+      // the line it came along, faint
+      const pts = [...c.trail.map(([m, n]) => [m * GX, n * GY]), [c.m * GX, c.n * GY], [hx, hy]]
+      a.strokeStyle = `rgba(${color},${(isDark ? .3 : .22) * fade})`
+      a.lineWidth = dpr
+      a.beginPath()
+      pts.forEach(([x, y], k) => (k === 0 ? a.moveTo(x * dpr, y * dpr) : a.lineTo(x * dpr, y * dpr)))
+      a.stroke()
+      // the characters it dropped
+      for (const mark of c.marks) {
+        a.fillStyle = `rgba(${isDark ? color : codeInk},${(1 - mark.age / 1.8) * (isDark ? .65 : .6) * fade})`
+        a.fillText(mark.ch, mark.m * GX * dpr, mark.n * GY * dpr)
+      }
+      // the chip itself
+      if (c.w === 0) c.w = a.measureText(c.token).width
+      const px = hx * dpr
+      const py = hy * dpr
+      const padX = 6 * dpr
+      const half = 8.5 * dpr
+      a.beginPath()
+      if (a.roundRect) a.roundRect(px - c.w / 2 - padX, py - half, c.w + padX * 2, half * 2, 5 * dpr)
+      else a.rect(px - c.w / 2 - padX, py - half, c.w + padX * 2, half * 2)
+      a.fillStyle = `rgba(${panelRgb},${.94 * fade})`
+      a.fill()
+      a.lineWidth = dpr
+      a.strokeStyle = `rgba(${color},${(isDark ? .85 : .75) * fade})`
+      a.stroke()
+      a.fillStyle = isDark ? `rgba(${color},${fade})` : `rgba(${inkRgb},${.85 * fade})`
+      a.fillText(c.token, px, py + .5 * dpr)
     }
   }
   const paint = (ms, dt) => {
@@ -7438,16 +7492,15 @@ document.addEventListener('keydown', e => {
     n.putImageData(px, 0, 0)
     $('grain').style.backgroundImage = `url(${tile.toDataURL('image/png')})`
   }
-  // The background moves only when nothing else wants the frame. It rests while you type or scroll, while a
-  // conversation or a tool is open over it (not the settings, so a choice there can be seen), while a card is dragged,
-  // when the window is in the background, for reduced motion, and when moving backgrounds are off. Resting, it asks
-  // for no frames; its own clock stops, so it never jumps on waking.
+  // The background keeps moving while Fleet is on screen, whatever you do in it: stopping it while you typed or read
+  // looked like it had frozen. It stops only when the window is hidden (minimised or covered), while a card is being
+  // dragged, for reduced motion, and when moving backgrounds are turned off. Stopped, it asks for no frames; its own
+  // clock stops too, so it never jumps when it starts again.
   let lastAt = 0
   let skyMs = 0
   let frame = 0
-  let busyUntil = 0
-  let restTimer = 0
-  const isResting = () => !hasSky || !isMoving || document.hidden || still.matches || !document.hasFocus() || state.open !== '' || (state.tool !== '' && state.tool !== 'slack') || Boolean(drag?.isOn) || performance.now() < busyUntil
+  globalThis.fleetSkyFrames = 0
+  const isResting = () => !hasSky || !isMoving || document.hidden || still.matches || Boolean(drag?.isOn)
   const loop = ms => {
     frame = 0
     if (isResting()) return
@@ -7457,19 +7510,13 @@ document.addEventListener('keydown', e => {
     lastAt = ms
     skyMs += step
     paint(skyMs, step / 1000)
+    globalThis.fleetSkyFrames += 1
   }
   wakeSky = () => {
     if (frame !== 0 || isResting()) return
     lastAt = 0
     frame = requestAnimationFrame(loop)
   }
-  const rest = () => {
-    busyUntil = performance.now() + 1200
-    clearTimeout(restTimer)
-    restTimer = setTimeout(wakeSky, 1300)
-  }
-  addEventListener('keydown', rest, true)
-  addEventListener('wheel', rest, { capture: true, passive: true })
   addEventListener('focus', wakeSky)
   document.addEventListener('visibilitychange', wakeSky)
   still.addEventListener('change', wakeSky)
@@ -7477,7 +7524,8 @@ document.addEventListener('keydown', e => {
     readColors()
     fit()
     charges.length = 0
-    streams.length = 0
+    packets.length = 0
+    glows = spark.map(makeGlow)
     if (!hasSky) return
     paint(skyMs, 0)
     wakeSky()
