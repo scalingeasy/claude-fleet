@@ -443,7 +443,10 @@ const live = async () => {
     // under the click.
     const openTalk = async (card, name = '') => {
       for (let turn = 0; turn < 3; turn += 1) {
-        await card.locator('[aria-label^="Open the full"]').first().click({ force: true }).catch(() => {})
+        // A plain click waits until the card has stopped moving and the button is what is under the pointer. A forced
+        // click on a card still sliding into its new place by state can land on the next card's close button.
+        const btn = card.locator('[aria-label^="Open the full"]').first()
+        await btn.click({ timeout: 6000 }).catch(async () => { await sleep(800); await btn.click({ force: true }).catch(() => {}) })
         if (!(await until(async () => ((await page.evaluate(() => !document.getElementById('sheet').hidden)) ? 'open' : null), 4000))) continue
         if (!name || (await page.evaluate(() => document.getElementById('sheet-proj')?.textContent ?? '')).includes(name)) return
         await page.keyboard.press('Escape')
