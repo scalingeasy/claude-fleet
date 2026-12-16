@@ -101,6 +101,8 @@ Colours: System, Light, Dark, Night Watch, Galaxy, Ember, Amber, Pine, Mono and 
 
 Moving background: On or Off. With Paper and the other colours, the background is the page's own grid, with sparks of charge running along its lines and turning where two cross, or (Paper background: Code) little chips of code travelling the lines the same way, dropping characters as they go. It keeps moving while you type or read, and stops only when Fleet is hidden. Hover a card and the grid under it rises into a row of columns: a wave that peaks under the pointer and follows it across the card, its tallest column topped in the theme's accent; they sink back when you move away. Paper draws nothing with blur.
 
+In the usage panel, Where it went folds to one line (the biggest user and its share) until you open it; it stays as you left it.
+
 ## Demo mode
 
 Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Nothing is read from this computer and nothing is sent. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.

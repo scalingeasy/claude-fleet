@@ -156,6 +156,9 @@ const sample = async () => {
   })
   check('sample: usage is weighed by kind, a reply counts once, and agents count with their session', JSON.stringify(by.list) === JSON.stringify([['aaa', 2, 395007, 30502, 1], ['bbb', 1, 68010, 0, 0], ['fleet', 1, 1600, 0, 0]]) && by.total === 464617 && by.write === 445000, JSON.stringify(by))
   await page.locator('#usage-btn').click()
+  const folded = await page.evaluate(() => ({ hidden: document.querySelector('#usage-pop .u-spend-body')?.hidden, peek: document.querySelector('#usage-pop .u-spend-peek')?.textContent ?? '' }))
+  check('sample: Where it went is folded to one line until opened', folded.hidden === true && /\d+%$/.test(folded.peek), JSON.stringify(folded))
+  await page.locator('#usage-pop .u-spend-toggle').click()
   const spent = await until(async () => { const t = (await page.locator('#usage-pop').innerText()).replace(/\s+/g, ' '); return /Where it went/i.test(t) && /Most of it, \d+%, went to re-reading conversations from the cache/.test(t) ? t : null }, 5000)
   const spendNames = await page.locator('#usage-pop .u-spend .u-title').allInnerTexts()
   check('sample: the usage panel says where it went, and why, biggest first', Boolean(spent) && JSON.stringify(spendNames) === JSON.stringify(['Fix rounding in checkout totals', 'Add PDF export for invoices', 'Backfill March orders']) && /agents 11%/.test(spent ?? ''), `${JSON.stringify(spendNames)} ${(spent ?? '').slice(0, 300)}`)
@@ -781,6 +784,7 @@ const live = async () => {
     await page.locator('#usage-btn').click()
     // read again now: the panel was opened a moment ago, before these records were written
     await page.locator('#usage-again').click().catch(() => {})
+    if ((await page.locator('#usage-pop .u-spend-toggle').getAttribute('aria-expanded').catch(() => 'true')) === 'false') await page.locator('#usage-pop .u-spend-toggle').click()
     const spendText = async () => (await page.locator('#usage-pop').innerText()).replace(/\s+/g, ' ')
     const wentWhere = await until(async () => ((await page.locator('#usage-pop .u-spend').count()) >= 2 ? spendText() : null), 30000)
     const titles = await page.locator('#usage-pop .u-spend .u-title').allInnerTexts()

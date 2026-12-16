@@ -135,6 +135,15 @@ button, textarea { font: inherit; color: inherit; }
 .u-sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .u-none { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .u-cause { margin: 10px 0 2px; font-size: 12.5px; line-height: 1.5; }
+/* Where it went folds to one line: its title, the biggest user, and a chevron */
+.u-spend-toggle { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 16px; padding: 8px 0 2px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.u-spend-toggle .u-who { flex: none; margin: 0; }
+.u-spend-peek { flex: 1; display: flex; justify-content: flex-end; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.u-peek-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.u-peek-pct { flex: none; font-variant-numeric: tabular-nums; }
+.u-spend-toggle::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 3px 0; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); transition: transform .2s var(--ease); }
+.u-spend-toggle[aria-expanded="true"]::after { margin-bottom: -2px; transform: rotate(-135deg); }
+.u-spend-toggle:hover .u-spend-peek, .u-spend-toggle:hover .u-who { color: var(--ink); }
 .u-spend .u-sub { line-height: 1.45; }
 /* a share of what was used, not a limit: drawn in the quiet colour */
 .u-spend .u-bar b { background: color-mix(in srgb, var(--ink) 45%, transparent); }
@@ -1621,7 +1630,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.55'
+const APP_VERSION = '0.3.56'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -7906,29 +7915,48 @@ const usageRow = (title, used, pct, tone, sub) => {
   row.append(line, bar, el('div', 'u-sub', sub))
   return row
 }
+// Where it went: folded to one line (the biggest user) until opened; opened or not is kept, so a redraw keeps it.
 const spendParts = () => {
-  const out = [el('p', 'u-who u-spend-head', `Where it went · since ${clock(spend.since || spendWindowStart())}`)]
+  const isOpen = readPref('fleet-spend-open') === '1'
+  const head = el('button', 'u-spend-toggle')
+  head.type = 'button'
+  head.setAttribute('aria-expanded', String(isOpen))
+  const peek = el('span', 'u-spend-peek', '')
+  head.append(el('span', 'u-who u-spend-head u-spend-title', `Where it went · since ${clock(spend.since || spendWindowStart())}`), peek)
+  const body = el('div', 'u-spend-body')
+  body.hidden = !isOpen
+  head.addEventListener('click', () => {
+    const open = body.hidden
+    body.hidden = !open
+    head.setAttribute('aria-expanded', String(open))
+    writePref('fleet-spend-open', open ? '1' : '0')
+  })
+  const out = [head, body]
   if (!spend.found) {
-    out.push(el('p', 'u-none', 'Reading your sessions…'))
+    peek.textContent = 'reading…'
+    body.append(el('p', 'u-none', 'Reading your sessions…'))
     return out
   }
   const by = spendBy(spend.found, ownSpend.filter(o => o.at >= spend.since))
   if (by.total === 0) {
-    out.push(el('p', 'u-none', 'Nothing used since then, as far as the records on this computer show.'))
+    peek.textContent = 'nothing yet'
+    body.append(el('p', 'u-none', 'Nothing used since then, as far as the records on this computer show.'))
     return out
   }
-  out.push(el('p', 'u-cause', causeOf(by)))
+  const top = by.list[0]
+  if (top) peek.append(el('span', 'u-peek-name', spendLabel(top)), el('span', 'u-peek-pct', ` · ${pctOf(top.weight, by.total)}%`))
+  body.append(el('p', 'u-cause', causeOf(by)))
   for (const g of by.list.slice(0, 8)) {
     const models = [...g.models.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => shortModel(m)).filter(Boolean).join(', ')
     const agents = pctOf(g.agentWeight, g.weight)
     const row = usageRow(spendLabel(g), `${pctOf(g.weight, by.total)}%`, pctOf(g.weight, by.total), '',
       [models, `${g.requests} request${g.requests === 1 ? '' : 's'}`, `re-read ${fmtTok(g.read)}`, `cache writes ${fmtTok(g.m5 + g.h1)}`, `new ${fmtTok(g.input)}`, `Claude wrote ${fmtTok(g.out)}`, agents >= 10 ? `agents ${agents}%` : ''].filter(Boolean).join(' · '))
     row.classList.add('u-spend')
-    out.push(row)
+    body.append(row)
   }
   const rest = by.list.slice(8)
-  if (rest.length > 0) out.push(el('p', 'u-none', `and ${rest.length} more, ${pctOf(rest.reduce((n, g) => n + g.weight, 0), by.total)}% between them`))
-  out.push(el('p', 'u-foot', `Shares are estimates, from what Claude Code saved on this computer: each kind of token is weighed by its API price. A re-read from the cache costs a tenth of new input; Claude's writing, thinking included, five times. ${spend.isAsking ? 'Reading again…' : `Read ${Date.now() - spend.at < 60000 ? 'just now' : `${ago(Date.now() - spend.at)} ago`}.`}`))
+  if (rest.length > 0) body.append(el('p', 'u-none', `and ${rest.length} more, ${pctOf(rest.reduce((n, g) => n + g.weight, 0), by.total)}% between them`))
+  body.append(el('p', 'u-foot', `Shares are estimates, from what Claude Code saved on this computer: each kind of token is weighed by its API price. A re-read from the cache costs a tenth of new input; Claude's writing, thinking included, five times. ${spend.isAsking ? 'Reading again…' : `Read ${Date.now() - spend.at < 60000 ? 'just now' : `${ago(Date.now() - spend.at)} ago`}.`}`))
   return out
 }
 
