@@ -85,6 +85,8 @@ const sample = async () => {
   check('sample: the card shortcut picks the second card', await page.evaluate(() => document.querySelectorAll('.cardwrap')[1].classList.contains('col-on')))
   await page.keyboard.press(`${mod}+/`)
   check('sample: the help shortcut opens help', await page.locator('#f-help').isVisible())
+  const helpShape = await page.evaluate(() => ({ tiles: document.querySelectorAll('#f-help .help-tile').length, folded: [...document.querySelectorAll('#f-help details')].every(d => !d.open), words: document.getElementById('f-help').innerText.split(/\s+/).filter(Boolean).length }))
+  check('sample: How it works is short, with the long parts folded away', helpShape.tiles === 12 && helpShape.folded && helpShape.words < 260, JSON.stringify(helpShape))
   await page.keyboard.press('Escape')
 
   // plan usage: a meter in the top bar, and the rows of /usage under it

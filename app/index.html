@@ -352,12 +352,31 @@ button, textarea { font: inherit; color: inherit; }
 /* Help */
 .help-btn { width: 28px; height: 28px; font-weight: 700; font-size: 14px; }
 .round.help-btn:hover { transform: scale(1.1); }
-.help-lead { margin: 0 0 4px; font-size: 16px; text-wrap: balance; }
-.help ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.help ul + ul { margin-top: 4px; }
-.help li { display: flex; align-items: baseline; gap: 8px; color: var(--muted); }
-.help li b { color: var(--ink); font-weight: 600; flex: none; }
-.help-dot { flex: none; display: inline-grid; place-items: center; width: 16px; align-self: center; }
+/* How it works: short and scannable. The states as pills, a grid of one-line tiles, the keys as chips, and the two
+   longer parts folded away until asked for. */
+.help { display: flex; flex-direction: column; gap: 22px; max-width: 980px; }
+.help-lead { margin: 0; font-size: 15px; color: var(--muted); text-wrap: balance; }
+.help-states { display: flex; flex-wrap: wrap; gap: 8px; }
+.help-state { display: inline-flex; align-items: center; gap: 8px; padding: 5px 13px 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 600; }
+.help-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+.help-tile { display: flex; flex-direction: column; gap: 5px; padding: 13px 15px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.help-tile > b { color: var(--ink); font-size: 13px; font-weight: 600; }
+.help-tile > span { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.help-tile > span b { color: var(--ink); font-weight: 600; }
+.help-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px 40px; }
+.help-h { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.help-keys { display: grid; grid-template-columns: max-content 1fr; gap: 9px 16px; align-items: center; margin: 0; }
+.help-keys dt, .help-keys dd { margin: 0; }
+.help-keys dd { color: var(--muted); font-size: 13px; }
+.help-more { border-top: 1px solid var(--line); padding-top: 14px; }
+.help-more summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; color: var(--ink); font-size: 13px; font-weight: 600; width: fit-content; }
+.help-more summary::-webkit-details-marker { display: none; }
+.help-more summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s var(--ease); }
+.help-more[open] summary::before { transform: rotate(45deg); }
+.help-more > :not(summary) { margin-top: 12px; }
+.help-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.help-notes li { position: relative; padding-left: 16px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.help-notes li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--line); }
 .help .md-table { width: 100%; }
 .help .md-table td { color: var(--muted); }
 .help .md-table td b { color: var(--ink); font-weight: 600; }
@@ -1097,6 +1116,13 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .field { border-radius: 8px; background: var(--raised); border: 1.25px solid var(--line-2); font-size: 13px; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
 :root[data-look="flat"] .field:focus-visible { outline: none; border-color: var(--ink-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--go) 80%, transparent); }
 :root[data-look="flat"] .check input { accent-color: var(--live); }
+:root[data-look="flat"] .help-tile { background: var(--raised); border-color: var(--line); box-shadow: var(--soft-sm); }
+:root[data-look="flat"] .help-state { background: var(--off-fill); border-color: var(--off-line); color: var(--off-text); }
+:root[data-look="flat"] .help-state.warn { background: var(--warn-fill); border-color: var(--warn-line); color: var(--warn-text); }
+:root[data-look="flat"] .help-state.work { background: var(--work-fill); border-color: var(--work-line); color: var(--work-text); }
+:root[data-look="flat"] .help-state.done { background: var(--done-fill); border-color: var(--done-line); color: var(--done-text); }
+:root[data-look="flat"] .help-more { border-top: 1px dashed var(--line-2); }
+:root[data-look="flat"] .help-notes li::before { background: var(--line-2); }
 :root[data-look="flat"] .help kbd { border-radius: 5px; border-color: var(--ink-2); box-shadow: 0 1px 0 var(--ink-2); background: var(--raised); font: 600 11px var(--font-ui); }
 :root[data-look="flat"] .swatch[aria-pressed="true"] { border-color: var(--ink); }
 :root[data-look="flat"] .report-text { border-radius: 8px; background: var(--sunk); }
@@ -1298,95 +1324,70 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     </div>
 
     <div id="f-help" class="help" hidden>
-      <p class="help-lead">Run every Claude Code session on this computer from this one window.</p>
-
-      <div class="tool-part">
-        <h3>What you see</h3>
-        <ul>
-          <li><span class="help-dot work"><span class="dot"></span></span><b>Flashing blue</b> working</li>
-          <li><span class="help-dot done"><span class="dot"></span></span><b>Green</b> done</li>
-          <li><span class="help-dot warn"><span class="dot"></span></span><b>Amber</b> needs you</li>
-        </ul>
-        <ul>
-          <li><b>Card</b> Goal, Done, Next. Double-click it for the full conversation.</li>
-          <li><b>×</b> on a card puts it away. The session keeps running and stays in the list on the left.</li>
-        </ul>
+      <p class="help-lead">Every Claude Code session on this computer, in one window.</p>
+      <div class="help-states" aria-label="What the colours mean">
+        <span class="help-state warn"><span class="dot"></span>Needs you</span>
+        <span class="help-state work"><span class="dot"></span>Working</span>
+        <span class="help-state done"><span class="dot"></span>Done</span>
       </div>
 
-      <div class="tool-part">
-        <h3>Sending a message</h3>
-        <p class="hint">Click a card, type at the bottom, press Enter. How it gets there depends on where the session runs.</p>
-        <ul>
-          <li><b>Several at once</b> press <b>+ Add sessions</b> beside the name, or hold <kbd class="mod"></kbd> and click more cards. The same message goes to each.</li>
-          <li><b>By state</b> cards, and the list on the left, are ordered by state: what needs you first, then what is working, then what is done. Above the cards, click Needs you, Working or Done to see only those; click it again, or All, to see everything. The card you are writing to stays in view even if its state changes.</li>
-          <li><b>Modes</b> under the message box, next to model and effort, you pick the mode a message runs in: Manual (Claude asks before each change), Accept edits, Plan, Auto, or Don't ask. Left alone, a session keeps the mode it is already in, which is shown there and in the details above its conversation. New session has the same choice. A session in a terminal changes its own mode with Shift+Tab.</li>
-          <li><b>While it works</b> beside the dots in a conversation you see what Claude is doing this moment, such as "Reading checkout.ts", and for how long. You can write to a working session. If its turn was started from here, the message goes straight in and Claude reads it at its next step, as when you type in Claude Code while it works. If it is working in a window of its own that Fleet cannot type into (VS Code, for one), the message waits, shows as waiting with Edit and Cancel, and is sent the moment the session has finished.</li>
-          <li><b>Fresh start</b> when a conversation is big, its card has a Fresh start button (also beside Context in its conversation). The session writes a handoff note, and a new session in the same folder starts from that note and carries on, named as the next part: "Map the tiles · part 2". Each card says which part it continues or which carries it on, and the note is kept in ~/.claude/fleet/handoffs. It runs on its own: the panel closes as soon as you start it, the card says how it goes, and you can carry on with other sessions meanwhile.</li>
-          <li><b>Context</b> each card says how big its conversation is, as "182k context". Every message sends the whole conversation again: while its cache is warm (an hour after its last request, five minutes for agents) that is cheap, and once the cache has expired it is sent at full price and more. Then the card says "cache expired" in amber, and so does the line under the message box.</li>
-          <li><b>Usage</b> the meter at the top right shows how much of your plan is used in the current 5-hour session and in the week. Click it for how much is left, when each resets, and the week for one model. These are the same numbers as /usage in Claude Code. Reading them sends no message and uses nothing. Below them, "Where it went" shows which sessions used it since the 5-hour window began, and why, from what Claude Code saved on this computer. If you use two accounts on this computer, each is listed with its settings folder.</li>
-          <li><b>Names</b> a session is named after its work: Claude Code's own title for it, or a short title Claude writes with the summary, or the first thing you asked. A nudge such as "go on" is never used. Double-click a name to change it.</li>
-          <li><b>Running</b> a card shows what a session has running, such as a command or an agent working in the background, and for how long.</li>
-          <li><b>Under each message you send</b> Fleet says how it was sent and what came of it, also after the app reloads.</li>
-          <li><b>Which sessions get a card</b> one that is working or waiting on you, one that finished in the last half hour, and one you open from the list. Closing a card never brings up another; it comes back only when that session starts working again.</li>
-          <li><b>Cards stay</b> until you close them. If the editor or terminal a session ran in is closed, its card stays and says "not running now", and a message from here carries the session on.</li>
-          <li><b>A model used up?</b> Pick another model under the message box, or press <b>Send again with…</b> under the message that did not go through.</li>
-          <li><b>Attach</b> press the paperclip, paste a screenshot, or drop a file on the window. Fleet saves a copy and tells Claude where it is.</li>
-        </ul>
+      <div class="help-grid">
+        <div class="help-tile"><b>Write</b><span>Pick a card, type below, press Enter.</span></div>
+        <div class="help-tile"><b>Several at once</b><span><b>+ Add sessions</b>, or hold <kbd class="mod-name"></kbd> and click cards.</span></div>
+        <div class="help-tile"><b>Open</b><span>Double-click a card for the whole conversation.</span></div>
+        <div class="help-tile"><b>Put away</b><span>× hides a card. The session keeps running.</span></div>
+        <div class="help-tile"><b>Filter</b><span>Needs you, Working or Done, above the cards.</span></div>
+        <div class="help-tile"><b>Modes</b><span>Manual, Accept edits, Plan, Auto, Don't ask.</span></div>
+        <div class="help-tile"><b>While it works</b><span>Write anyway. Claude reads it at its next step.</span></div>
+        <div class="help-tile"><b>Fresh start</b><span>A long session hands off to a new part.</span></div>
+        <div class="help-tile"><b>Context</b><span>Each card shows its size. Amber costs more.</span></div>
+        <div class="help-tile"><b>Usage</b><span>Top right: your plan, this session and week.</span></div>
+        <div class="help-tile"><b>Attach</b><span>Paperclip, paste, or drop a file.</span></div>
+        <div class="help-tile"><b>Rename</b><span>Double-click a session's name.</span></div>
+      </div>
+
+      <div class="help-cols">
+        <div>
+          <h3 class="help-h">In the box</h3>
+          <dl class="help-keys">
+            <dt><kbd>Enter</kbd></dt><dd>Send</dd>
+            <dt><kbd>/</kbd></dt><dd>Commands and skills</dd>
+            <dt><kbd>!</kbd></dt><dd>A shell command, in its folder</dd>
+          </dl>
+        </div>
+        <div>
+          <h3 class="help-h">Keys</h3>
+          <dl class="help-keys">
+            <dt><kbd><span class="mod"></span>K</kbd></dt><dd>Search</dd>
+            <dt><kbd><span class="mod"></span>1–9</kbd></dt><dd>Go to a card</dd>
+            <dt><kbd><span class="mod"></span>N</kbd></dt><dd>New session</dd>
+            <dt><kbd><span class="mod"></span>⇧ ← →</kbd></dt><dd>Move a card</dd>
+            <dt><kbd><span class="mod"></span>⇧ A</kbd></dt><dd>Send to every card</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+          </dl>
+        </div>
+      </div>
+
+      <details class="help-more">
+        <summary>Where your message goes</summary>
         <div class="md-table-wrap"><table class="md-table">
           <tr><th>Session runs in</th><th>Your message</th><th>Permission is asked</th></tr>
-          <tr><td><b>VS Code</b></td><td>Runs from this app</td><td>Here, as Allow or Deny</td></tr>
-          <tr><td><b>Started here</b></td><td>Goes straight in</td><td>Here, as Allow or Deny</td></tr>
-          <tr><td><b>Terminal</b></td><td>Typed into that terminal</td><td>In that terminal, and here too once the switch below is on</td></tr>
+          <tr><td><b>VS Code</b></td><td>Runs from this app</td><td>Here</td></tr>
+          <tr><td><b>Started here</b></td><td>Goes straight in</td><td>Here</td></tr>
+          <tr><td><b>Terminal</b></td><td>Typed into that terminal</td><td>There, and here with Ask me here on</td></tr>
         </table></div>
-        <p class="hint">To be asked here for work you start in VS Code or a terminal as well, turn on <b>Slack and alerts → Ask me here when any session needs permission</b>. The prompt still shows in that window too; answer in either place.</p>
-      </div>
-
-      <div class="tool-part">
-        <h3>What you can type</h3>
-        <ul>
-          <li><b>Plain text</b> a message to the session.</li>
-          <li><b>/</b> opens your commands and skills for that project.</li>
-          <li><b>!</b> runs a shell command yourself in that project's folder. Claude is told what it printed with your next message.</li>
+        <p class="hint">Ask me here is under Slack and alerts.</p>
+      </details>
+      <details class="help-more">
+        <summary>Good to know</summary>
+        <ul class="help-notes">
+          <li>VS Code shows a message from here once you reopen that conversation.</li>
+          <li>A VS Code session takes your message when it has finished. Terminal sessions, and ones started here, take it any time.</li>
+          <li>Sessions started here stop when you quit Fleet. Their conversations are kept.</li>
+          <li>Card summaries use your Claude Code account. Turn them off under Slack and alerts.</li>
+          <li>Something wrong? Find sessions, then Copy a problem report.</li>
         </ul>
-      </div>
-
-      <div class="tool-part">
-        <h3>Search and keyboard</h3>
-        <ul>
-          <li><b>Search</b> the box above the list looks in every app: names, folders and the recent part of each conversation.</li>
-          <li><kbd><span class="mod"></span>K</kbd> search</li>
-          <li><kbd><span class="mod"></span>1</kbd> to <kbd><span class="mod"></span>9</kbd> go to that card, even while typing</li>
-          <li><kbd><span class="mod"></span>N</kbd> new session</li>
-          <li><kbd><span class="mod"></span>Shift ←</kbd> <kbd><span class="mod"></span>Shift →</kbd> move the selected card left or right. You can also drag any card to a new place.</li>
-          <li><kbd><span class="mod"></span>Shift A</kbd> send to every card on screen, or back to one</li>
-          <li><kbd><span class="mod"></span>/</kbd> this help</li>
-          <li><kbd>Esc</kbd> close what is open</li>
-        </ul>
-        <p class="hint">Each app's colour can be changed under <b>Slack and alerts → On this computer</b>.</p>
-        <p class="hint">If something does not work, open <b>Find sessions</b> and press <b>Copy a problem report</b>.</p>
-      </div>
-
-      <div class="tool-part">
-        <h3>Trade-offs, and what the app does about them</h3>
-        <div class="md-table-wrap"><table class="md-table">
-          <tr><th>Trade-off</th><th>What to do</th></tr>
-          <tr><td>VS Code does not show what you send from here until you reopen that conversation.</td><td>Read the reply here. VS Code will not take a message from outside into a conversation it already has open.</td></tr>
-          <tr><td>A session you run in a terminal or VS Code asks for permission in its own window.</td><td>Turn on <b>Ask me here</b> under Slack and alerts. Mac and Linux for now.</td></tr>
-          <tr><td>You cannot send to a VS Code session while it is working.</td><td>Wait for green. Terminal sessions and sessions started here take a message any time.</td></tr>
-          <tr><td>A session started here stops when you quit the app.</td><td>Its conversation is saved. Carry on from VS Code or a terminal.</td></tr>
-          <tr><td>Card summaries use your Claude Code account.</td><td>Turn them off under <b>Slack and alerts</b>. Cards then show a plain summary.</td></tr>
-        </table></div>
-      </div>
-
-      <div class="tool-part">
-        <h3>The buttons at the top</h3>
-        <ul>
-          <li><b>New session</b> start one in Claude Fleet, VS Code or a terminal.</li>
-          <li><b>Brief</b> one summary of every session, which can go to Slack.</li>
-          <li><b>Slack and alerts</b> Slack messages, the daily update, notifications.</li>
-          <li><b>Find sessions</b> if one is missing: add its folder, or run the check.</li>
-        </ul>
-      </div>
+      </details>
     </div>
 
     <div id="f-doctor" hidden>
@@ -6926,6 +6927,8 @@ $('bar').addEventListener('submit', e => {
 })
 const isMac = /Mac|iPhone|iPad/i.test(navigator.platform)
 for (const key of document.querySelectorAll('.mod')) key.textContent = isMac ? '⌘' : 'Ctrl '
+// a key named on its own, in a sentence: no space after it
+for (const key of document.querySelectorAll('.mod-name')) key.textContent = isMac ? '⌘' : 'Ctrl'
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && drag?.isOn) {
     e.preventDefault()
