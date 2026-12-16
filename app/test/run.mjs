@@ -915,10 +915,28 @@ const live = async () => {
     check('live: its card says a message is waiting', Boolean(onCard), onCard ?? '')
     await sleep(6000)
     const stillHeld = !logged().some(r => r.event === 'message' && r.text === 'second thought')
+    // with demo mode on, your own sessions are still looked after behind it: the waiting message still goes
+    const setDemo = async isOn => {
+      await page.keyboard.press('Escape').catch(() => {})
+      await sleep(300)
+      for (let i = 0; i < 3 && !(await page.locator(`[data-demo-pick="${isOn ? 'on' : 'off'}"]`).isVisible().catch(() => false)); i++) {
+        if (await page.evaluate(() => document.getElementById('tool').hidden || document.getElementById('f-slack').hidden)) await page.click('[data-tool="slack"]')
+        await sleep(700)
+      }
+      await page.click(`[data-demo-pick="${isOn ? 'on' : 'off'}"]`, { timeout: 10000 })
+      const shown = await until(async () => page.evaluate(want => (document.getElementById('src-tag')?.textContent === want ? want : null), isOn ? 'Demo' : 'This computer'), 15000)
+      await page.keyboard.press('Escape').catch(() => {})
+      await sleep(500)
+      return shown
+    }
+    const demoOn = await setDemo(true)
     setStatus('idle')
     const sentLater = await until(() => (fs.readFileSync(busyFile, 'utf8').includes('Stand-in reply to: second thought') ? 'ok' : null), 45000)
+    const demoClean = await page.evaluate(() => ({ tag: document.getElementById('src-tag')?.textContent, real: [...document.querySelectorAll('.cardwrap .card-proj, .side-name')].map(n => n.textContent).filter(t => /tillwork|Tidy the till|launch post/.test(t)), note: document.getElementById('bar-note')?.textContent ?? '' }))
+    const demoOff = await setDemo(false)
     const order = logged().filter(r => r.event === 'message' && r.id === ID.busy).map(r => r.text)
-    check('live: the waiting message is sent when the session has finished, and the cancelled one never', stillHeld && Boolean(sentLater) && JSON.stringify(order) === JSON.stringify(['TAKES-A-WHILE first job', 'also check the totals', 'second thought']), JSON.stringify(order))
+    check('live: the waiting message is sent when the session has finished, even with demo mode on, and the cancelled one never', stillHeld && demoOn === 'Demo' && Boolean(sentLater) && JSON.stringify(order) === JSON.stringify(['TAKES-A-WHILE first job', 'also check the totals', 'second thought']), JSON.stringify({ order, demoOn }))
+    check('live: meanwhile the demo shows nothing of your own sessions, and turns off again', demoClean.tag === 'Demo' && demoClean.real.length === 0 && !/tillwork/.test(demoClean.note) && demoOff === 'This computer', JSON.stringify({ ...demoClean, demoOff }))
     const waitGone = await until(async () => ((await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').isVisible()) ? null : 'gone'), 10000)
     check('live: and nothing is left waiting', Boolean(waitGone) && (await page.evaluate(() => localStorage.getItem('fleet-queued'))) === '{}', await page.evaluate(() => localStorage.getItem('fleet-queued')))
 

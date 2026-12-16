@@ -105,7 +105,7 @@ In the usage panel, Where it went folds to one line (the biggest user and its sh
 
 ## Demo mode
 
-Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Nothing is read from this computer and nothing is sent. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.
+Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Your own sessions keep working behind it: Fleet still reads them every few seconds, out of sight, so a message waiting for a session is sent the moment it finishes, and alerts (Slack, notifications, the count on the Dock icon) still go out. A question a session asks shows in its own window, as usual. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.
 
 ## Speed
 

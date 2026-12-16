@@ -1516,7 +1516,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
               <button type="button" role="radio" data-demo-pick="on">On</button>
             </div>
           </div>
-          <p class="hint" id="demo-hint" hidden>Shows made-up sessions, conversations and usage, for showing Fleet to someone. Your own sessions stay hidden until you turn it off; any running inside Fleet keep running.</p>
+          <p class="hint" id="demo-hint" hidden>Shows made-up sessions, conversations and usage, for showing Fleet to someone. Your own sessions keep working and stay hidden until you turn it off: messages waiting for them are still sent, and alerts still go out.</p>
           <span class="result" id="demo-out" aria-live="polite"></span>
       </div>
     </div>
@@ -1632,7 +1632,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.59'
+const APP_VERSION = '0.3.60'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -5725,7 +5725,9 @@ const setHero = (s, now) => {
 // How long each drawing of the page took, the last 40, for the problem report and the checks.
 const renders = []
 globalThis.fleetRenders = renders
+let isRenderHeld = false
 const render = () => {
+  if (isRenderHeld) return
   const t0 = performance.now()
   try { renderNow() } catch (error) { noteProblem('crash', error?.message ?? error, whereOf(error)) }
   renders.push(Math.round((performance.now() - t0) * 10) / 10)
@@ -6026,7 +6028,7 @@ const renderNow = () => {
       : target.tty ? `Nothing has been said in ${target.project} yet, and Fleet cannot type into ${termName(target.termApp)}, so a message from here cannot reach it. Write its first message in its own window; then Fleet can carry it on.`
         : `Nothing has been said in ${target.project} yet, so Claude Code has no conversation to carry on from here. Write its first message in its own window, or start a new session from here.`)
     : limited && extra.length === 0 ? `${MODEL_NAMES[limited.family]} is used up${limited.until ? ` until ${limited.until}` : ''}, so a message to ${target.project} on it would not go through. Pick another model below.`
-    : state.note || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
+    : (state.isDemo && !state.note.includes(sampleWord()) ? '' : state.note) || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
     : state.mode === 'live'
     ? !target ? ''
       : target.owned ? `${target.project} was started here, so your message goes straight into it and it asks you here when it needs permission.`
@@ -8252,28 +8254,36 @@ const startLive = async desktop => {
     render()
   }, () => {})
   state.desktop = desktop
-  state.mode = 'live'
-  state.sessions = []
-  state.note = ''
-  usage.at = 0
-  usage.list = []
-  $('usage-pop').hidden = true
-  drawUsage()
-  $('src-tag').className = 'tag'
-  $('src-tag').textContent = 'This computer'
+  if (!state.isDemo) {
+    state.mode = 'live'
+    state.sessions = []
+    state.note = ''
+    usage.at = 0
+    usage.list = []
+    $('usage-pop').hidden = true
+    drawUsage()
+    $('src-tag').className = 'tag'
+    $('src-tag').textContent = 'This computer'
+  }
   setInterval(() => { if (!state.isDemo) pollAsks().catch(() => {}) }, 1500)
   let isScanning = false
   let idleTicks = 0
   const tick = async isForced => {
-    if (isScanning || document.hidden || state.isDemo) return
+    if (isScanning || document.hidden) return
     if (isForced !== true && !document.hasFocus() && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
     isScanning = true
     const began = { at: performance.now(), runs: state.ops?.perf?.runs ?? 0, by: { ...(state.ops?.perf?.by ?? {}) } }
     try {
-      state.sessions = shelveOld(withoutDismissed(await scan()))
+      const found = shelveOld(withoutDismissed(await scan()))
+      state.liveSessions = found
       const by = Object.entries(state.ops?.perf?.by ?? {}).map(([cmd, n]) => [cmd, n - (began.by[cmd] ?? 0)]).filter(([, n]) => n > 0)
-      scans.push({ ms: Math.round(performance.now() - began.at), runs: (state.ops?.perf?.runs ?? 0) - began.runs, sessions: state.sessions.length, by: Object.fromEntries(by) })
+      scans.push({ ms: Math.round(performance.now() - began.at), runs: (state.ops?.perf?.runs ?? 0) - began.runs, sessions: found.length, by: Object.fromEntries(by) })
       if (scans.length > 40) scans.shift()
+      if (state.isDemo) {
+        behindDemo(found)
+        return
+      }
+      state.sessions = found
       if (state.wanted && state.sessions.some(s => s.id === state.wanted)) {
         const id = state.wanted
         state.wanted = ''
@@ -8293,8 +8303,10 @@ const startLive = async desktop => {
       if (state.sessions.some(s => SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000)) auth.outAt = Date.now()
       showAuth()
     } catch (error) {
-      $('src-note').textContent = `Could not read the session files: ${error?.message ?? error}`
-      $('src-note').classList.add('alarm')
+      if (!state.isDemo) {
+        $('src-note').textContent = `Could not read the session files: ${error?.message ?? error}`
+        $('src-note').classList.add('alarm')
+      }
     } finally {
       isScanning = false
       render()
@@ -8372,19 +8384,47 @@ const boot = async () => {
   state.bootDesktop = desktop
   if (readPref('fleet-demo') === '1') {
     startDemo()
+    // your own sessions are looked after behind it, when Fleet may read them
+    const access = await desktop.permissions.state('full-access').catch(() => 'unavailable')
+    if (access === 'granted') await startLive(desktop)
     return
   }
   const access = await desktop.permissions.state('full-access').catch(() => 'unavailable')
   if (access === 'granted') await startLive(desktop)
   else gate(desktop, access)
 }
-// Demo mode, in the installed app: the made-up sessions the page shows outside the app, and none of yours. Nothing is
-// read from this computer and nothing is sent anywhere; the tag at the top says so and opens the switch.
+// Demo mode, in the installed app: the made-up sessions the page shows outside the app, and none of yours on screen.
+// Yours are still looked after behind it (see behindDemo); the tag at the top says Demo and opens the switch.
 const leaveConversation = () => {
   if (state.open === '') return
   sheet.hidden = true
   state.open = ''
   if (!state.tool) $('mid').classList.remove('open')
+}
+// While the demo shows, your own sessions are still read every few seconds, out of sight: a message waiting for one of
+// them is sent the moment it has finished, and alerts (Slack, notifications, the count on the Dock icon) still go out.
+// Only the screen changes. For that moment the app works as if yours were showing, and drawing the page waits, so
+// nothing of them appears among the made-up cards. A question a session asks still shows in its own window.
+const behindDemo = sessions => {
+  const shown = { mode: state.mode, sessions: state.sessions, note: state.note }
+  state.mode = 'live'
+  state.sessions = sessions
+  isRenderHeld = true
+  try {
+    for (const s of sessions) {
+      if (!state.sending.has(s.id)) continue
+      const waiting = approvals.find(a => a.id === s.id && !a.ask)
+      s.tone = waiting ? 'attention' : 'working'
+      if (waiting) s.last = `Wants your permission to use ${waiting.tool}.`
+    }
+    announce(sessions)
+    sendQueued()
+  } finally {
+    state.mode = shown.mode
+    state.sessions = shown.sessions
+    state.note = shown.note
+    isRenderHeld = false
+  }
 }
 const startDemo = () => {
   state.isDemo = true
@@ -8428,6 +8468,7 @@ const stopDemo = async () => {
   tag.onclick = null
   if (state.ops) {
     state.mode = 'live'
+    state.sessions = state.liveSessions ?? []
     drawUsage()
     render()
     await state.rescan?.()
