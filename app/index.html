@@ -1632,7 +1632,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.60'
+const APP_VERSION = '0.3.61'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -7819,7 +7819,7 @@ document.addEventListener('keydown', e => {
   // clock stops too, so it never jumps when it starts again.
   // It draws 30 frames a second (20 for the Original theme's sky) and asks the screen for a frame only when one is
   // nearly due: a frame asked for and then skipped still costs the page a pass, and on a 120 Hz screen three in four
-  // were skipped.
+  // were skipped. When frames come late it asks straight away instead, so a slow machine is not slowed further.
   let lastAt = 0
   let skyMs = 0
   let frame = 0
@@ -7837,6 +7837,11 @@ document.addEventListener('keydown', e => {
     skyMs += step
     paint(skyMs, step / 1000)
     globalThis.fleetSkyFrames += 1
+    // running behind (a slow machine, or a busy moment): straight on to the next frame, as waiting would slow it more
+    if (step > gap + 12) {
+      frame = requestAnimationFrame(loop)
+      return
+    }
     skyTimer = setTimeout(() => {
       skyTimer = 0
       if (frame === 0 && !isResting()) frame = requestAnimationFrame(loop)
