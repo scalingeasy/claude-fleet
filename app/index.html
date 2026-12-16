@@ -79,6 +79,8 @@ body {
   -webkit-font-smoothing: antialiased; overflow: hidden;
 }
 #sky, #motes, #grain { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+/* the columns under a hovered card: a small canvas each, moved by the compositor */
+.rise { position: fixed; left: 0; top: 0; z-index: 0; pointer-events: none; will-change: transform; }
 #grain { opacity: calc(var(--grain) * .4); background-size: 160px 160px; }
 body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(120% 90% at 50% 40%, transparent 45%, var(--vignette)); }
 .top, .frame, .bar { position: relative; z-index: 1; }
@@ -1630,7 +1632,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.58'
+const APP_VERSION = '0.3.59'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3746,6 +3748,7 @@ const CYCLE_MS = 6500
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 // set by the sky below: starts it again after it has rested; reads the look again and starts over
 let wakeSky = () => {}
+let wakeRise = () => {}
 let resetSky = () => {}
 // what made-up data is called where it shows: in demo mode, the demo
 const sampleWord = () => (state.isDemo ? 'Demo' : 'Sample data')
@@ -4074,7 +4077,11 @@ const renderSide = now => {
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
     row.name.textContent = nameOf(s)
     const said = isFinding ? find.deep.get(s.id) : undefined
-    row.sub.replaceChildren(el('span', '', said ? `${s.project}: ${said}` : [scopeNow() === '' || isFinding ? s.project : '', s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')))
+    const subWords = said ? `${s.project}: ${said}` : [scopeNow() === '' || isFinding ? s.project : '', s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')
+    if (row.subWords !== subWords) {
+      row.subWords = subWords
+      row.sub.replaceChildren(el('span', '', subWords))
+    }
     row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
       row.isClosed = isClosed
@@ -4189,10 +4196,22 @@ const startFlow = () => {
   }
   syncFlow()
 }
+// Spotlighting a card changes only what shows the spotlight: the summary at the top, the marks on the card and the
+// island, and the flow along the island. Hovering a card does this, so it skips the rest of the page; drawing all of
+// it then cost several milliseconds just as the columns under the card began to rise.
 const setSpot = id => {
   state.spot = id
   flowId = ''
-  render()
+  drawSpot()
+}
+const drawSpot = () => {
+  const cards = shown()
+  if (!cards.some(s => s.id === state.spot)) state.spot = state.selected
+  for (const [id, c] of cols) c.wrap.classList.toggle('spot', id === state.spot)
+  for (const [id, isle] of isles) isle.btn.classList.toggle('on', id === state.spot)
+  const spot = cards.find(s => s.id === state.spot)
+  if (spot) setHero(spot, Date.now())
+  if (flowId !== state.spot) startFlow()
 }
 // The same message can go to several sessions: the selected one, plus any added from the "+ Add sessions" list or
 // by holding Cmd or Ctrl and clicking a card. Picking a session in any ordinary way goes back to one.
@@ -4228,6 +4247,7 @@ const select = id => {
   state.selected = id
   state.note = ''
   setSpot(id)
+  render()
   cols.get(id)?.wrap.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
 }
 
@@ -5711,6 +5731,7 @@ const render = () => {
   renders.push(Math.round((performance.now() - t0) * 10) / 10)
   if (renders.length > 40) renders.shift()
   wakeSky()
+  wakeRise()
 }
 // ---------- the cards by state ----------
 // Above the cards: All, Needs you, Working, Done, each with its count. One click shows only that state; a second
@@ -5840,7 +5861,11 @@ const renderNow = () => {
     const waitWords = held === 0 ? '' : `${held === 1 ? 'Your message is' : `${held} messages are`} waiting · sent when it has finished`
     if (c.wait.textContent !== waitWords) c.wait.textContent = waitWords
     c.wait.hidden = held === 0
-    c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
+    const branchKey = `${s.project}\n${s.app ?? ''}\n${shortModel(s.model)}\n${s.branch ?? ''}`
+    if (c.branchKey !== branchKey) {
+      c.branchKey = branchKey
+      c.branch.replaceChildren(projectTag(s), ...(s.app ? [el('span', 'kind', [s.app, shortModel(s.model)].filter(Boolean).join(', '))] : []), ...(s.branch ? [el('span', 'card-git', s.branch)] : []))
+    }
     c.card.title = `${s.cwd}\nopen ${ago(now - s.startedAt)}`
     c.card.setAttribute('aria-pressed', String(isOn))
     c.card.setAttribute('aria-label', `${nameOf(s)}, in ${s.project}, ${look.label}. Write to this session.`)
@@ -5941,7 +5966,12 @@ const renderNow = () => {
   const target = sessions.find(s => s.id === state.selected)
   $('target').className = `target ${target ? LOOK[target.tone].cls : 'off'}`
   const extra = target ? sessions.filter(s => also.has(s.id)) : []
-  $('target-name').replaceChildren(target ? oneLine(nameOf(target), 46) : 'no session', ...(target ? [el('span', 'kind', extra.length > 0 ? `and ${extra.length} more: ${oneLine(extra.map(nameOf).join(', '), 70)}` : [target.project, target.app].filter(Boolean).join(', '))] : []))
+  const targetWords = [target ? oneLine(nameOf(target), 46) : 'no session', target ? (extra.length > 0 ? `and ${extra.length} more: ${oneLine(extra.map(nameOf).join(', '), 70)}` : [target.project, target.app].filter(Boolean).join(', ')) : null]
+  const targetKey = JSON.stringify(targetWords)
+  if ($('target-name').dataset.key !== targetKey) {
+    $('target-name').dataset.key = targetKey
+    $('target-name').replaceChildren(targetWords[0], ...(target ? [el('span', 'kind', targetWords[1])] : []))
+  }
   if (targetId !== state.selected) {
     targetId = state.selected
     $('target-name').classList.remove('swap')
@@ -7245,130 +7275,236 @@ document.addEventListener('keydown', e => {
       a.fillStyle = `rgba(${isDark ? '255,255,255' : color},${.9 * fade})`
       a.beginPath(); a.arc(hx * dpr, hy * dpr, 1.6 * dpr, 0, 6.3); a.fill()
     }
-    drawPodiums(dt)
   }
   // Hover a card and the grid under it rises into a row of columns: a wave that peaks under the pointer and follows
   // it across the card, the tallest crowned in the theme's accent. Each cell's edges light up as it lifts out of the
-  // grid; the columns settle on a soft spring, cast a faint shadow on the grid and breathe a little while you stay;
-  // leave, and they sink back from the edges in. Paper only, with a moving background. A column stands on one cell of
-  // the grid, a diamond 52 across and 30 down.
+  // grid; the columns settle on a soft spring with a ripple that fades, and cast a faint shadow on the grid; leave,
+  // and they sink back from the edges in. Paper only, with a moving background. A column stands on one cell of the
+  // grid, a diamond 52 across and 30 down.
+  // They have a small canvas of their own under the card, drawn on every frame the screen shows (60 or 120 a second)
+  // while they move, so they rise as smoothly as anything else in the window; the background behind keeps its own
+  // slower pace. Their springs are worked out in small fixed steps, so they move alike at any frame rate, and once
+  // they are still nothing more is drawn until the pointer moves again.
   const ROW = 7
   const TALL = 48
+  const PAD_X = 40
+  const ABOVE = Math.round(TALL * 1.35) + 22
+  const BELOW = 28
+  const RISE_W = (ROW - 1) * 2 * GX + PAD_X * 2
+  const RISE_H = ABOVE + BELOW
+  const STEP = 1 / 240
   let faces = null
   let podiums = []
   let hoverEl = null
   let pointerX = -1
-  addEventListener('pointermove', e => { pointerX = e.clientX }, { passive: true })
-  const setHover = el => {
-    if (el === hoverEl) return
-    hoverEl = el
-    for (const pod of podiums) {
-      if (!pod.on) continue
-      pod.on = false
-      pod.cols.forEach((col, i) => { col.wait = (3 - Math.abs(i - 3)) * .03 })
+  let riseFrame = 0
+  let riseAt = 0
+  const spare = []
+  globalThis.fleetRiseFrames = 0
+  const canRise = () => Boolean(faces) && (mode === 'charge' || mode === 'code') && isMoving && !still.matches
+  const takeCanvas = () => {
+    const canvas = spare.pop() ?? Object.assign(document.createElement('canvas'), { className: 'rise' })
+    const ratio = Math.min(2, devicePixelRatio || 1)
+    const w = Math.round(RISE_W * ratio)
+    if (canvas.width !== w) {
+      canvas.width = w
+      canvas.height = Math.round(RISE_H * ratio)
+      canvas.style.width = `${RISE_W}px`
+      canvas.style.height = `${RISE_H}px`
     }
-    if (el && (mode === 'charge' || mode === 'code')) podiums.push({ el, box: null, on: true, peak: -1, cols: Array.from({ length: ROW }, () => ({ h: 0, v: 0, wait: -1, glow: 0 })) })
-    wakeSky()
+    canvas.setAttribute('aria-hidden', 'true')
+    canvas.hidden = true
+    if (!canvas.isConnected) air.after(canvas)
+    return { canvas, g: canvas.getContext('2d'), ratio }
   }
-  document.addEventListener('pointerover', e => setHover(e.target.closest?.('.card') ?? null))
-  document.addEventListener('pointerout', e => { if (!e.relatedTarget) setHover(null) })
-  const path = (pts, isClosed = true) => {
-    a.beginPath()
-    pts.forEach(([x, y], k) => (k === 0 ? a.moveTo(x * dpr, y * dpr) : a.lineTo(x * dpr, y * dpr)))
-    if (isClosed) a.closePath()
+  const giveBack = pod => {
+    pod.g.setTransform(1, 0, 0, 1, 0, 0)
+    pod.g.clearRect(0, 0, pod.canvas.width, pod.canvas.height)
+    pod.canvas.hidden = true
+    if (spare.length < 3) spare.push(pod.canvas)
+    else pod.canvas.remove()
+  }
+  // the columns under a card the pointer has left sink, from the edges in
+  const sink = pod => {
+    pod.on = false
+    pod.cols.forEach((col, i) => { col.wait = (3 - Math.abs(i - 3)) * .03 })
+  }
+  const isGone = pod => !pod.on && !pod.cols.some(col => col.wait > 0 || Math.abs(col.h) > .003 || Math.abs(col.v) > .003)
+  const trace = (g, pts, isClosed = true) => {
+    g.beginPath()
+    g.moveTo(pts[0][0], pts[0][1])
+    for (let k = 1; k < pts.length; k += 1) g.lineTo(pts[k][0], pts[k][1])
+    if (isClosed) g.closePath()
   }
   const diamond = (cx, cy, grow = 1) => [[cx, cy - 15 * grow], [cx + 26 * grow, cy], [cx, cy + 15 * grow], [cx - 26 * grow, cy]]
-  const drawColumn = (cx, cy, h, crown) => {
+  const drawColumn = (g, cx, cy, h, crown) => {
     const shade = (from, to) => {
-      const g = a.createLinearGradient(0, (cy - h) * dpr, 0, (cy + 15) * dpr)
-      g.addColorStop(0, from)
-      g.addColorStop(1, to)
-      return g
+      const fill = g.createLinearGradient(0, cy - h, 0, cy + 15)
+      fill.addColorStop(0, from)
+      fill.addColorStop(1, to)
+      return fill
     }
-    path([[cx - 26, cy - h], [cx, cy + 15 - h], [cx, cy + 15], [cx - 26, cy]])
-    a.fillStyle = shade(faces.left, faces.leftDeep)
-    a.fill()
-    path([[cx, cy + 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]])
-    a.fillStyle = shade(faces.right, faces.rightDeep)
-    a.fill()
-    path(diamond(cx, cy - h))
-    a.fillStyle = faces.top
-    a.fill()
+    trace(g, [[cx - 26, cy - h], [cx, cy + 15 - h], [cx, cy + 15], [cx - 26, cy]])
+    g.fillStyle = shade(faces.left, faces.leftDeep)
+    g.fill()
+    trace(g, [[cx, cy + 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]])
+    g.fillStyle = shade(faces.right, faces.rightDeep)
+    g.fill()
+    trace(g, diamond(cx, cy - h))
+    g.fillStyle = faces.top
+    g.fill()
     if (crown > .02) {
-      a.globalAlpha = crown
-      a.fillStyle = faces.peak
-      a.fill()
-      a.globalAlpha = 1
+      g.globalAlpha = crown
+      g.fillStyle = faces.peak
+      g.fill()
+      g.globalAlpha = 1
     }
     // the outline, light catching the top's front edges, and the front corner, fainter
-    a.lineWidth = dpr
-    a.lineJoin = 'round'
-    a.lineCap = 'round'
-    a.strokeStyle = faces.line
-    path([[cx - 26, cy], [cx - 26, cy - h], [cx, cy - 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]])
-    a.stroke()
-    path([[cx - 26, cy - h], [cx, cy + 15 - h], [cx + 26, cy - h]], false)
-    a.stroke()
-    a.strokeStyle = faces.edge
-    path([[cx - 24.5, cy - h + 1], [cx, cy + 15 - h + 1], [cx + 24.5, cy - h + 1]], false)
-    a.stroke()
-    a.strokeStyle = faces.soft
-    path([[cx, cy + 15 - h], [cx, cy + 15]], false)
-    a.stroke()
+    g.lineWidth = 1
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    g.strokeStyle = faces.line
+    trace(g, [[cx - 26, cy], [cx - 26, cy - h], [cx, cy - 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]])
+    g.stroke()
+    trace(g, [[cx - 26, cy - h], [cx, cy + 15 - h], [cx + 26, cy - h]], false)
+    g.stroke()
+    g.strokeStyle = faces.edge
+    trace(g, [[cx - 24.5, cy - h + 1], [cx, cy + 15 - h + 1], [cx + 24.5, cy - h + 1]], false)
+    g.stroke()
+    g.strokeStyle = faces.soft
+    trace(g, [[cx, cy + 15 - h], [cx, cy + 15]], false)
+    g.stroke()
   }
-  const drawPodiums = dt => {
-    if (podiums.length === 0 || !faces) return
-    const t = performance.now() / 1000
+  // one frame: move every row on by dt seconds and draw it; says whether all of them are still
+  const stepRises = (dt, t) => {
+    let isStill = true
     for (const pod of podiums) {
-      if (pod.el.isConnected) pod.box = pod.el.getBoundingClientRect()
+      if (pod.el.isConnected) {
+        const box = pod.el.getBoundingClientRect()
+        if (pod.box && (box.left !== pod.box.left || box.top !== pod.box.top || box.width !== pod.box.width || box.height !== pod.box.height)) isStill = false
+        pod.box = box
+      } else if (pod.on) {
+        // its card was closed
+        sink(pod)
+        if (hoverEl === pod.el) hoverEl = null
+      }
       const box = pod.box
       if (!box) continue
       const n = Math.round((box.bottom + 48 - 15) / GY)
       let m = Math.round((box.left + box.width / 2) / GX)
       if (Math.abs(m + n) % 2 === 1) m += 1
       const cy = n * GY + 15
+      const ox = (m - 6) * GX - PAD_X
+      const oy = cy - ABOVE
       const xOf = i => (m + (i - 3) * 2) * GX
+      const at = `${ox},${oy}`
+      if (pod.at !== at) {
+        pod.at = at
+        pod.canvas.style.transform = `translate3d(${ox}px, ${oy}px, 0)`
+      }
       // the wave's peak follows the pointer across the card
       if (pod.on) {
         const across = pointerX < 0 ? .5 : Math.min(1, Math.max(0, (pointerX - box.left) / box.width))
-        const want = 1.4 + across * 3.2
-        pod.peak = pod.peak < 0 ? want : pod.peak + (want - pod.peak) * Math.min(1, dt * 7)
+        pod.want = 1.4 + across * 3.2
+        pod.peak = pod.peak < 0 ? pod.want : pod.peak + (pod.want - pod.peak) * (1 - Math.exp(-dt * 9))
+        if (Math.abs(pod.want - pod.peak) > .004) isStill = false
       }
-      const hs = pod.cols.map((col, i) => {
+      // a ripple runs along the row as it comes up, and fades
+      const ripple = .05 * Math.exp(-(t - pod.born) / 1.3)
+      if (pod.on && ripple > .0015) isStill = false
+      pod.cols.forEach((col, i) => {
         if (col.wait === -1) col.wait = Math.abs(i - pod.peak) * .05
+        let left = dt
         if (col.wait > 0) {
           col.wait -= dt
-          if (col.wait > 0) return Math.max(0, col.h)
+          isStill = false
+          if (col.wait > 0) return
+          left = -col.wait
+          col.wait = 0
           if (pod.on) col.glow = 1
         }
         const near = Math.exp(-((i - pod.peak) ** 2) / 3.6)
-        const target = pod.on ? (.24 + .76 * near) * (1 + .05 * Math.sin(t * 2.2 - i * .75)) : 0
-        col.v += ((target - col.h) * 150 - col.v * 20) * dt
-        col.h += col.v * dt
+        col.aim = pod.on ? (.24 + .76 * near) * (1 + ripple * Math.sin(t * 2.2 - i * .75)) : 0
+        const steps = Math.ceil(left / STEP - 1e-9)
+        const part = steps > 0 ? left / steps : 0
+        for (let k = 0; k < steps; k += 1) {
+          col.v += ((col.aim - col.h) * 160 - col.v * 20) * part
+          col.h += col.v * part
+        }
         col.glow = Math.max(0, col.glow - dt * 1.4)
-        return Math.max(0, col.h)
+        if (col.glow > 0 || Math.abs(col.v) > .002 || Math.abs(col.aim - col.h) > .002) isStill = false
       })
       // shadows on the grid first, then the cell edges lighting up, then the columns
-      hs.forEach((v, i) => {
+      const g = pod.g
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.clearRect(0, 0, pod.canvas.width, pod.canvas.height)
+      g.setTransform(pod.ratio, 0, 0, pod.ratio, -ox * pod.ratio, -oy * pod.ratio)
+      pod.cols.forEach((col, i) => {
+        const v = Math.max(0, col.h)
         if (v * TALL < 1) return
-        path(diamond(xOf(i) + 5, cy + 3, 1.08))
-        a.fillStyle = `rgba(${faces.shadow},${Math.min(1, v * 1.6) * (isDark ? .4 : .1)})`
-        a.fill()
+        trace(g, diamond(xOf(i) + 5, cy + 3, 1.08))
+        g.fillStyle = `rgba(${faces.shadow},${Math.min(1, v * 1.6) * (isDark ? .4 : .1)})`
+        g.fill()
       })
+      g.lineWidth = 1.6
       pod.cols.forEach((col, i) => {
         if (col.glow <= 0) return
-        a.lineWidth = 1.6 * dpr
-        a.strokeStyle = `rgba(${faces.glowRgb},${col.glow * .9})`
-        path(diamond(xOf(i), cy))
-        a.stroke()
+        g.strokeStyle = `rgba(${faces.glowRgb},${col.glow * .9})`
+        trace(g, diamond(xOf(i), cy))
+        g.stroke()
       })
-      hs.forEach((v, i) => {
-        const h = v * TALL
-        if (h >= .5) drawColumn(xOf(i), cy, h, Math.exp(-((i - pod.peak) ** 2) * 1.6))
+      pod.cols.forEach((col, i) => {
+        const h = Math.max(0, col.h) * TALL
+        if (h >= .5) drawColumn(g, xOf(i), cy, h, Math.exp(-((i - pod.peak) ** 2) * 1.6))
       })
+      if (pod.canvas.hidden) pod.canvas.hidden = false
     }
-    podiums = podiums.filter(pod => pod.on || pod.cols.some(col => col.wait > 0 || Math.abs(col.h) > .003 || Math.abs(col.v) > .003))
+    for (const pod of podiums) if (isGone(pod)) giveBack(pod)
+    podiums = podiums.filter(pod => !isGone(pod))
+    return isStill
   }
+  const riseLoop = ms => {
+    riseFrame = 0
+    if (document.hidden || podiums.length === 0) { riseAt = 0; return }
+    if (!canRise()) { clearRises(); riseAt = 0; return }
+    // a card picked up to drag: the columns under it go down
+    if (drag?.isOn && hoverEl) {
+      hoverEl = null
+      for (const pod of podiums) if (pod.on) sink(pod)
+    }
+    const dt = riseAt === 0 ? 0 : Math.min(.05, (ms - riseAt) / 1000)
+    riseAt = ms
+    const isStill = stepRises(dt, ms / 1000)
+    globalThis.fleetRiseFrames += 1
+    globalThis.fleetRiseLog?.push(ms)
+    if (!isStill && podiums.length > 0) riseFrame = requestAnimationFrame(riseLoop)
+    else riseAt = 0
+  }
+  wakeRise = () => {
+    if (riseFrame !== 0 || podiums.length === 0 || document.hidden) return
+    riseFrame = requestAnimationFrame(riseLoop)
+  }
+  const setHover = el => {
+    if (el === hoverEl) return
+    hoverEl = el
+    for (const pod of podiums) if (pod.on) sink(pod)
+    if (el && canRise() && !drag?.isOn) {
+      podiums.push({ el, box: null, on: true, peak: -1, want: -1, born: performance.now() / 1000, at: '', ...takeCanvas(), cols: Array.from({ length: ROW }, () => ({ h: 0, v: 0, wait: -1, glow: 0, aim: 0 })) })
+    }
+    wakeRise()
+  }
+  // every column at once, when the look or the background changes; one under the pointer comes straight back
+  const clearRises = () => {
+    const was = hoverEl
+    for (const pod of podiums) giveBack(pod)
+    podiums = []
+    hoverEl = null
+    return was
+  }
+  document.addEventListener('pointerover', e => setHover(e.target.closest?.('.card') ?? null))
+  document.addEventListener('pointerout', e => { if (!e.relatedTarget) setHover(null) })
+  addEventListener('pointermove', e => { pointerX = e.clientX; if (hoverEl) wakeRise() }, { passive: true })
+  $('stage').addEventListener('scroll', () => wakeRise(), { passive: true })
   // The other choice: small chips of code travelling the grid the way the sparks do, turning where two lines cross and
   // dropping a character on each crossing they pass, which fades behind them.
   const GLYPHS = '{}[]()<>=+-*/;:._|&!?#$%0123456789abcdefxyz'
@@ -7434,7 +7570,6 @@ document.addEventListener('keydown', e => {
       a.fillStyle = isDark ? `rgba(${color},${fade})` : `rgba(${inkRgb},${.85 * fade})`
       a.fillText(c.token, px, py + .5 * dpr)
     }
-    drawPodiums(dt)
   }
   const paint = (ms, dt) => {
     if (mode === 'charge') { paintCharge(dt); return }
@@ -7680,24 +7815,33 @@ document.addEventListener('keydown', e => {
   // looked like it had frozen. It stops only when the window is hidden (minimised or covered), while a card is being
   // dragged, for reduced motion, and when moving backgrounds are turned off. Stopped, it asks for no frames; its own
   // clock stops too, so it never jumps when it starts again.
+  // It draws 30 frames a second (20 for the Original theme's sky) and asks the screen for a frame only when one is
+  // nearly due: a frame asked for and then skipped still costs the page a pass, and on a 120 Hz screen three in four
+  // were skipped.
   let lastAt = 0
   let skyMs = 0
   let frame = 0
+  let skyTimer = 0
   globalThis.fleetSkyFrames = 0
   const isResting = () => !hasSky || !isMoving || document.hidden || still.matches || Boolean(drag?.isOn)
+  const gapOf = () => (mode === 'charge' || mode === 'code' ? 33 : 48)
   const loop = ms => {
     frame = 0
     if (isResting()) return
-    frame = requestAnimationFrame(loop)
-    if (lastAt !== 0 && ms - lastAt < (mode === 'charge' || mode === 'code' ? 33 : 48)) return
+    const gap = gapOf()
+    if (lastAt !== 0 && ms - lastAt < gap - 6) { frame = requestAnimationFrame(loop); return }
     const step = lastAt === 0 ? 0 : Math.min(100, ms - lastAt)
     lastAt = ms
     skyMs += step
     paint(skyMs, step / 1000)
     globalThis.fleetSkyFrames += 1
+    skyTimer = setTimeout(() => {
+      skyTimer = 0
+      if (frame === 0 && !isResting()) frame = requestAnimationFrame(loop)
+    }, gap - 4)
   }
   wakeSky = () => {
-    if (frame !== 0 || isResting()) return
+    if (frame !== 0 || skyTimer !== 0 || isResting()) return
     lastAt = 0
     frame = requestAnimationFrame(loop)
   }
@@ -7710,6 +7854,8 @@ document.addEventListener('keydown', e => {
     charges.length = 0
     packets.length = 0
     glows = spark.map(makeGlow)
+    const under = clearRises()
+    if (under) setHover(under)
     if (!hasSky) return
     paint(skyMs, 0)
     wakeSky()

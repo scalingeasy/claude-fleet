@@ -66,6 +66,22 @@ const sample = async () => {
   }))
   check('sample: the original Paper look is on by default (Paper with Light)', look.theme === 'paper' && look.flat === 'flat' && /Mono/.test(look.font) && look.kept === 'flat light 2', JSON.stringify(look))
   check('sample: Paper draws no sky and no live blur, and its grid moves', look.sky === 'none' && look.motes !== 'none' && (look.blur === 'none' || look.blur === ''), JSON.stringify(look))
+  // hovering a card raises columns from the grid under it, on a small canvas of their own drawn on every frame the
+  // screen shows; once they are still they are not drawn again, and they go when the pointer leaves the card
+  const riseCard = await page.locator('.cardwrap').nth(1).locator('.card').boundingBox()
+  const rise0 = await page.evaluate(() => globalThis.fleetRiseFrames ?? 0)
+  await page.mouse.move(riseCard.x + riseCard.width * .3, riseCard.y + 60)
+  await sleep(600)
+  const rising = await page.evaluate(() => ({ frames: globalThis.fleetRiseFrames ?? 0, shown: [...document.querySelectorAll('canvas.rise')].filter(c => !c.hidden).length }))
+  check('sample: hovering a card raises columns under it, drawn on every frame', rising.shown === 1 && rising.frames - rise0 >= 20, JSON.stringify({ frames: rising.frames - rise0, shown: rising.shown }))
+  await sleep(5500)
+  const restA = await page.evaluate(() => globalThis.fleetRiseFrames)
+  await sleep(1000)
+  const restB = await page.evaluate(() => globalThis.fleetRiseFrames)
+  check('sample: columns that are still are not drawn again', restB - restA <= 3, `${restB - restA} frames in a second`)
+  await page.mouse.move(3, 3)
+  await sleep(1000)
+  check('sample: the columns go when the pointer leaves the card', await page.evaluate(() => [...document.querySelectorAll('canvas.rise')].every(c => c.hidden)))
   const rows = await page.locator('.side-row').count()
 
   await page.keyboard.press(`${mod}+k`)

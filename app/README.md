@@ -99,7 +99,7 @@ Two themes, under Slack and alerts: Paper (the default: flat paper panels outlin
 
 Colours: System, Light, Dark, Night Watch, Galaxy, Ember, Amber, Pine, Mono and Tide. Light and Dark are each theme's own: with Paper, warm paper and near-black ink; with Original, light and deep blue glass. System picks Light by day and Dark at night. The other colours work with both themes; with Paper, each one's panels, pills and main button are worked out from its own colours. Night Watch (searchlights over a night city, bats) and Galaxy (a turning spiral galaxy, drifting rocks, meteors) bring their own scenes to both.
 
-Moving background: On or Off. With Paper and the other colours, the background is the page's own grid, with sparks of charge running along its lines and turning where two cross, or (Paper background: Code) little chips of code travelling the lines the same way, dropping characters as they go. It keeps moving while you type or read, and stops only when Fleet is hidden. Hover a card and the grid under it rises into a row of columns: a wave that peaks under the pointer and follows it across the card, its tallest column topped in the theme's accent; they sink back when you move away. Paper draws nothing with blur.
+Moving background: On or Off. With Paper and the other colours, the background is the page's own grid, with sparks of charge running along its lines and turning where two cross, or (Paper background: Code) little chips of code travelling the lines the same way, dropping characters as they go. It keeps moving while you type or read, and stops only when Fleet is hidden. Hover a card and the grid under it rises into a row of columns: a wave that peaks under the pointer and follows it across the card, its tallest column topped in the theme's accent, with a ripple that fades as they settle; they sink back when you move away. Paper draws nothing with blur.
 
 In the usage panel, Where it went folds to one line (the biggest user and its share) until you open it; it stays as you left it.
 
@@ -109,7 +109,7 @@ Slack and alerts → On this computer → Demo mode: Fleet shows made-up session
 
 ## Speed
 
-A conversation only draws the messages that are new or changed, so a long one stays smooth while the session writes. The message box sizes itself, without measuring on every key. Animations move by transform and fade only, and stop while they are hidden behind a conversation or a tool. Report a problem says how long drawing the page usually takes.
+A conversation only draws the messages that are new or changed, so a long one stays smooth while the session writes. The message box sizes itself, without measuring on every key. Animations move by transform and fade only, and stop while they are hidden behind a conversation or a tool. The moving background draws 30 frames a second and asks the screen for no others, so a 120 Hz screen does not wake the page 120 times a second for it. The columns under a hovered card have a small canvas of their own, drawn on every frame the screen shows while they move and not at all once they are still. Hovering a card updates only the spotlight, not the whole page, and rows that did not change are not made again. Report a problem says how long drawing the page usually takes.
 
 ## Dot colours
 
