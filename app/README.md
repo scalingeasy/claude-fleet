@@ -99,7 +99,11 @@ Two themes, under Slack and alerts: Paper (the default: flat paper panels outlin
 
 Colours: System, Light, Dark, Night Watch, Galaxy, Ember, Amber, Pine, Mono and Tide. Light and Dark are each theme's own: with Paper, warm paper and near-black ink; with Original, light and deep blue glass. System picks Light by day and Dark at night. The other colours work with both themes; with Paper, each one's panels, pills and main button are worked out from its own colours. Night Watch (searchlights over a night city, bats) and Galaxy (a turning spiral galaxy, drifting rocks, meteors) bring their own scenes to both.
 
-Moving background: On or Off. With Paper and the other colours, the background is the page's own grid, with sparks of charge running along its lines and turning where two cross, or (Paper background: Code) little chips of code travelling the lines the same way, dropping characters as they go. It keeps moving while you type or read, and stops only when Fleet is hidden. Hover a card and the grid under it rises into a row of columns, tallest in the middle, which sink back when you move away. Paper draws nothing with blur.
+Moving background: On or Off. With Paper and the other colours, the background is the page's own grid, with sparks of charge running along its lines and turning where two cross, or (Paper background: Code) little chips of code travelling the lines the same way, dropping characters as they go. It keeps moving while you type or read, and stops only when Fleet is hidden. Hover a card and the grid under it rises into a row of columns: a wave that peaks under the pointer and follows it across the card, its tallest column topped in the theme's accent; they sink back when you move away. Paper draws nothing with blur.
+
+## Demo mode
+
+Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Nothing is read from this computer and nothing is sent. The Demo tag at the top opens the switch. Switching reloads Fleet; if a session is working inside Fleet, it asks for a second click, since that session would stop as when you quit.
 
 ## Speed
 

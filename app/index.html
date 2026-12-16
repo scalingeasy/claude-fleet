@@ -351,6 +351,7 @@ button, textarea { font: inherit; color: inherit; }
 
 /* Help */
 .help-btn { width: 28px; height: 28px; font-weight: 700; font-size: 14px; }
+.tag.demo { cursor: pointer; }
 .round.help-btn:hover { transform: scale(1.1); }
 /* How it works: short and scannable. The states as pills, a grid of one-line tiles, the keys as chips, and the two
    longer parts folded away until asked for. */
@@ -1485,6 +1486,14 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
             </div>
           </div>
           <p class="hint">Night Watch and Galaxy bring their own scenes, with either theme. A moving background stops only when Fleet is hidden.</p>
+          <div class="row" id="demo-row" hidden><span id="demo-label">Demo mode</span>
+            <div class="seg pick" id="demo-pick" role="radiogroup" aria-labelledby="demo-label">
+              <button type="button" role="radio" data-demo-pick="off">Off</button>
+              <button type="button" role="radio" data-demo-pick="on">On</button>
+            </div>
+          </div>
+          <p class="hint" id="demo-hint" hidden>Shows made-up sessions, conversations and usage, for showing Fleet to someone. Your own sessions stay hidden and untouched until you turn it off. Switching reloads Fleet.</p>
+          <span class="result" id="demo-out" aria-live="polite"></span>
           <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
@@ -1606,7 +1615,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.53'
+const APP_VERSION = '0.3.54'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3723,6 +3732,8 @@ const still = matchMedia('(prefers-reduced-motion: reduce)')
 // set by the sky below: starts it again after it has rested; reads the look again and starts over
 let wakeSky = () => {}
 let resetSky = () => {}
+// what made-up data is called where it shows: in demo mode, the demo
+const sampleWord = () => (state.isDemo ? 'Demo' : 'Sample data')
 const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
 const cols = new Map()
 const isles = new Map()
@@ -4990,7 +5001,7 @@ const runShell = (target, command) => {
     render()
   }
   if (state.mode === 'live') state.ops.shellRun(target, command).then(done, error => done({ code: -1, out: String(error?.message ?? error) }))
-  else setTimeout(() => done({ code: 0, out: 'Sample data: the command was not run.' }), 600)
+  else setTimeout(() => done({ code: 0, out: `${sampleWord()}: the command was not run.` }), 600)
 }
 const withShellNotes = (id, text) => {
   const notes = shellNotes.get(id) ?? []
@@ -5983,7 +5994,7 @@ const renderNow = () => {
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : target.app === 'editor' ? `Runs from here: the reply shows here and Claude asks you here for permission. ${editorName(target)} shows this exchange after you reopen the conversation there.`
       : `Runs as one more turn of ${target.project}. If Claude needs your permission, it asks here. Its own window shows the exchange only after it is reopened.`
-    : state.mode === 'sample' ? 'Sample data: a message you send here goes nowhere.' : '')
+    : state.mode === 'sample' && !state.isDemo ? 'Sample data: a message you send here goes nowhere.' : '')
 }
 
 // ---------- tools: new session, brief, Slack and alerts ----------
@@ -6058,7 +6069,7 @@ $('f-new').addEventListener('submit', async e => {
     $('new-task').value = ''
     closeTool()
     select(id)
-    state.note = 'Sample data: a card was added, no session was started.'
+    state.note = `${sampleWord()}: a card was added, no session was started.`
     render()
     return
   }
@@ -6206,7 +6217,7 @@ const showBrief = text => {
 const prepareBrief = async () => {
   $('brief-hint').textContent = state.mode === 'live'
     ? 'A plain-English summary of every session whose card is open: what it is about, where it stands and what is waiting on you. Writing it sends the recent part of each conversation to Claude through your Claude account. No session is interrupted.'
-    : 'A summary of every session. With sample data it is put together from the cards; in the app Claude writes it from each conversation.'
+    : state.isDemo ? 'A summary of every session, put together from the made-up cards.' : 'A summary of every session. With sample data it is put together from the cards; in the app Claude writes it from each conversation.'
   $('brief-out').textContent = brief.at ? `Written ${ago(Date.now() - brief.at)} ago` : ''
   $('brief-slack').disabled = true
   if (brief.text) showBrief(brief.text)
@@ -6281,7 +6292,7 @@ let doctorText = ''
 const prepareDoctor = () => {
   $('doctor-hint').textContent = state.mode === 'live'
     ? 'Says what was found at each step of looking for sessions, for when one is missing. It holds no session content, so it is safe to paste to someone.'
-    : 'Sample data: in the installed app this says what was found at each step of looking for your sessions.'
+    : state.isDemo ? 'Demo: with demo mode off, this says what was found at each step of looking for your sessions.' : 'Sample data: in the installed app this says what was found at each step of looking for your sessions.'
   $('doctor-go').disabled = state.mode !== 'live'
   $('pin-add').disabled = $('pin-path').disabled = state.mode !== 'live'
   $('pin-pick').hidden = !(state.mode === 'live' && window.fleetNative?.pickFolder)
@@ -6390,7 +6401,7 @@ const prepareSlack = async () => {
   $('slack-set').disabled = !isLive
   $('slack-hint').textContent = isLive
     ? 'These are the same settings the Fleet plugin uses, kept in ~/.claude/fleet on this computer.'
-    : 'Sample data: these settings work in the installed app, where they are shared with the Fleet plugin.'
+    : state.isDemo ? 'Demo: these work again once demo mode is off. The look, the background and demo mode itself can be changed now.' : 'Sample data: these settings work in the installed app, where they are shared with the Fleet plugin.'
   $('notify').checked = readPref('fleet-notify') === '1'
   $('ai-sum').checked = wantsAiSummary()
   state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
@@ -6451,6 +6462,11 @@ act('team-save', 'team-out', async () => {
 act('team-off', 'team-out', async () => { await state.ops.saveHook('team-webhook', ''); return 'The daily update no longer goes to the team channel.' })
 const drawTheme = () => {
   const style = lookChosen().style
+  const demo = readPref('fleet-demo') === '1' ? 'on' : 'off'
+  for (const btn of $('demo-pick').children) {
+    btn.classList.toggle('on', btn.dataset.demoPick === demo)
+    btn.setAttribute('aria-checked', String(btn.dataset.demoPick === demo))
+  }
   const motion = readPref('fleet-motion') === 'off' ? 'off' : 'on'
   const bg = readPref('fleet-bg') === 'code' ? 'code' : 'charge'
   for (const btn of $('motion-pick').children) {
@@ -6477,6 +6493,23 @@ $('theme').addEventListener('click', e => {
   writePref('fleet-theme', btn.dataset.themePick)
   applyTheme()
   drawTheme()
+})
+// Demo mode: Fleet starts with made-up sessions instead of yours. It is a reload either way, so nothing of one is left
+// in the other. Sessions running inside Fleet stop on a reload, as when you quit, so then it asks for a second click.
+let demoArmed = 0
+$('demo-pick').addEventListener('click', e => {
+  const btn = e.target.closest('button')
+  if (!btn) return
+  const isOn = btn.dataset.demoPick === 'on'
+  if (isOn === (readPref('fleet-demo') === '1')) return
+  const inside = state.sessions.filter(x => runsHere(x)).length
+  if (inside > 0 && Date.now() - demoArmed > 8000) {
+    demoArmed = Date.now()
+    $('demo-out').textContent = `${inside === 1 ? 'A session is' : `${inside} sessions are`} working inside Fleet and would stop, as when you quit. Click ${isOn ? 'On' : 'Off'} again to switch anyway.`
+    return
+  }
+  writePref('fleet-demo', isOn ? '1' : '0')
+  location.reload()
 })
 $('motion-pick').addEventListener('click', e => {
   const btn = e.target.closest('button')
@@ -6597,7 +6630,7 @@ const drawMenu = () => {
   const head = el('div', 'cmd-head', commands.list === null ? `Reading the commands for ${target.project}…`
     : commands.failed ? 'Claude Code did not give its command list. You can still type a command by hand.'
     : commands.shown.length === 0 ? `No command matches "/${typed[1]}".`
-    : state.mode === 'sample' ? 'Sample commands. In the app this is the list from your own setup.'
+    : state.mode === 'sample' ? (state.isDemo ? 'Made-up commands, for the demo.' : 'Sample commands. In the app this is the list from your own setup.')
     : `Commands for ${target.project}: Claude Code's own, and the ones in your setup`)
   menu.replaceChildren(head, ...commands.shown.map((c, i) => {
     const row = el('button', `cmd-row${i === commands.at ? ' on' : ''}`)
@@ -6917,7 +6950,7 @@ $('bar').addEventListener('submit', e => {
       s.feed = [...s.feed, { who: 'you', text: oneLine(text, 200) }].slice(-4)
       s.thread = [...(s.thread ?? []), { who: 'you', text }]
     }
-    state.note = isMany ? `Shown on ${able.length} cards only. Sample data: nothing was sent.` : `Shown on the ${target.project} card only. Sample data: nothing was sent.`
+    state.note = isMany ? `Shown on ${able.length} cards only. ${sampleWord()}: nothing was sent.` : `Shown on the ${target.project} card only. ${sampleWord()}: nothing was sent.`
   }
   if (isMany) {
     if (state.mode === 'live') state.note = `${able.length > 0 ? `Sent to ${able.length} ${able.length === 1 ? 'session' : 'sessions'}: ${oneLine(able.map(nameOf).join(', '), 90)}.` : ''}${later.length > 0 ? ` Waiting for ${oneLine(later.map(nameOf).join(', '), 60)} to finish, then sent.` : ''}${busy.length > 0 ? ` Not sent to ${oneLine(busy.map(nameOf).join(', '), 60)}: cannot be reached.` : ''}`.trim()
@@ -7118,11 +7151,16 @@ document.addEventListener('keydown', e => {
     const mixRgb = (from, to, t) => { const b = to.split(','); return from.split(',').map((v, i) => Math.round(Number(v) * (1 - t) + Number(b[i]) * t)).join(',') }
     faces = {
       top: `rgb(${isDark ? mixRgb(bgRgb, inkRgb, .17) : rgbOf(css.getPropertyValue('--raised').trim() || '#FBF7F1')})`,
-      left: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .1 : .05)})`,
-      right: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .05 : .13)})`,
+      left: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .11 : .04)})`,
+      leftDeep: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .06 : .09)})`,
+      right: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .06 : .11)})`,
+      rightDeep: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .03 : .17)})`,
       peak: `rgb(${rgbOf(css.getPropertyValue('--go').trim() || '#CFE3B2')})`,
-      line: `rgba(${inkRgb},${isDark ? .46 : .58})`,
-      soft: `rgba(${inkRgb},${isDark ? .16 : .22})`,
+      line: `rgba(${inkRgb},${isDark ? .46 : .6})`,
+      soft: `rgba(${inkRgb},${isDark ? .16 : .2})`,
+      edge: isDark ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.85)',
+      shadow: isDark ? '0,0,0' : inkRgb,
+      glowRgb: spark[0],
     }
     panelRgb = rgbOf(css.getPropertyValue('--panel').trim() || css.getPropertyValue('--bg'))
     const onGrid = mode === 'charge' || mode === 'code'
@@ -7197,64 +7235,127 @@ document.addEventListener('keydown', e => {
     }
     drawPodiums(dt)
   }
-  // Hover a card and the grid under it rises into a row of columns, tallest in the middle and stepping down to each
-  // side, like a podium; the tallest reaches up to touch the card. Leave, and they sink back into the
-  // grid. Paper only, with a moving background. Each column stands on one cell of the grid (a diamond 52 by 30).
-  const ROW = [.34, .58, .82, 1, .8, .56, .32]
+  // Hover a card and the grid under it rises into a row of columns: a wave that peaks under the pointer and follows
+  // it across the card, the tallest crowned in the theme's accent. Each cell's edges light up as it lifts out of the
+  // grid; the columns settle on a soft spring, cast a faint shadow on the grid and breathe a little while you stay;
+  // leave, and they sink back from the edges in. Paper only, with a moving background. A column stands on one cell of
+  // the grid, a diamond 52 across and 30 down.
+  const ROW = 7
+  const TALL = 48
   let faces = null
   let podiums = []
   let hoverEl = null
+  let pointerX = -1
+  addEventListener('pointermove', e => { pointerX = e.clientX }, { passive: true })
   const setHover = el => {
     if (el === hoverEl) return
     hoverEl = el
-    for (const pod of podiums) for (const col of pod.cols) col.target = 0
-    if (el && (mode === 'charge' || mode === 'code')) podiums.push({ el, box: null, cols: ROW.map((tall, i) => ({ tall, h: 0, v: 0, target: 1, wait: Math.abs(i - 3) * .05 })) })
+    for (const pod of podiums) {
+      if (!pod.on) continue
+      pod.on = false
+      pod.cols.forEach((col, i) => { col.wait = (3 - Math.abs(i - 3)) * .03 })
+    }
+    if (el && (mode === 'charge' || mode === 'code')) podiums.push({ el, box: null, on: true, peak: -1, cols: Array.from({ length: ROW }, () => ({ h: 0, v: 0, wait: -1, glow: 0 })) })
     wakeSky()
   }
   document.addEventListener('pointerover', e => setHover(e.target.closest?.('.card') ?? null))
   document.addEventListener('pointerout', e => { if (!e.relatedTarget) setHover(null) })
-  const drawColumn = (cx, cy, h, isPeak) => {
-    const X = v => v * dpr
-    const face = (pts, fill) => {
-      a.beginPath()
-      pts.forEach(([x, y], k) => (k === 0 ? a.moveTo(X(x), X(y)) : a.lineTo(X(x), X(y))))
-      a.closePath()
-      a.fillStyle = fill
-      a.fill()
+  const path = (pts, isClosed = true) => {
+    a.beginPath()
+    pts.forEach(([x, y], k) => (k === 0 ? a.moveTo(x * dpr, y * dpr) : a.lineTo(x * dpr, y * dpr)))
+    if (isClosed) a.closePath()
+  }
+  const diamond = (cx, cy, grow = 1) => [[cx, cy - 15 * grow], [cx + 26 * grow, cy], [cx, cy + 15 * grow], [cx - 26 * grow, cy]]
+  const drawColumn = (cx, cy, h, crown) => {
+    const shade = (from, to) => {
+      const g = a.createLinearGradient(0, (cy - h) * dpr, 0, (cy + 15) * dpr)
+      g.addColorStop(0, from)
+      g.addColorStop(1, to)
+      return g
     }
-    face([[cx - 26, cy - h], [cx, cy + 15 - h], [cx, cy + 15], [cx - 26, cy]], faces.left)
-    face([[cx, cy + 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]], faces.right)
-    face([[cx, cy - 15 - h], [cx + 26, cy - h], [cx, cy + 15 - h], [cx - 26, cy - h]], isPeak ? faces.peak : faces.top)
+    path([[cx - 26, cy - h], [cx, cy + 15 - h], [cx, cy + 15], [cx - 26, cy]])
+    a.fillStyle = shade(faces.left, faces.leftDeep)
+    a.fill()
+    path([[cx, cy + 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]])
+    a.fillStyle = shade(faces.right, faces.rightDeep)
+    a.fill()
+    path(diamond(cx, cy - h))
+    a.fillStyle = faces.top
+    a.fill()
+    if (crown > .02) {
+      a.globalAlpha = crown
+      a.fillStyle = faces.peak
+      a.fill()
+      a.globalAlpha = 1
+    }
+    // the outline, light catching the top's front edges, and the front corner, fainter
     a.lineWidth = dpr
     a.lineJoin = 'round'
+    a.lineCap = 'round'
     a.strokeStyle = faces.line
-    a.beginPath()
-    a.moveTo(X(cx - 26), X(cy)); a.lineTo(X(cx - 26), X(cy - h)); a.lineTo(X(cx), X(cy - 15 - h)); a.lineTo(X(cx + 26), X(cy - h))
-    a.lineTo(X(cx + 26), X(cy)); a.lineTo(X(cx), X(cy + 15)); a.closePath()
-    a.moveTo(X(cx - 26), X(cy - h)); a.lineTo(X(cx), X(cy + 15 - h)); a.lineTo(X(cx + 26), X(cy - h))
+    path([[cx - 26, cy], [cx - 26, cy - h], [cx, cy - 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]])
+    a.stroke()
+    path([[cx - 26, cy - h], [cx, cy + 15 - h], [cx + 26, cy - h]], false)
+    a.stroke()
+    a.strokeStyle = faces.edge
+    path([[cx - 24.5, cy - h + 1], [cx, cy + 15 - h + 1], [cx + 24.5, cy - h + 1]], false)
     a.stroke()
     a.strokeStyle = faces.soft
-    a.beginPath(); a.moveTo(X(cx), X(cy + 15 - h)); a.lineTo(X(cx), X(cy + 15)); a.stroke()
+    path([[cx, cy + 15 - h], [cx, cy + 15]], false)
+    a.stroke()
   }
   const drawPodiums = dt => {
     if (podiums.length === 0 || !faces) return
+    const t = performance.now() / 1000
     for (const pod of podiums) {
       if (pod.el.isConnected) pod.box = pod.el.getBoundingClientRect()
-      if (!pod.box) continue
-      // the row stands just below the card, so every step shows; the tallest reaches up to touch it
-      const n = Math.round((pod.box.bottom + 48 - 15) / GY)
-      let m = Math.round((pod.box.left + pod.box.width / 2) / GX)
+      const box = pod.box
+      if (!box) continue
+      const n = Math.round((box.bottom + 48 - 15) / GY)
+      let m = Math.round((box.left + box.width / 2) / GX)
       if (Math.abs(m + n) % 2 === 1) m += 1
-      pod.cols.forEach((col, i) => {
-        if (col.wait > 0) { col.wait -= dt; if (col.wait > 0) return }
-        // a spring with a little give, so they pop up and settle
-        col.v += ((col.target - col.h) * 170 - col.v * 19) * dt
+      const cy = n * GY + 15
+      const xOf = i => (m + (i - 3) * 2) * GX
+      // the wave's peak follows the pointer across the card
+      if (pod.on) {
+        const across = pointerX < 0 ? .5 : Math.min(1, Math.max(0, (pointerX - box.left) / box.width))
+        const want = 1.4 + across * 3.2
+        pod.peak = pod.peak < 0 ? want : pod.peak + (want - pod.peak) * Math.min(1, dt * 7)
+      }
+      const hs = pod.cols.map((col, i) => {
+        if (col.wait === -1) col.wait = Math.abs(i - pod.peak) * .05
+        if (col.wait > 0) {
+          col.wait -= dt
+          if (col.wait > 0) return Math.max(0, col.h)
+          if (pod.on) col.glow = 1
+        }
+        const near = Math.exp(-((i - pod.peak) ** 2) / 3.6)
+        const target = pod.on ? (.24 + .76 * near) * (1 + .05 * Math.sin(t * 2.2 - i * .75)) : 0
+        col.v += ((target - col.h) * 150 - col.v * 20) * dt
         col.h += col.v * dt
-        const h = Math.max(0, col.h) * col.tall * 46
-        if (h >= .5) drawColumn((m + (i - 3) * 2) * GX, n * GY + 15, h, i === 3)
+        col.glow = Math.max(0, col.glow - dt * 1.4)
+        return Math.max(0, col.h)
+      })
+      // shadows on the grid first, then the cell edges lighting up, then the columns
+      hs.forEach((v, i) => {
+        if (v * TALL < 1) return
+        path(diamond(xOf(i) + 5, cy + 3, 1.08))
+        a.fillStyle = `rgba(${faces.shadow},${Math.min(1, v * 1.6) * (isDark ? .4 : .1)})`
+        a.fill()
+      })
+      pod.cols.forEach((col, i) => {
+        if (col.glow <= 0) return
+        a.lineWidth = 1.6 * dpr
+        a.strokeStyle = `rgba(${faces.glowRgb},${col.glow * .9})`
+        path(diamond(xOf(i), cy))
+        a.stroke()
+      })
+      hs.forEach((v, i) => {
+        const h = v * TALL
+        if (h >= .5) drawColumn(xOf(i), cy, h, Math.exp(-((i - pod.peak) ** 2) * 1.6))
       })
     }
-    podiums = podiums.filter(pod => pod.cols.some(col => col.target > 0 || Math.abs(col.h) > .004 || Math.abs(col.v) > .004))
+    podiums = podiums.filter(pod => pod.on || pod.cols.some(col => col.wait > 0 || Math.abs(col.h) > .003 || Math.abs(col.v) > .003))
   }
   // The other choice: small chips of code travelling the grid the way the sparks do, turning where two lines cross and
   // dropping a character on each crossing they pass, which fades behind them.
@@ -7908,7 +8009,7 @@ const drawUsage = () => {
   }
   if (withPlan.length === 0) parts.push(el('p', 'u-none', usage.list.length === 0 ? 'Checking…' : usageWhy(usage.list.find(u => u.error) ?? usage.list[0])))
   parts.push(...spendParts())
-  parts.push(el('p', 'u-foot', state.mode === 'sample' ? 'Sample numbers. In the installed app these are your own, the same as /usage in Claude Code.'
+  parts.push(el('p', 'u-foot', state.mode === 'sample' ? (state.isDemo ? 'Made-up numbers, for the demo.' : 'Sample numbers. In the installed app these are your own, the same as /usage in Claude Code.')
     : `${usage.isStale ? 'Could not check just now; these are from' : 'Checked'} ${Date.now() - usage.at < 60000 ? 'just now' : `${ago(Date.now() - usage.at)} ago`}. The same numbers as /usage in Claude Code: they count everything on your plan, on every device.`))
   pop.replaceChildren(...parts)
 }
@@ -8089,9 +8190,28 @@ const boot = async () => {
   desktop.window.setOptions(isMac
     ? { width: 1280, height: 820, minWidth: 820, minHeight: 600, titleBarStyle: 'hiddenInset', dragHeight: 48 }
     : { width: 1280, height: 820, minWidth: 820, minHeight: 600 }).catch(console.error)
+  $('demo-row').hidden = false
+  $('demo-hint').hidden = false
+  if (readPref('fleet-demo') === '1') {
+    startDemo()
+    return
+  }
   const access = await desktop.permissions.state('full-access').catch(() => 'unavailable')
   if (access === 'granted') await startLive(desktop)
   else gate(desktop, access)
+}
+// Demo mode, in the installed app: the made-up sessions the page shows outside the app, and none of yours. Nothing is
+// read from this computer and nothing is sent anywhere; the tag at the top says so and opens the switch.
+const startDemo = () => {
+  state.isDemo = true
+  const tag = $('src-tag')
+  tag.className = 'tag sample demo'
+  tag.textContent = 'Demo'
+  tag.title = 'Made-up sessions, for showing Fleet. Click to turn demo mode off.'
+  tag.onclick = () => openTool('slack')
+  $('src-note').textContent = ''
+  refreshUsage()
+  render()
 }
 boot().catch(console.error)
 </script>
