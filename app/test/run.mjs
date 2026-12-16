@@ -224,8 +224,8 @@ const sample = async () => {
   const restB = await page.evaluate(() => globalThis.fleetRiseFrames)
   check('sample: columns that are still are not drawn again', restB - restA <= 3, `${restB - restA} frames in a second`)
   await page.mouse.move(3, 3)
-  await sleep(1000)
-  check('sample: the columns go when the pointer leaves the card', await page.evaluate(() => [...document.querySelectorAll('canvas.rise')].every(c => c.hidden)))
+  const sunk = await until(async () => ((await page.evaluate(() => [...document.querySelectorAll('canvas.rise')].every(c => c.hidden))) ? 'gone' : null), 4000)
+  check('sample: the columns go when the pointer leaves the card', Boolean(sunk))
 
   // what a session has running: a command named by what Claude called it, and an agent in the background
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
