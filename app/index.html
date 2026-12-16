@@ -1606,7 +1606,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.52'
+const APP_VERSION = '0.3.53'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -7114,6 +7114,16 @@ document.addEventListener('keydown', e => {
     spark = [rgbOf(css.getPropertyValue('--live')), rgbOf(css.getPropertyValue('--work'))]
     codeInk = rgbOf(css.getPropertyValue('--muted'))
     inkRgb = rgbOf(css.getPropertyValue('--ink'))
+    const bgRgb = rgbOf(css.getPropertyValue('--bg'))
+    const mixRgb = (from, to, t) => { const b = to.split(','); return from.split(',').map((v, i) => Math.round(Number(v) * (1 - t) + Number(b[i]) * t)).join(',') }
+    faces = {
+      top: `rgb(${isDark ? mixRgb(bgRgb, inkRgb, .17) : rgbOf(css.getPropertyValue('--raised').trim() || '#FBF7F1')})`,
+      left: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .1 : .05)})`,
+      right: `rgb(${mixRgb(bgRgb, inkRgb, isDark ? .05 : .13)})`,
+      peak: `rgb(${rgbOf(css.getPropertyValue('--go').trim() || '#CFE3B2')})`,
+      line: `rgba(${inkRgb},${isDark ? .46 : .58})`,
+      soft: `rgba(${inkRgb},${isDark ? .16 : .22})`,
+    }
     panelRgb = rgbOf(css.getPropertyValue('--panel').trim() || css.getPropertyValue('--bg'))
     const onGrid = mode === 'charge' || mode === 'code'
     sky.hidden = onGrid
@@ -7185,6 +7195,66 @@ document.addEventListener('keydown', e => {
       a.fillStyle = `rgba(${isDark ? '255,255,255' : color},${.9 * fade})`
       a.beginPath(); a.arc(hx * dpr, hy * dpr, 1.6 * dpr, 0, 6.3); a.fill()
     }
+    drawPodiums(dt)
+  }
+  // Hover a card and the grid under it rises into a row of columns, tallest in the middle and stepping down to each
+  // side, like a podium; the tallest reaches up to touch the card. Leave, and they sink back into the
+  // grid. Paper only, with a moving background. Each column stands on one cell of the grid (a diamond 52 by 30).
+  const ROW = [.34, .58, .82, 1, .8, .56, .32]
+  let faces = null
+  let podiums = []
+  let hoverEl = null
+  const setHover = el => {
+    if (el === hoverEl) return
+    hoverEl = el
+    for (const pod of podiums) for (const col of pod.cols) col.target = 0
+    if (el && (mode === 'charge' || mode === 'code')) podiums.push({ el, box: null, cols: ROW.map((tall, i) => ({ tall, h: 0, v: 0, target: 1, wait: Math.abs(i - 3) * .05 })) })
+    wakeSky()
+  }
+  document.addEventListener('pointerover', e => setHover(e.target.closest?.('.card') ?? null))
+  document.addEventListener('pointerout', e => { if (!e.relatedTarget) setHover(null) })
+  const drawColumn = (cx, cy, h, isPeak) => {
+    const X = v => v * dpr
+    const face = (pts, fill) => {
+      a.beginPath()
+      pts.forEach(([x, y], k) => (k === 0 ? a.moveTo(X(x), X(y)) : a.lineTo(X(x), X(y))))
+      a.closePath()
+      a.fillStyle = fill
+      a.fill()
+    }
+    face([[cx - 26, cy - h], [cx, cy + 15 - h], [cx, cy + 15], [cx - 26, cy]], faces.left)
+    face([[cx, cy + 15 - h], [cx + 26, cy - h], [cx + 26, cy], [cx, cy + 15]], faces.right)
+    face([[cx, cy - 15 - h], [cx + 26, cy - h], [cx, cy + 15 - h], [cx - 26, cy - h]], isPeak ? faces.peak : faces.top)
+    a.lineWidth = dpr
+    a.lineJoin = 'round'
+    a.strokeStyle = faces.line
+    a.beginPath()
+    a.moveTo(X(cx - 26), X(cy)); a.lineTo(X(cx - 26), X(cy - h)); a.lineTo(X(cx), X(cy - 15 - h)); a.lineTo(X(cx + 26), X(cy - h))
+    a.lineTo(X(cx + 26), X(cy)); a.lineTo(X(cx), X(cy + 15)); a.closePath()
+    a.moveTo(X(cx - 26), X(cy - h)); a.lineTo(X(cx), X(cy + 15 - h)); a.lineTo(X(cx + 26), X(cy - h))
+    a.stroke()
+    a.strokeStyle = faces.soft
+    a.beginPath(); a.moveTo(X(cx), X(cy + 15 - h)); a.lineTo(X(cx), X(cy + 15)); a.stroke()
+  }
+  const drawPodiums = dt => {
+    if (podiums.length === 0 || !faces) return
+    for (const pod of podiums) {
+      if (pod.el.isConnected) pod.box = pod.el.getBoundingClientRect()
+      if (!pod.box) continue
+      // the row stands just below the card, so every step shows; the tallest reaches up to touch it
+      const n = Math.round((pod.box.bottom + 48 - 15) / GY)
+      let m = Math.round((pod.box.left + pod.box.width / 2) / GX)
+      if (Math.abs(m + n) % 2 === 1) m += 1
+      pod.cols.forEach((col, i) => {
+        if (col.wait > 0) { col.wait -= dt; if (col.wait > 0) return }
+        // a spring with a little give, so they pop up and settle
+        col.v += ((col.target - col.h) * 170 - col.v * 19) * dt
+        col.h += col.v * dt
+        const h = Math.max(0, col.h) * col.tall * 46
+        if (h >= .5) drawColumn((m + (i - 3) * 2) * GX, n * GY + 15, h, i === 3)
+      })
+    }
+    podiums = podiums.filter(pod => pod.cols.some(col => col.target > 0 || Math.abs(col.h) > .004 || Math.abs(col.v) > .004))
   }
   // The other choice: small chips of code travelling the grid the way the sparks do, turning where two lines cross and
   // dropping a character on each crossing they pass, which fades behind them.
@@ -7251,6 +7321,7 @@ document.addEventListener('keydown', e => {
       a.fillStyle = isDark ? `rgba(${color},${fade})` : `rgba(${inkRgb},${.85 * fade})`
       a.fillText(c.token, px, py + .5 * dpr)
     }
+    drawPodiums(dt)
   }
   const paint = (ms, dt) => {
     if (mode === 'charge') { paintCharge(dt); return }
