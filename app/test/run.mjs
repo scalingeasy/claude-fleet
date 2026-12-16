@@ -56,14 +56,16 @@ const sample = async () => {
   await sleep(1200)
   const cards = await page.locator('.cardwrap').count()
   check('sample: cards show', cards >= 3, `${cards} cards`)
-  // the new look: Paper is put on once for everyone, flat, with no sky and no live blur
+  // the original paper look (the Paper theme with its own Light colours) is put back once for everyone: flat, no sky,
+  // no live blur, and its own grid with sparks moving along it
   const look = await page.evaluate(() => ({
     theme: document.documentElement.dataset.theme, flat: document.documentElement.dataset.look,
-    sky: getComputedStyle(document.getElementById('sky')).display, blur: getComputedStyle(document.querySelector('.bar-row')).backdropFilter,
-    font: getComputedStyle(document.body).fontFamily, art: getComputedStyle(document.querySelector('.panel-art')).display,
+    sky: getComputedStyle(document.getElementById('sky')).display, motes: getComputedStyle(document.getElementById('motes')).display,
+    blur: getComputedStyle(document.querySelector('.bar-row')).backdropFilter, font: getComputedStyle(document.body).fontFamily,
+    kept: [localStorage.getItem('fleet-style'), localStorage.getItem('fleet-theme'), localStorage.getItem('fleet-look-intro')].join(' '),
   }))
-  check('sample: the new look (Paper) is on by default', look.theme === 'paper' && look.flat === 'flat' && /Mono/.test(look.font), JSON.stringify(look))
-  check('sample: Paper has no moving sky and no live blur', look.sky === 'none' && (look.blur === 'none' || look.blur === ''), JSON.stringify(look))
+  check('sample: the original Paper look is on by default (Paper with Light)', look.theme === 'paper' && look.flat === 'flat' && /Mono/.test(look.font) && look.kept === 'flat light 2', JSON.stringify(look))
+  check('sample: Paper draws no sky and no live blur, and its grid moves', look.sky === 'none' && look.motes !== 'none' && (look.blur === 'none' || look.blur === ''), JSON.stringify(look))
   const rows = await page.locator('.side-row').count()
 
   await page.keyboard.press(`${mod}+k`)
@@ -296,7 +298,8 @@ const sample = async () => {
 
   await page.click('[data-tool="slack"]')
   await page.evaluate(() => { document.getElementById('slack-set').disabled = false })
-  const looks = { paper: 'rgb(244, 235, 224)', ink: 'rgb(11, 12, 17)', ember: 'rgb(38, 36, 34)', amber: 'rgb(239, 232, 214)', pine: 'rgb(12, 43, 34)', mono: 'rgb(242, 242, 242)', tide: 'rgb(22, 35, 35)' }
+  // with Paper, Light and Dark are its own paper and ink
+  const looks = { light: 'rgb(244, 235, 224)', dark: 'rgb(11, 12, 17)', ember: 'rgb(38, 36, 34)', amber: 'rgb(239, 232, 214)', pine: 'rgb(12, 43, 34)', mono: 'rgb(242, 242, 242)', tide: 'rgb(22, 35, 35)' }
   const got = {}
   for (const name of Object.keys(looks)) {
     await page.click(`[data-theme-pick="${name}"]`)
@@ -305,17 +308,27 @@ const sample = async () => {
     if (process.env.FLEET_TEST_SHOTS) { await page.keyboard.press('Escape'); await sleep(700); await page.screenshot({ path: `${process.env.FLEET_TEST_SHOTS}/theme-${name}.png` }); await page.click('[data-tool="slack"]'); await page.evaluate(() => { document.getElementById('slack-set').disabled = false }) }
   }
   check('sample: each palette theme applies its own colours', Object.keys(looks).every(name => got[name] === looks[name]), JSON.stringify(got))
-  // the two themes take the same colours: Paper with Night Watch's colours, and the Original theme with Sand's
+  // the other colours work with both themes: Paper with Night Watch's, which brings its own scene
   await page.click('[data-theme-pick="midnight"]')
   await sleep(400)
   const paperNight = await page.evaluate(() => ({ look: document.documentElement.dataset.look, bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily, sky: getComputedStyle(document.getElementById('sky')).display }))
-  check("sample: the Paper theme takes any colours, Night Watch's here", paperNight.look === 'flat' && paperNight.bg === 'rgb(8, 8, 10)' && /Mono/.test(paperNight.font) && paperNight.sky === 'none', JSON.stringify(paperNight))
+  check("sample: the Paper theme takes Night Watch's colours and its scene", paperNight.look === 'flat' && paperNight.bg === 'rgb(8, 8, 10)' && /Mono/.test(paperNight.font) && paperNight.sky !== 'none', JSON.stringify(paperNight))
   await page.click('[data-style-pick="glass"]')
-  await page.click('[data-theme-pick="paper"]')
+  await page.click('[data-theme-pick="light"]')
   await sleep(400)
   const glassSand = await page.evaluate(() => ({ look: document.documentElement.dataset.look, theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily, sky: getComputedStyle(document.getElementById('sky')).display, picked: [...document.querySelectorAll('#style-pick .on, #theme .on')].map(b => b.textContent) }))
-  check('sample: and the Original theme takes the Paper colours, Sand here', glassSand.look === '' && glassSand.theme === 'paper' && glassSand.bg === 'rgb(244, 235, 224)' && !/Mono/.test(glassSand.font) && glassSand.sky !== 'none' && JSON.stringify(glassSand.picked) === '["Original","Sand"]', JSON.stringify(glassSand))
+  check('sample: with the Original theme, Light is its own light glass and sky', glassSand.look === '' && glassSand.theme === 'light' && glassSand.bg === 'rgb(231, 234, 239)' && !/Mono/.test(glassSand.font) && glassSand.sky !== 'none' && JSON.stringify(glassSand.picked) === '["Original","Light"]', JSON.stringify(glassSand))
+  // the moving background can be turned off and on, and Paper's can be code instead of sparks
   await page.click('[data-style-pick="flat"]')
+  await page.click('[data-theme-pick="light"]')
+  const layers = () => page.evaluate(() => [document.getElementById('sky').hidden ? 'no sky' : 'sky', document.getElementById('motes').hidden ? 'still' : 'moving', localStorage.getItem('fleet-motion') ?? 'unset', localStorage.getItem('fleet-bg') ?? 'unset'].join(' '))
+  await page.click('[data-motion-pick="off"]')
+  const turnedOff = await layers()
+  await page.click('[data-motion-pick="on"]')
+  await page.click('[data-bg-pick="code"]')
+  const asCode = await layers()
+  await page.click('[data-bg-pick="charge"]')
+  check('sample: the moving background turns off and on, and can be code', turnedOff === 'no sky still off unset' && asCode === 'no sky moving on code', JSON.stringify([turnedOff, asCode, await layers()]))
   await page.click('[data-theme-pick=""]')
   const drew = await page.evaluate(() => [...(globalThis.fleetRenders ?? [])].sort((a, b) => a - b))
   check('sample: drawing the page is quick', drew.length > 5 && drew[Math.floor(drew.length / 2)] < 100, `${drew.length} drawings, usually ${drew[Math.floor(drew.length / 2)]} ms, at most ${drew[drew.length - 1]} ms`)

@@ -97,9 +97,9 @@ This record is a file in your home folder, so it is only as trustworthy as what 
 
 Two themes, under Slack and alerts: Paper (the default: flat paper panels outlined in ink, one monospaced face, pastel state pills and a main button on a hard shadow) and Original (glass cards over a moving sky, in the system's own type).
 
-Both take the same colours: System, Light, Dark, Sand, Ink, Night Watch (black and yellow; with the Original theme, searchlights sweep a night sky), Galaxy (with the Original theme, deep space with a turning spiral galaxy, drifting rocks and meteors), Ember, Amber, Pine, Mono and Tide. System follows the computer: Light or Dark with the Original theme, Sand or Ink with Paper. With Paper, each colour's panels, pills and main button are worked out from its own colours.
+Colours: System, Light, Dark, Night Watch, Galaxy, Ember, Amber, Pine, Mono and Tide. Light and Dark are each theme's own: with Paper, warm paper and near-black ink; with Original, light and deep blue glass. System picks Light by day and Dark at night. The other colours work with both themes; with Paper, each one's panels, pills and main button are worked out from its own colours. Night Watch (searchlights over a night city, bats) and Galaxy (a turning spiral galaxy, drifting rocks, meteors) bring their own scenes to both.
 
-The Paper theme has no moving background and no blur. With the Original theme the background rests while you type, scroll or read a conversation, and nothing is blurred live any more.
+Moving background: On or Off. With Paper and the other colours, the background is the page's own grid, with sparks of charge running along its lines and turning where two cross, or (Paper background: Code) columns of code drifting down. A moving background rests while you type, scroll or read a conversation, and when Fleet is in the background. Paper draws nothing with blur.
 
 ## Speed
 

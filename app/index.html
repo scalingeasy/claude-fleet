@@ -744,9 +744,10 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .report-text:empty { display: none; }
 .card-blocked { color: var(--sun-ink); font-size: 12.5px; }
 
-/* ---------- The Paper theme (data-look="flat"), with Sand and Ink, its own colours ----------
-   Every colour works with both themes: Sand and Ink bring a sky of their own to the Original theme, and the Paper theme
-   works out its panels, pills and main button from any other colour's own. Below, the Paper theme itself:
+/* ---------- The Paper theme (data-look="flat") ----------
+   Light and Dark are each theme's own: with Paper, the paper and ink below; with Original, its light and dark glass.
+   The other colours work with both, and the Paper theme works out its panels, pills and main button from each one's
+   own colours. Below, the Paper theme itself:
    Warm paper and ink, like a drafting table: flat surfaces with hairline borders, one monospaced face, pastel pills
    outlined in ink, and a green main button that sits on a hard ink shadow and presses into the page. No sky, no blur,
    no glow. Only a session at work moves, by transform and fade. Every colour comes from the tokens below; labels are in
@@ -770,7 +771,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 /* The Paper theme with any colours: one face, no sky, one curve; hover and chosen surfaces are tints of the ink */
 :root[data-look="flat"] {
   --surface: color-mix(in srgb, var(--ink) 5%, transparent); --surface-on: color-mix(in srgb, var(--ink) 9%, transparent);
-  --sky: none; --spring: var(--ease);
+  --spring: var(--ease);
   --font-ui: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
   --font-display: var(--font-ui); --font-mono: var(--font-ui);
 }
@@ -800,30 +801,6 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
   --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23F2F3F5' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E");
   --focus: #62D26F;
-}
-:root[data-look="flat"][data-theme="light"] {
-  --panel: #F1F2F5; --raised: #F6F7F9; --sunk: #DFE2E7; --ink-2: #2D344A; --line-2: #BDC1C9;
-  --go: #FBE5C4; --go-hover: #FADDB1; --go-ink: #141B33; --go-line: #141B33;
-  --warn-fill: #FBE5C4; --warn-text: #141B33; --warn-line: #2D344A;
-  --work-fill: #D5E5F9; --work-text: #141B33; --work-line: #2D344A;
-  --done-fill: #D6EDE6; --done-text: #141B33; --done-line: #2D344A;
-  --off-fill: #DCE0E6; --off-text: #59627E; --off-line: #9397A4;
-  --hard: 1.5px 2.5px 0 0 #141B33; --hard-lg: 3px 4px 0 0 rgb(20 27 51 / .9); --press: 0 1.5px 0 #2D344A;
-  --soft: inset 0 1px 0 rgb(255 255 255 / .75), 0 1px 0 rgb(20 27 51 / .05), 0 18px 40px -30px rgb(20 27 51 / .4);
-  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .6), 0 1px 0 rgb(20 27 51 / .06), 0 10px 22px -16px rgb(20 27 51 / .3);
-  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23141B33' stroke-opacity='.06' fill='none'/%3E%3C/svg%3E"); --focus: #141B33;
-}
-:root[data-look="flat"][data-theme="dark"] {
-  --panel: #141A2B; --raised: #191F30; --sunk: #080D19; --ink-2: #5A5F6D; --line-2: #2D3242;
-  --go: #352D28; --go-hover: #43362A; --go-ink: #F4BC63; --go-line: #F2A93B;
-  --warn-fill: #2E2927; --warn-text: #F4BC63; --warn-line: #F2A93B;
-  --work-fill: #1F3250; --work-text: #BDDDFF; --work-line: #6DB4FF;
-  --done-fill: #1E373D; --done-text: #B7EED6; --done-line: #6FDDAE;
-  --off-fill: #171D2E; --off-text: #AFB7C9; --off-line: #5A5F6D;
-  --hard: 1.5px 2.5px 0 0 rgb(0 0 0 / .55); --hard-lg: 3px 4px 0 0 rgb(0 0 0 / .6); --press: 0 1.5px 0 #5A5F6D;
-  --soft: inset 0 1px 0 rgb(255 255 255 / .03), 0 18px 40px -30px rgb(0 0 0 / .8);
-  --soft-sm: inset 0 1px 0 rgb(255 255 255 / .03), 0 10px 22px -16px rgb(0 0 0 / .7);
-  --grid-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='30'%3E%3Cpath d='M0 0L52 30M0 30L52 0' stroke='%23E6E9EE' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E"); --focus: #F2A93B;
 }
 :root[data-look="flat"][data-theme="midnight"] {
   --panel: #101012; --raised: #161617; --sunk: #060607; --ink-2: #5B5A58; --line-2: #2B2A2B;
@@ -914,7 +891,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 
 /* ground: paper with a faint isometric grid, drawn once */
 :root[data-look="flat"] body { font: 400 13px/1.55 var(--font-ui); background: var(--bg) var(--grid-img); letter-spacing: 0; }
-:root[data-look="flat"] body::before, :root[data-look="flat"] #grain, :root[data-look="flat"] #sky, :root[data-look="flat"] #motes { display: none; }
+:root[data-look="flat"] body::before, :root[data-look="flat"] #grain { display: none; }
 :root[data-look="flat"] ::selection { background: var(--go); color: var(--go-ink); }
 :root[data-look="flat"] :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 :root[data-look="flat"] * { scrollbar-color: var(--line-2) transparent; }
@@ -1148,27 +1125,28 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 </style>
 <script>
 // The theme and its colours, set before anything is drawn so the page never shows another first. Two choices: the
-// theme (Original or Paper) and the colours (any of them, with either). No colours chosen means the system's: Light or
-// Dark with the Original theme, Sand or Ink with Paper. Once, Paper with Sand is put on for everyone.
+// theme (Paper or Original) and the colours. Light and Dark are each theme's own (with Paper: paper and ink); the
+// others work with both; System is Light by day and Dark at night. Once, Paper with Light, the original paper look,
+// is put back for everyone.
 (() => {
   let name = ''
   let style = 'flat'
   try {
-    if (localStorage.getItem('fleet-look-intro') !== '1') {
-      localStorage.setItem('fleet-theme', 'paper')
+    if (localStorage.getItem('fleet-look-intro') !== '2') {
       localStorage.setItem('fleet-style', 'flat')
-      localStorage.setItem('fleet-look-intro', '1')
+      localStorage.setItem('fleet-theme', 'light')
+      localStorage.setItem('fleet-look-intro', '2')
     }
     name = localStorage.getItem('fleet-theme') ?? ''
-    style = localStorage.getItem('fleet-style') ?? ''
-    // before the two were separate, Sand, Ink and System meant the Paper theme, and every other colour the Original
-    if (style !== 'flat' && style !== 'glass') {
-      style = name === '' || name === 'paper' || name === 'ink' ? 'flat' : 'glass'
-      localStorage.setItem('fleet-style', style)
+    style = localStorage.getItem('fleet-style') === 'glass' ? 'glass' : 'flat'
+    // Sand and Ink were colours of their own for a while: they are Paper's Light and Dark
+    if (name === 'paper' || name === 'ink') {
+      name = name === 'paper' ? 'light' : 'dark'
+      localStorage.setItem('fleet-theme', name)
     }
   } catch { style = 'flat' }
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches
-  document.documentElement.dataset.theme = name || (style === 'flat' ? (dark ? 'ink' : 'paper') : (dark ? 'dark' : 'light'))
+  const pick = name || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  document.documentElement.dataset.theme = style === 'flat' ? ({ light: 'paper', dark: 'ink' }[pick] ?? pick) : pick
   document.documentElement.dataset.look = style === 'flat' ? 'flat' : ''
 })()
 </script>
@@ -1476,16 +1454,14 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <div class="row"><span id="style-label">Theme</span>
             <div class="seg pick" id="style-pick" role="radiogroup" aria-labelledby="style-label">
               <button type="button" role="radio" data-style-pick="glass" title="Glass cards over a moving sky, in the system's own type">Original</button>
-              <button type="button" role="radio" data-style-pick="flat" title="Flat paper panels outlined in ink, one monospaced face, no moving sky">Paper</button>
+              <button type="button" role="radio" data-style-pick="flat" title="Flat paper panels outlined in ink, one monospaced face, a grid of its own">Paper</button>
             </div>
           </div>
           <div class="row"><span id="theme-label">Colours</span>
             <div class="seg pick" id="theme" role="radiogroup" aria-labelledby="theme-label">
-              <button type="button" role="radio" data-theme-pick="" title="As your computer is set: Light or Dark with the Original theme, Sand or Ink with Paper">System</button>
-              <button type="button" role="radio" data-theme-pick="light">Light</button>
-              <button type="button" role="radio" data-theme-pick="dark">Dark</button>
-              <button type="button" role="radio" data-theme-pick="paper">Sand</button>
-              <button type="button" role="radio" data-theme-pick="ink">Ink</button>
+              <button type="button" role="radio" data-theme-pick="" title="Light by day and Dark at night, as your computer is set">System</button>
+              <button type="button" role="radio" data-theme-pick="light" title="With Paper, warm paper and ink. With Original, light glass">Light</button>
+              <button type="button" role="radio" data-theme-pick="dark" title="With Paper, near-black ink. With Original, deep blue glass">Dark</button>
               <button type="button" role="radio" data-theme-pick="midnight">Night Watch</button>
               <button type="button" role="radio" data-theme-pick="galaxy">Galaxy</button>
               <button type="button" role="radio" data-theme-pick="ember">Ember</button>
@@ -1495,6 +1471,19 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
               <button type="button" role="radio" data-theme-pick="tide">Tide</button>
             </div>
           </div>
+          <div class="row"><span id="motion-label">Moving background</span>
+            <div class="seg pick" id="motion-pick" role="radiogroup" aria-labelledby="motion-label">
+              <button type="button" role="radio" data-motion-pick="on">On</button>
+              <button type="button" role="radio" data-motion-pick="off">Off</button>
+            </div>
+          </div>
+          <div class="row"><span id="bg-label">Paper background</span>
+            <div class="seg pick" id="bg-pick" role="radiogroup" aria-labelledby="bg-label">
+              <button type="button" role="radio" data-bg-pick="charge" title="Sparks of charge running along the grid lines, turning where two lines cross">Charge</button>
+              <button type="button" role="radio" data-bg-pick="code" title="Lines of code drifting down behind the cards">Code</button>
+            </div>
+          </div>
+          <p class="hint">Night Watch and Galaxy bring their own scenes, with either theme. A moving background rests while you type, scroll or read a conversation, and when Fleet is in the background.</p>
           <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
@@ -1544,8 +1533,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 </div>
 
 <script type="module">
-// The theme the person chose (Original, or Paper: data-look="flat") and its colours (data-theme). No colours chosen
-// means the system's: Light or Dark with the Original theme, Sand or Ink with Paper.
+// The theme the person chose (Paper: data-look="flat", or Original) and its colours (data-theme). Light and Dark are
+// each theme's own: with Paper they are the paper and ink colours. No colours chosen means Light by day, Dark at night.
 const darkQuery = matchMedia('(prefers-color-scheme: dark)')
 const lookChosen = () => {
   let name = ''
@@ -1558,8 +1547,8 @@ const lookChosen = () => {
 }
 const applyTheme = () => {
   const { name, style } = lookChosen()
-  const dark = darkQuery.matches
-  document.documentElement.dataset.theme = name || (style === 'flat' ? (dark ? 'ink' : 'paper') : (dark ? 'dark' : 'light'))
+  const pick = name || (darkQuery.matches ? 'dark' : 'light')
+  document.documentElement.dataset.theme = style === 'flat' ? ({ light: 'paper', dark: 'ink' }[pick] ?? pick) : pick
   document.documentElement.dataset.look = style === 'flat' ? 'flat' : ''
 }
 applyTheme()
@@ -3730,8 +3719,9 @@ const sampleSessions = () => {
 
 const CYCLE_MS = 6500
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-// set by the sky below: starts it again after it has rested
+// set by the sky below: starts it again after it has rested; reads the look again and starts over
 let wakeSky = () => {}
+let resetSky = () => {}
 const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
 const cols = new Map()
 const isles = new Map()
@@ -6460,6 +6450,16 @@ act('team-save', 'team-out', async () => {
 act('team-off', 'team-out', async () => { await state.ops.saveHook('team-webhook', ''); return 'The daily update no longer goes to the team channel.' })
 const drawTheme = () => {
   const style = lookChosen().style
+  const motion = readPref('fleet-motion') === 'off' ? 'off' : 'on'
+  const bg = readPref('fleet-bg') === 'code' ? 'code' : 'charge'
+  for (const btn of $('motion-pick').children) {
+    btn.classList.toggle('on', btn.dataset.motionPick === motion)
+    btn.setAttribute('aria-checked', String(btn.dataset.motionPick === motion))
+  }
+  for (const btn of $('bg-pick').children) {
+    btn.classList.toggle('on', btn.dataset.bgPick === bg)
+    btn.setAttribute('aria-checked', String(btn.dataset.bgPick === bg))
+  }
   for (const btn of $('style-pick').children) {
     btn.classList.toggle('on', btn.dataset.stylePick === style)
     btn.setAttribute('aria-checked', String(btn.dataset.stylePick === style))
@@ -6475,6 +6475,20 @@ $('theme').addEventListener('click', e => {
   if (!btn) return
   writePref('fleet-theme', btn.dataset.themePick)
   applyTheme()
+  drawTheme()
+})
+$('motion-pick').addEventListener('click', e => {
+  const btn = e.target.closest('button')
+  if (!btn) return
+  writePref('fleet-motion', btn.dataset.motionPick)
+  resetSky()
+  drawTheme()
+})
+$('bg-pick').addEventListener('click', e => {
+  const btn = e.target.closest('button')
+  if (!btn) return
+  writePref('fleet-bg', btn.dataset.bgPick)
+  resetSky()
   drawTheme()
 })
 $('style-pick').addEventListener('click', e => {
@@ -6991,8 +7005,25 @@ document.addEventListener('keydown', e => {
   let isDark = true
   let night = false
   let space = false
-  // a look can have no sky at all (--sky: none): then nothing here runs
+  // false when there is nothing to draw (the Paper theme's grid, kept still): then nothing here runs
   let hasSky = true
+  // What is drawn: the Original theme's sky ('sky'); with Paper, Night Watch's or Galaxy's own scene ('scene'), or for
+  // the other colours sparks of charge along the grid ('charge') or lines of code drifting down ('code').
+  let mode = 'sky'
+  let isMoving = true
+  let spark = ['62,154,85', '116,87,204']
+  let codeInk = '110,101,90'
+  let codeFont = '12px monospace'
+  const rgbOf = value => {
+    const v = String(value).trim()
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v)
+    if (hex) {
+      const h = hex[1].length === 3 ? hex[1].split('').map(c => c + c).join('') : hex[1]
+      return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)).join(',')
+    }
+    const nums = v.match(/[\d.]+/g)
+    return nums && nums.length >= 3 ? nums.slice(0, 3).join(',') : '128,128,128'
+  }
   // Galaxy: a field of stars, one slowly turning spiral galaxy, rocks drifting past and a meteor now and then.
   // The galaxy is painted once onto its own small canvas and only turned and placed each frame.
   const rand = (lo, hi) => lo + Math.random() * (hi - lo)
@@ -7058,9 +7089,15 @@ document.addEventListener('keydown', e => {
     isDark = css.colorScheme.includes('dark')
     night = document.documentElement.dataset.theme === 'midnight'
     space = document.documentElement.dataset.theme === 'galaxy'
-    hasSky = css.getPropertyValue('--sky').trim() !== 'none'
-    sky.hidden = !hasSky
-    air.hidden = !hasSky
+    const isFlat = document.documentElement.dataset.look === 'flat'
+    isMoving = readPref('fleet-motion') !== 'off'
+    mode = !isFlat ? 'sky' : night || space ? 'scene' : readPref('fleet-bg') === 'code' ? 'code' : 'charge'
+    spark = [rgbOf(css.getPropertyValue('--live')), rgbOf(css.getPropertyValue('--work'))]
+    codeInk = rgbOf(css.getPropertyValue('--muted'))
+    const onGrid = mode === 'charge' || mode === 'code'
+    sky.hidden = onGrid
+    air.hidden = onGrid && !isMoving
+    hasSky = !air.hidden
   }
   const fit = () => {
     dpr = Math.min(1.5, devicePixelRatio || 1)
@@ -7068,8 +7105,99 @@ document.addEventListener('keydown', e => {
     sky.height = Math.max(64, Math.round(innerHeight / 6))
     air.width = Math.round(innerWidth * dpr)
     air.height = Math.round(innerHeight * dpr)
+    codeFont = `${Math.round(12 * dpr)}px "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace`
+  }
+  // The Paper theme's grid is tiles of 52 by 30 with both diagonals, so its lines cross every 26 across and 15 down.
+  // A spark runs from crossing to crossing and sometimes takes the other line where two cross (mostly the gentle
+  // turn), like current finding its way through a circuit; its trail fades behind it.
+  const GX = 26
+  const GY = 15
+  const charges = []
+  const newCharge = () => {
+    const m = Math.floor(Math.random() * (innerWidth / GX + 2)) - 1
+    let n = Math.floor(Math.random() * (innerHeight / GY + 2)) - 1
+    if (Math.abs(m + n) % 2 === 1) n += 1
+    const [dx, dy] = [[1, 1], [1, -1], [-1, 1], [-1, -1]][Math.floor(Math.random() * 4)]
+    return { m, n, dx, dy, at: Math.random(), speed: rand(2.6, 4.6), trail: [], life: 0, span: rand(2.6, 5.4), hue: Math.random() < .3 ? 1 : 0 }
+  }
+  const paintCharge = dt => {
+    a.clearRect(0, 0, air.width, air.height)
+    const want = Math.round(Math.min(22, Math.max(8, (innerWidth * innerHeight) / 95000)))
+    while (charges.length < want) charges.push(newCharge())
+    if (charges.length > want) charges.length = want
+    a.lineCap = 'round'
+    for (let i = 0; i < charges.length; i += 1) {
+      const c = charges[i]
+      c.life += dt
+      c.at += c.speed * dt
+      while (c.at >= 1) {
+        c.at -= 1
+        c.trail.push([c.m, c.n])
+        if (c.trail.length > 5) c.trail.shift()
+        c.m += c.dx
+        c.n += c.dy
+        if (Math.random() < .3) [c.dx, c.dy] = Math.random() < .8 ? [c.dx, -c.dy] : [-c.dx, c.dy]
+      }
+      const hx = (c.m + c.dx * c.at) * GX
+      const hy = (c.n + c.dy * c.at) * GY
+      if (c.life > c.span || hx < -80 || hx > innerWidth + 80 || hy < -80 || hy > innerHeight + 80) { charges[i] = newCharge(); continue }
+      const fade = Math.max(0, Math.min(1, c.life / .5, (c.span - c.life) / .8))
+      const color = spark[c.hue]
+      const pts = [...c.trail.map(([m, n]) => [m * GX, n * GY]), [c.m * GX, c.n * GY], [hx, hy]]
+      // a full trail keeps its length: its far end moves along as the head does
+      if (c.trail.length === 5) pts[0] = [pts[0][0] + (pts[1][0] - pts[0][0]) * c.at, pts[0][1] + (pts[1][1] - pts[0][1]) * c.at]
+      for (let k = 1; k < pts.length; k += 1) {
+        const part = k / (pts.length - 1)
+        a.strokeStyle = `rgba(${color},${(isDark ? .8 : .62) * part * part * fade})`
+        a.lineWidth = (.9 + part * .9) * dpr
+        a.beginPath()
+        a.moveTo(pts[k - 1][0] * dpr, pts[k - 1][1] * dpr)
+        a.lineTo(pts[k][0] * dpr, pts[k][1] * dpr)
+        a.stroke()
+      }
+      const glow = a.createRadialGradient(hx * dpr, hy * dpr, 0, hx * dpr, hy * dpr, 8 * dpr)
+      glow.addColorStop(0, `rgba(${color},${(isDark ? .5 : .35) * fade})`)
+      glow.addColorStop(1, `rgba(${color},0)`)
+      a.fillStyle = glow
+      a.beginPath(); a.arc(hx * dpr, hy * dpr, 8 * dpr, 0, 6.3); a.fill()
+      a.fillStyle = `rgba(${isDark ? '255,255,255' : color},${.9 * fade})`
+      a.beginPath(); a.arc(hx * dpr, hy * dpr, 1.6 * dpr, 0, 6.3); a.fill()
+    }
+  }
+  // The other choice: a few columns of code drifting down behind the cards. Each column writes one character as it
+  // moves down a line, and everything written fades a little every frame, so each trails off behind its head.
+  const GLYPHS = '{}[]()<>=+-*/;:._|&!?#$%0123456789abcdefxyz'
+  const LINE = 16
+  const streams = []
+  const newStream = anywhere => ({
+    x: Math.floor(Math.random() * Math.ceil(innerWidth / LINE)) * LINE + 3,
+    y: anywhere ? rand(-40, innerHeight) : rand(-140, -10), speed: rand(34, 92), moved: 0, hue: Math.random() < .25 ? 1 : 0,
+  })
+  const paintCode = dt => {
+    a.globalCompositeOperation = 'destination-out'
+    a.fillStyle = `rgba(0,0,0,${Math.min(1, 1 - Math.pow(1 - .045, dt * 30))})`
+    a.fillRect(0, 0, air.width, air.height)
+    a.globalCompositeOperation = 'source-over'
+    const want = Math.round(Math.min(34, Math.max(12, innerWidth / 48)))
+    while (streams.length < want) streams.push(newStream(true))
+    if (streams.length > want) streams.length = want
+    a.font = codeFont
+    a.textBaseline = 'top'
+    for (let i = 0; i < streams.length; i += 1) {
+      const st = streams[i]
+      st.y += st.speed * dt
+      st.moved += st.speed * dt
+      if (st.y > innerHeight + 24) { streams[i] = newStream(false); continue }
+      while (st.moved >= LINE) {
+        st.moved -= LINE
+        a.fillStyle = st.hue ? `rgba(${spark[1]},${isDark ? .62 : .5})` : isDark ? `rgba(${spark[0]},.58)` : `rgba(${codeInk},.5)`
+        a.fillText(GLYPHS[Math.floor(Math.random() * GLYPHS.length)], st.x * dpr, (st.y - st.moved) * dpr)
+      }
+    }
   }
   const paint = (ms, dt) => {
+    if (mode === 'charge') { paintCharge(dt); return }
+    if (mode === 'code') { paintCode(dt); return }
     const t = ms / 6000
     const w = sky.width
     const h = sky.height
@@ -7307,20 +7435,21 @@ document.addEventListener('keydown', e => {
     n.putImageData(px, 0, 0)
     $('grain').style.backgroundImage = `url(${tile.toDataURL('image/png')})`
   }
-  // The sky moves only when nothing else wants the frame. It rests while you type or scroll, while a conversation or
-  // a tool is open over it, while a card is dragged, when the window is in the background, for reduced motion, and in
-  // looks that have no sky at all. Resting, it asks for no frames; its own clock stops, so it never jumps on waking.
+  // The background moves only when nothing else wants the frame. It rests while you type or scroll, while a
+  // conversation or a tool is open over it (not the settings, so a choice there can be seen), while a card is dragged,
+  // when the window is in the background, for reduced motion, and when moving backgrounds are off. Resting, it asks
+  // for no frames; its own clock stops, so it never jumps on waking.
   let lastAt = 0
   let skyMs = 0
   let frame = 0
   let busyUntil = 0
   let restTimer = 0
-  const isResting = () => !hasSky || document.hidden || still.matches || !document.hasFocus() || state.open !== '' || state.tool !== '' || Boolean(drag?.isOn) || performance.now() < busyUntil
+  const isResting = () => !hasSky || !isMoving || document.hidden || still.matches || !document.hasFocus() || state.open !== '' || (state.tool !== '' && state.tool !== 'slack') || Boolean(drag?.isOn) || performance.now() < busyUntil
   const loop = ms => {
     frame = 0
     if (isResting()) return
     frame = requestAnimationFrame(loop)
-    if (lastAt !== 0 && ms - lastAt < 48) return
+    if (lastAt !== 0 && ms - lastAt < (mode === 'charge' || mode === 'code' ? 33 : 48)) return
     const step = lastAt === 0 ? 0 : Math.min(100, ms - lastAt)
     lastAt = ms
     skyMs += step
@@ -7343,11 +7472,14 @@ document.addEventListener('keydown', e => {
   still.addEventListener('change', wakeSky)
   const reset = () => {
     readColors()
-    if (!hasSky) return
     fit()
+    charges.length = 0
+    streams.length = 0
+    if (!hasSky) return
     paint(skyMs, 0)
     wakeSky()
   }
+  resetSky = reset
   reset()
   addEventListener('resize', reset)
   addEventListener('pointermove', e => { aim.x = e.clientX / innerWidth - .5; aim.y = e.clientY / innerHeight - .5 })
