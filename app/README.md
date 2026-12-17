@@ -113,6 +113,18 @@ For closing the laptop on the go. Pause all, next to the state filters above the
 
 It works through one hook in Claude Code's settings (`~/.claude/settings.json`, `PreToolUse`), added the first time you use it, after Fleet asks: before each step a session runs `~/.claude/fleet/pause.sh`, which returns at once unless `~/.claude/fleet/paused` exists, and otherwise waits until it is gone (12 hours at most), leaving a mark in `~/.claude/fleet/held` named by the session. Sessions already running pick the hook up; one that does not, picks it up when restarted. Slack and alerts → On this computer removes it. So it works for every session, in VS Code and any terminal, not only ones started from Fleet. Not on Windows yet.
 
+## Keep awake
+
+Slack and alerts → On this computer → Keep the Mac awake while sessions work. Sessions only work while the computer is awake; with this on it does not go to sleep by itself while a session is working (one waiting because you paused does not count), and sleeps as usual once none is. On: the screen can still turn off. On, screen too: it stays on. It runs `caffeinate -i` (with `-d` for the screen) on a Mac, `systemd-inhibit` on Linux, waiting on Fleet's own process so it ends with the app. Closing the lid still puts a Mac on battery to sleep. Not on Windows yet.
+
+## Resting
+
+When Fleet is not the window in front (for 5 seconds), or nobody has touched it for 90, nothing on it moves: the moving background stops and its canvas gives back its memory, the working dots and bars hold still, the spotlight stays put, and sessions are read every 9 seconds instead of 3 (plan usage every 10 minutes). A window that keeps drawing keeps a laptop from saving power even when nobody looks at it. Cards still change as sessions do, and it all moves again the moment you touch the mouse or keyboard or come back to it. Measured at rest with three sessions working: processor use from about 53% to about 3% of one core on the test machine (which draws without a graphics chip, so the numbers are higher than on a Mac), memory from 811 to 701 MB.
+
+While minimized, Fleet still reads your sessions every 30 seconds at most (a minute when it has been minimized a while), so waiting messages are sent and alerts go out, without drawing anything.
+
+Memory: only the six conversations read most lately are kept (a long one takes a few MB, and each card's summary reads one); a session started here gives back its Claude Code process (a few hundred MB) after 10 idle minutes, and its next message runs it again as a turn from here; the background's canvas is not kept while nothing moves on it.
+
 ## Speed
 
 A conversation only draws the messages that are new or changed, so a long one stays smooth while the session writes. The message box sizes itself, without measuring on every key. Animations move by transform and fade only, and stop while they are hidden behind a conversation or a tool. The moving background draws 30 frames a second and asks the screen for no others, so a 120 Hz screen does not wake the page 120 times a second for it. The columns under a hovered card have a small canvas of their own, drawn on every frame the screen shows while they move and not at all once they are still. Hovering a card updates only the spotlight, not the whole page, and rows that did not change are not made again. Report a problem says how long drawing the page usually takes.

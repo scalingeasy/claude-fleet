@@ -285,6 +285,10 @@ button, textarea { font: inherit; color: inherit; }
   background: linear-gradient(90deg, transparent, var(--c), transparent);
   animation: sweep 3.2s cubic-bezier(.4, 0, .2, 1) infinite;
 }
+/* resting: Fleet is not the window in front, or nobody has touched it for a while. What runs for ever holds still,
+   so the screen can stop drawing; it all goes on the moment you come back */
+:root.resting .hero-float, :root.resting .work .dot, :root.resting .typing i, :root.resting .run-dot { animation-play-state: paused; }
+:root.resting .work .dot::after, :root.resting .busy .card::after { animation-play-state: paused; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
 .card-top { display: flex; align-items: baseline; gap: 10px; }
 .card-proj { margin: 0; font: 700 16.5px/1.25 var(--font-display); letter-spacing: -.015em; flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -1520,8 +1524,16 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
           <span class="result" id="ask-here-out" aria-live="polite"></span>
-          <label class="check" for="pause-ready"><input type="checkbox" id="pause-ready"> Pause all, at the top: pauses every session before its next step, for closing the laptop. Adds one hook to your Claude Code settings</label>
+          <label class="check" for="pause-ready"><input type="checkbox" id="pause-ready"> Pause all, above the cards: pauses every session before its next step, for closing the laptop. Adds one hook to your Claude Code settings</label>
           <span class="result" id="pause-ready-out" aria-live="polite"></span>
+          <div class="row awake-row" id="awake-row"><span id="awake-label">Keep the Mac awake while sessions work</span>
+            <div class="seg pick" id="awake-pick" role="radiogroup" aria-labelledby="awake-label">
+              <button type="button" role="radio" data-awake-pick="">Off</button>
+              <button type="button" role="radio" data-awake-pick="system">On</button>
+              <button type="button" role="radio" data-awake-pick="screen">On, screen too</button>
+            </div>
+          </div>
+          <p class="hint" id="awake-hint">Sessions only work while the computer is awake. With this on it does not go to sleep by itself while a session is working, and sleeps as usual once they are done. The screen can still turn off unless you pick screen too. Closing the lid still puts a Mac on battery to sleep.</p>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
           <span class="result" id="notify-out" aria-live="polite"></span>
         </div>
@@ -1684,7 +1696,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.64'
+const APP_VERSION = '0.3.65'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2457,17 +2469,26 @@ end run`
     try { localStorage.setItem('fleet-remembered', key) } catch { /* kept until the app closes */ }
   }
 
-  // A session's conversation, from the last megabyte of its transcript.
+  // A session's conversation, from the last megabyte of its transcript. Only the six read most lately are kept: a
+  // long conversation can take a few megabytes here, and over a day dozens get read (each card's summary reads one).
   const threads = new Map()
+  const keepThread = (id, got) => {
+    threads.delete(id)
+    threads.set(id, got)
+    while (threads.size > 6) threads.delete(threads.keys().next().value)
+  }
   const thread = async (id, cwd) => {
     const had = threads.get(id)
     let size = -1
     try { ({ size } = await desktop.fs.stat(pathOf(id, cwd))) } catch { return { size: -1, entries: [], isCut: false, isMissing: true } }
-    if (had && had.size === size) return had
+    if (had && had.size === size) {
+      keepThread(id, had)
+      return had
+    }
     const { text, isCut } = await readTail(pathOf(id, cwd), THREAD_BYTES, 600, size)
     if (text === null) return had ?? { size: -1, entries: [], isCut: true }
     const now = { size, ...parseThread(text, isCut) }
-    threads.set(id, now)
+    keepThread(id, now)
     return now
   }
 
@@ -2720,6 +2741,43 @@ exit 0
       return out
     },
   }
+  // Keep awake. While a session works, the computer does not go to sleep by itself: on a Mac `caffeinate -i` (with -d
+  // the screen stays on too), on Linux `systemd-inhibit`. It waits on this page's own process, so it ends with the
+  // app even if the app is closed the hard way. It is stopped as soon as no session works.
+  let awake = null
+  let pagePid = ''
+  // a keeper that ends at once could not hold the computer awake (on Linux, without a session bus): not tried again
+  let isRefused = false
+  const keepAwake = {
+    isAvailable: platform === 'darwin' || platform === 'linux',
+    how: () => awake?.how ?? '',
+    isRefused: () => isRefused,
+    set: async how => {
+      if ((awake?.how ?? '') === how || (isRefused && how)) return
+      if (awake) {
+        const old = awake
+        awake = null
+        await Promise.resolve(old.proc.kill()).catch(() => {})
+      }
+      if (!how || !keepAwake.isAvailable) return
+      pagePid ||= String((await run('sh', ['-c', 'echo $PPID'])) ?? '').trim()
+      if (!/^\d+$/.test(pagePid)) return
+      // one left over from before the page was reloaded goes first
+      if (platform === 'darwin') await run('pkill', ['-f', `^caffeinate -d?i -w ${pagePid}$`])
+      const proc = platform === 'darwin'
+        ? desktop.childProcess.spawn('caffeinate', [how === 'screen' ? '-di' : '-i', '-w', pagePid])
+        : desktop.childProcess.spawn('systemd-inhibit', ['--what=idle:sleep', '--who=Claude Fleet', '--why=Sessions are working', 'sh', '-c', `while kill -0 ${pagePid} 2>/dev/null; do sleep 20; done`])
+      const startedAt = Date.now()
+      const forget = () => {
+        if (awake?.proc !== proc) return
+        awake = null
+        if (Date.now() - startedAt < 3000) isRefused = true
+      }
+      proc.on('error', forget)
+      proc.on('exit', forget)
+      awake = { proc, how }
+    },
+  }
   const saveHook = (name, url) => writePrivate(name, url === '' ? '' : `${url}\n`)
   const saveDaily = async (at, zone) => {
     const had = await settings()
@@ -2940,13 +2998,30 @@ exit 0
       return { ok: false, text: `Could not start a session: ${how.text || 'Claude Code did not answer. Check that it is installed and signed in.'}` }
     }
     owned.set(id, { stream, cwd, startedAt: Date.now(), task: oneLine(task, 80) })
+    first.finally(() => closeWhenIdle(id))
     return { ok: true, id, first, text: 'Started. It shows here in a few seconds.' }
   }
   const isOwned = id => owned.has(id) && !owned.get(id).stream.isClosed
+  // A session started here keeps its Claude Code process only while it is in use: once it has been idle for 10
+  // minutes the process is closed (each one holds a few hundred MB). Its next message runs it again as a turn from
+  // here, as for any other session, so nothing is lost.
+  const idleClose = new Map()
+  const closeWhenIdle = id => {
+    clearTimeout(idleClose.get(id))
+    idleClose.set(id, setTimeout(() => {
+      idleClose.delete(id)
+      const own = owned.get(id)
+      if (!own || own.stream.isClosed || own.stream.waiters.length > 0) return
+      own.stream.close()
+    }, 600000))
+  }
   const ownedSay = (id, text, pick = null) => {
     if (!isOwned(id)) return Promise.resolve({ ok: false, text: 'that session is no longer open in this app.' })
     if (pick?.mode) owned.get(id).stream.setMode(pick.mode)
-    return owned.get(id).stream.say(text)
+    clearTimeout(idleClose.get(id))
+    const said = owned.get(id).stream.say(text)
+    said.finally(() => closeWhenIdle(id))
+    return said
   }
 
   // Sends a message to a session by running one more turn of it: `claude -p --resume <id>` in its folder.
@@ -3775,7 +3850,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -3871,6 +3946,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)')
 let wakeSky = () => {}
 let wakeRise = () => {}
 let resetSky = () => {}
+let restSky = () => {}
 // what made-up data is called where it shows: in demo mode, the demo
 const sampleWord = () => (state.isDemo ? 'Demo' : 'Sample data')
 const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '', pause: { isOn: false, since: 0, held: new Map() } }
@@ -4297,7 +4373,7 @@ $('side-toggle').addEventListener('click', () => {
 try { $('side').classList.toggle('shut', localStorage.getItem('fleet-side') === 'shut') } catch { /* stays open */ }
 
 // The summary moves on by itself; it waits while you point at a card or write.
-const isHeld = () => hovered !== '' || state.open !== '' || state.tool !== '' || document.activeElement === promptBox
+const isHeld = () => hovered !== '' || state.open !== '' || state.tool !== '' || document.activeElement === promptBox || rest.isOn
 const syncFlow = () => {
   if (!flow || flow.playState === 'finished') return
   if (isHeld()) flow.pause()
@@ -4317,6 +4393,31 @@ const startFlow = () => {
   }
   syncFlow()
 }
+// Resting. While Fleet is not the window in front (for 5 seconds), or nobody has touched it for 90, nothing on it
+// moves: the moving background stops and gives back its memory, the working dots and bars hold still, the spotlight
+// stays where it is, and sessions are read every 9 seconds instead of 3. A window that keeps drawing keeps the Mac
+// from saving power, even when nobody is looking at it. Cards still change as sessions do, and everything moves
+// again the moment you touch the mouse or the keyboard, or come back to the window.
+const rest = { isOn: false, touchedAt: Date.now(), blurAt: 0 }
+const restAfter = () => { try { return Number(localStorage.getItem('fleet-rest-ms')) || 90000 } catch { return 90000 } }
+const checkRest = () => {
+  const isAway = document.hidden || (!document.hasFocus() && Date.now() - rest.blurAt >= 5000) || Date.now() - rest.touchedAt >= restAfter()
+  if (isAway === rest.isOn) return
+  rest.isOn = isAway
+  document.documentElement.classList.toggle('resting', isAway)
+  restSky(isAway)
+  syncFlow()
+}
+globalThis.fleetRest = rest
+const touch = () => {
+  rest.touchedAt = Date.now()
+  if (rest.isOn) checkRest()
+}
+for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(type, touch, { passive: true, capture: true })
+addEventListener('focus', touch)
+addEventListener('blur', () => { rest.blurAt = Date.now() })
+document.addEventListener('visibilitychange', checkRest)
+setInterval(checkRest, 3000)
 // Spotlighting a card changes only what shows the spotlight: the summary at the top, the marks on the card and the
 // island, and the flow along the island. Hovering a card does this, so it skips the rest of the page; drawing all of
 // it then cost several milliseconds just as the columns under the card began to rise.
@@ -5221,7 +5322,13 @@ const threadOf = s => state.mode === 'live'
 const loadThread = async (id, isQuiet = false) => {
   const s = state.sessions.find(x => x.id === id)
   if (!s || !state.readThread) return
-  try { state.threads.set(id, await state.readThread(s.id, s.cwd)) } catch { /* unreadable just now */ }
+  try {
+    const got = await state.readThread(s.id, s.cwd)
+    state.threads.delete(id)
+    state.threads.set(id, got)
+    // the page keeps the conversations shown most lately, and always the open one
+    for (const key of [...state.threads.keys()]) if (state.threads.size > 4 && key !== state.open && key !== id) state.threads.delete(key)
+  } catch { /* unreadable just now */ }
   if (!isQuiet && state.open === id) render()
 }
 // The sheet grows out of its card and shrinks back into it.
@@ -6706,6 +6813,8 @@ const prepareSlack = async () => {
   $('ai-sum').checked = wantsAiSummary()
   state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
   $('pause-ready').closest('label').hidden = !state.ops?.pause?.isAvailable
+  $('awake-row').hidden = !state.ops?.keepAwake?.isAvailable
+  $('awake-hint').hidden = !state.ops?.keepAwake?.isAvailable
   state.ops?.pause?.isReady().then(isOn => { $('pause-ready').checked = isOn })
   drawTheme()
   drawColors()
@@ -6771,6 +6880,10 @@ const drawTheme = () => {
   }
   const motion = readPref('fleet-motion') === 'off' ? 'off' : 'on'
   const bg = readPref('fleet-bg') === 'code' ? 'code' : 'charge'
+  const awakeHow = readPref('fleet-awake') ?? ''
+  for (const btn of $('awake-pick').children) btn.setAttribute('aria-checked', String(btn.dataset.awakePick === awakeHow))
+  $('awake-row').hidden = !state.ops?.keepAwake?.isAvailable
+  $('awake-hint').hidden = !state.ops?.keepAwake?.isAvailable
   for (const btn of $('motion-pick').children) {
     btn.classList.toggle('on', btn.dataset.motionPick === motion)
     btn.setAttribute('aria-checked', String(btn.dataset.motionPick === motion))
@@ -6807,6 +6920,13 @@ $('demo-pick').addEventListener('click', e => {
   $('demo-out').textContent = ''
   if (isOn) startDemo()
   else stopDemo().catch(error => { $('demo-out').textContent = `Could not show your sessions: ${error?.message ?? error}` })
+  drawTheme()
+})
+$('awake-pick').addEventListener('click', e => {
+  const btn = e.target.closest('button')
+  if (!btn) return
+  writePref('fleet-awake', btn.dataset.awakePick)
+  keepAwakeFor(state.liveSessions ?? state.sessions)
   drawTheme()
 })
 $('motion-pick').addEventListener('click', e => {
@@ -8081,7 +8201,7 @@ document.addEventListener('keydown', e => {
   let frame = 0
   let skyTimer = 0
   globalThis.fleetSkyFrames = 0
-  const isResting = () => !hasSky || !isMoving || document.hidden || still.matches || Boolean(drag?.isOn)
+  const isResting = () => !hasSky || !isMoving || document.hidden || still.matches || Boolean(drag?.isOn) || rest.isOn
   const gapOf = () => (mode === 'charge' || mode === 'code' ? 33 : 48)
   const loop = ms => {
     frame = 0
@@ -8108,6 +8228,28 @@ document.addEventListener('keydown', e => {
     lastAt = 0
     frame = requestAnimationFrame(loop)
   }
+  // Resting stops the background. The grid's sparks or chips go, and their canvas, the size of the window, gives
+  // back its memory until you come back; a scene (Night Watch, Galaxy, the Original sky) keeps its last frame.
+  const isGridMode = () => mode === 'charge' || mode === 'code'
+  restSky = isOn => {
+    if (isOn) {
+      clearTimeout(skyTimer)
+      skyTimer = 0
+      cancelAnimationFrame(frame)
+      frame = 0
+      clearRises()
+      if (isGridMode()) {
+        charges.length = 0
+        packets.length = 0
+        air.width = 0
+        air.height = 0
+      }
+      return
+    }
+    if (air.width === 0 && !(isGridMode() && !isMoving)) fit()
+    lastAt = 0
+    wakeSky()
+  }
   addEventListener('focus', wakeSky)
   document.addEventListener('visibilitychange', wakeSky)
   still.addEventListener('change', wakeSky)
@@ -8119,6 +8261,11 @@ document.addEventListener('keydown', e => {
     glows = spark.map(makeGlow)
     const under = clearRises()
     if (under) setHover(under)
+    // nothing is drawn on the grid's canvas while it is still or resting, so it keeps no memory then
+    if (isGridMode() && (!isMoving || rest.isOn)) {
+      air.width = 0
+      air.height = 0
+    }
     if (!hasSky) return
     paint(skyMs, 0)
     wakeSky()
@@ -8463,7 +8610,7 @@ const refreshUsage = async isForced => {
   }
   if (!state.ops?.usage) return
   // while something is working the numbers move, so they are read more often
-  const every = state.sessions.some(s => s.tone === 'working') ? 180000 : 600000
+  const every = !rest.isOn && state.sessions.some(s => s.tone === 'working') ? 180000 : 600000
   if (isForced !== true && usage.at > 0 && Date.now() - usage.checkedAt < every) return
   usage.isAsking = true
   usage.checkedAt = Date.now()
@@ -8529,9 +8676,16 @@ const startLive = async desktop => {
   setInterval(() => { if (!state.isDemo) pollAsks().catch(() => {}) }, 1500)
   let isScanning = false
   let idleTicks = 0
+  let hiddenScanAt = 0
   const tick = async isForced => {
-    if (isScanning || document.hidden) return
-    if (isForced !== true && !document.hasFocus() && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
+    if (isScanning) return
+    // minimized: sessions are still read, every 30 seconds at most, so waiting messages are sent, alerts go out and
+    // the computer is kept awake only while it should be; nothing is drawn
+    if (document.hidden) {
+      if (Date.now() - hiddenScanAt < 30000) return
+      hiddenScanAt = Date.now()
+    }
+    if (isForced !== true && (!document.hasFocus() || rest.isOn) && state.sending.size === 0 && (idleTicks = (idleTicks + 1) % 3) !== 0) return
     isScanning = true
     const began = { at: performance.now(), runs: state.ops?.perf?.runs ?? 0, by: { ...(state.ops?.perf?.by ?? {}) } }
     try {
@@ -8541,8 +8695,14 @@ const startLive = async desktop => {
       const by = Object.entries(state.ops?.perf?.by ?? {}).map(([cmd, n]) => [cmd, n - (began.by[cmd] ?? 0)]).filter(([, n]) => n > 0)
       scans.push({ ms: Math.round(performance.now() - began.at), runs: (state.ops?.perf?.runs ?? 0) - began.runs, sessions: found.length, by: Object.fromEntries(by) })
       if (scans.length > 40) scans.shift()
+      keepAwakeFor(found)
       if (state.isDemo) {
         behindDemo(found)
+        return
+      }
+      if (document.hidden) {
+        state.sessions = found
+        lookAfter(found)
         return
       }
       state.sessions = found
@@ -8571,7 +8731,7 @@ const startLive = async desktop => {
       }
     } finally {
       isScanning = false
-      render()
+      if (!document.hidden) render()
     }
   }
   state.rescan = () => tick(true)
@@ -8667,10 +8827,9 @@ const leaveConversation = () => {
 // them is sent the moment it has finished, and alerts (Slack, notifications, the count on the Dock icon) still go out.
 // Only the screen changes. For that moment the app works as if yours were showing, and drawing the page waits, so
 // nothing of them appears among the made-up cards. A question a session asks still shows in its own window.
-const behindDemo = sessions => {
-  const shown = { mode: state.mode, sessions: state.sessions, note: state.note }
-  state.mode = 'live'
-  state.sessions = sessions
+// what goes on for your sessions without anything being drawn: their marks while a turn runs from here, alerts, and
+// messages waiting for them to finish
+const lookAfter = sessions => {
   isRenderHeld = true
   try {
     for (const s of sessions) {
@@ -8682,11 +8841,29 @@ const behindDemo = sessions => {
     announce(sessions)
     sendQueued()
   } finally {
+    isRenderHeld = false
+  }
+}
+const behindDemo = sessions => {
+  const shown = { mode: state.mode, sessions: state.sessions, note: state.note }
+  state.mode = 'live'
+  state.sessions = sessions
+  try {
+    lookAfter(sessions)
+  } finally {
     state.mode = shown.mode
     state.sessions = shown.sessions
     state.note = shown.note
-    isRenderHeld = false
   }
+}
+// Keep awake, as chosen in Slack and alerts: on while a session works (one waiting because you paused does not
+// count), off as soon as none does.
+const keepAwakeFor = sessions => {
+  const ops = state.ops?.keepAwake
+  if (!ops?.isAvailable) return
+  const how = readPref('fleet-awake') ?? ''
+  const isWorking = sessions.some(s => (s.tone === 'working' || s.tone === 'shell') && !(state.pause.isOn && state.pause.held.has(s.id)))
+  ops.set(isWorking && /^(system|screen)$/.test(how) ? how : '').catch(() => {})
 }
 const startDemo = () => {
   state.isDemo = true

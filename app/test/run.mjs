@@ -226,6 +226,19 @@ const sample = async () => {
   await page.mouse.move(3, 3)
   const sunk = await until(async () => ((await page.evaluate(() => [...document.querySelectorAll('canvas.rise')].every(c => c.hidden))) ? 'gone' : null), 4000)
   check('sample: the columns go when the pointer leaves the card', Boolean(sunk))
+  // left alone (here after a second and a half instead of 90), nothing moves and the background gives back its canvas;
+  // touching the mouse brings it all back
+  await page.evaluate(() => localStorage.setItem('fleet-rest-ms', '1500'))
+  const restingNow = await until(async () => page.evaluate(() => (document.documentElement.classList.contains('resting') ? { w: document.getElementById('motes').width, frames: globalThis.fleetSkyFrames } : null)), 9000)
+  await sleep(1200)
+  const framesStill = await page.evaluate(() => globalThis.fleetSkyFrames)
+  await page.evaluate(() => localStorage.removeItem('fleet-rest-ms'))
+  await page.mouse.move(300, 120)
+  await page.mouse.move(320, 130)
+  await sleep(1000)
+  const awakeAgain = await page.evaluate(() => ({ isOn: document.documentElement.classList.contains('resting'), w: document.getElementById('motes').width, frames: globalThis.fleetSkyFrames }))
+  check('sample: left alone, nothing moves and the background gives back its memory', Boolean(restingNow) && restingNow.w === 0 && framesStill === restingNow.frames, JSON.stringify({ restingNow, framesStill }))
+  check('sample: touching the mouse brings it all back', !awakeAgain.isOn && awakeAgain.w > 0 && awakeAgain.frames > framesStill, JSON.stringify({ awakeAgain, framesStill }))
 
   // what a session has running: a command named by what Claude called it, and an agent in the background
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
@@ -994,6 +1007,25 @@ const live = async () => {
       check('live: Resume lets it carry on at once', Boolean(released) && !buttonBack.on && buttonBack.label === 'Pause all sessions' && buttonBack.status, JSON.stringify({ holdExit, buttonBack }))
       setStatus('idle')
       if (holdExit === null) hold.kill()
+    }
+    // Keep the Mac awake while sessions work: a caffeinate (systemd-inhibit on Linux) that waits on Fleet's own
+    // process runs while a session works, and goes when none does
+    // only where the command can do it here: a Linux box without a session bus cannot
+    const canKeepAwake = process.platform === 'darwin' ? spawnSync('caffeinate', ['-t', '1']).status === 0 : process.platform === 'linux' && spawnSync('systemd-inhibit', ['--what=idle', '--who=probe', '--why=probe', 'true']).status === 0
+    if (canKeepAwake) {
+      const awakeNow = () => spawnSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).stdout.split('\n').some(l => (process.platform === 'darwin' ? /^caffeinate -d?i -w \d+$/.test(l.trim()) : /systemd-inhibit .*--who=Claude Fleet/.test(l)))
+      const wasAwake = awakeNow()
+      await page.keyboard.press('Escape').catch(() => {})
+      if (await page.evaluate(() => document.getElementById('tool').hidden || document.getElementById('f-slack').hidden)) await page.click('[data-tool="slack"]')
+      await sleep(600)
+      await page.click('[data-awake-pick="system"]', { timeout: 8000 })
+      setStatus('busy')
+      const kept = await until(() => (awakeNow() ? 'ok' : null), 25000)
+      await page.click('[data-awake-pick=""]', { timeout: 8000 })
+      const letGo = await until(() => (!awakeNow() ? 'ok' : null), 15000)
+      setStatus('idle')
+      await page.keyboard.press('Escape').catch(() => {})
+      check('live: Keep awake holds the computer awake while a session works, and lets go when turned off', !wasAwake && Boolean(kept) && Boolean(letGo), JSON.stringify({ wasAwake, kept, letGo }))
     }
 
     // modes: the one picked is the one the turn runs in; left alone, the session keeps its own
