@@ -1696,7 +1696,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.65'
+const APP_VERSION = '0.3.66'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2742,7 +2742,7 @@ exit 0
     },
   }
   // Keep awake. While a session works, the computer does not go to sleep by itself: on a Mac `caffeinate -i` (with -d
-  // the screen stays on too), on Linux `systemd-inhibit`. It waits on this page's own process, so it ends with the
+  // the screen stays on too), on Linux `systemd-inhibit --what=idle` (holding off sleep itself needs more rights). It waits on this page's own process, so it ends with the
   // app even if the app is closed the hard way. It is stopped as soon as no session works.
   let awake = null
   let pagePid = ''
@@ -2766,7 +2766,7 @@ exit 0
       if (platform === 'darwin') await run('pkill', ['-f', `^caffeinate -d?i -w ${pagePid}$`])
       const proc = platform === 'darwin'
         ? desktop.childProcess.spawn('caffeinate', [how === 'screen' ? '-di' : '-i', '-w', pagePid])
-        : desktop.childProcess.spawn('systemd-inhibit', ['--what=idle:sleep', '--who=Claude Fleet', '--why=Sessions are working', 'sh', '-c', `while kill -0 ${pagePid} 2>/dev/null; do sleep 20; done`])
+        : desktop.childProcess.spawn('systemd-inhibit', ['--what=idle', '--who=Claude Fleet', '--why=Sessions are working', 'sh', '-c', `while kill -0 ${pagePid} 2>/dev/null; do sleep 20; done`])
       const startedAt = Date.now()
       const forget = () => {
         if (awake?.proc !== proc) return
