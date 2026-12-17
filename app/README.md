@@ -107,6 +107,12 @@ In the usage panel, Where it went folds to one line (the biggest user and its sh
 
 Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Your own sessions keep working behind it: Fleet still reads them every few seconds, out of sight, so a message waiting for a session is sent the moment it finishes, and alerts (Slack, notifications, the count on the Dock icon) still go out. A question a session asks shows in its own window, as usual. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.
 
+## Pause all
+
+For closing the laptop on the go. Pause all, next to the state filters above the cards, stops every working session before its next step: each one waits there, with nothing left half done, and Resume lets them all carry on where they were. A step already running, like a long check, finishes first; the line next to the button says "Pausing 2 of 3…" until every working session waits, then "Safe to close". A waiting session's card says paused, with how long. Messages waiting for a session to finish are kept until you resume.
+
+It works through one hook in Claude Code's settings (`~/.claude/settings.json`, `PreToolUse`), added the first time you use it, after Fleet asks: before each step a session runs `~/.claude/fleet/pause.sh`, which returns at once unless `~/.claude/fleet/paused` exists, and otherwise waits until it is gone (12 hours at most), leaving a mark in `~/.claude/fleet/held` named by the session. Sessions already running pick the hook up; one that does not, picks it up when restarted. Slack and alerts → On this computer removes it. So it works for every session, in VS Code and any terminal, not only ones started from Fleet. Not on Windows yet.
+
 ## Speed
 
 A conversation only draws the messages that are new or changed, so a long one stays smooth while the session writes. The message box sizes itself, without measuring on every key. Animations move by transform and fade only, and stop while they are hidden behind a conversation or a tool. The moving background draws 30 frames a second and asks the screen for no others, so a 120 Hz screen does not wake the page 120 times a second for it. The columns under a hovered card have a small canvas of their own, drawn on every frame the screen shows while they move and not at all once they are still. Hovering a card updates only the spotlight, not the whole page, and rows that did not change are not made again. Report a problem says how long drawing the page usually takes.
@@ -122,6 +128,7 @@ A conversation only draws the messages that are new or changed, so a long one st
 
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
+- With Pause all on, adds one `PreToolUse` hook to `~/.claude/settings.json` and writes `~/.claude/fleet/pause.sh`, `paused` and `held/` (see Pause all). With Ask me here on, one `PermissionRequest` hook and `~/.claude/fleet/asks/`.
 - Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude -p` over its stream to start a session or send a message to one, `osascript` or `tmux` to type into a terminal session, and `open` for the sign-in window.
 - Card summaries and the brief are one small `claude -p` run each: no tools, no MCP servers, a short system prompt, low effort, nothing saved, no title request (about 1,500 tokens instead of about 25,000). What each used is counted under "Fleet itself" in the usage panel.
 - Plan usage is asked of Claude Code itself: `claude -p` is started, sent the `get_usage` request that its own `/usage` screen is built on, and closed. No prompt is sent, so nothing is spent and nothing is saved, and the app never sees your sign-in. It is read every 3 minutes while a session is working, otherwise every 10.

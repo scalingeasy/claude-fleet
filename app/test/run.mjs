@@ -968,6 +968,34 @@ const live = async () => {
     const waitGone = await until(async () => ((await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').isVisible()) ? null : 'gone'), 10000)
     check('live: and nothing is left waiting', Boolean(waitGone) && (await page.evaluate(() => localStorage.getItem('fleet-queued'))) === '{}', await page.evaluate(() => localStorage.getItem('fleet-queued')))
 
+    // Pause all: one hook in Claude Code's settings holds every session before its next step while paused, and lets
+    // it go on resume. The stand-in does not run hooks, so the hook is run here as Claude Code would run it.
+    if (process.platform !== 'win32') {
+      const fleetDir = path.join(home, '.claude', 'fleet')
+      const settingsFile = path.join(home, '.claude', 'settings.json')
+      await page.keyboard.press('Escape').catch(() => {})
+      await page.click('#pause-btn')
+      await page.locator('#pause-add').click({ timeout: 8000 })
+      const pauseOn = await until(() => { try { const j = JSON.parse(fs.readFileSync(settingsFile, 'utf8')); return (j.hooks?.PreToolUse ?? []).some(g => g.hooks?.some(h => /pause\.sh/.test(h.command) && h.timeout === 43200)) && fs.existsSync(path.join(fleetDir, 'paused')) ? 'ok' : null } catch { return null } }, 10000)
+      const label = await text('#pause-btn')
+      check('live: Pause all adds its one hook to Claude Code settings, then pauses', Boolean(pauseOn) && /Resume/.test(label), JSON.stringify({ label, settings: fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')).hooks : null }))
+      setStatus('busy')
+      const hold = spawn('sh', [path.join(fleetDir, 'pause.sh')], { stdio: ['pipe', 'ignore', 'ignore'] })
+      let holdExit = null
+      hold.on('exit', code => { holdExit = code })
+      hold.stdin.end(JSON.stringify({ session_id: ID.busy, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' } }))
+      const marked = await until(() => (fs.existsSync(path.join(fleetDir, 'held', ID.busy)) ? 'ok' : null), 8000)
+      const shownPaused = await until(async () => ((await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-state').innerText().catch(() => '')).includes('paused') ? 'ok' : null), 20000)
+      const safe = await until(async () => (/Safe to close|Pausing \d+ of \d+/.test(await text('#pause-state')) ? 'ok' : null), 10000)
+      check('live: a session at its next step waits while paused; its card says paused, and the button says how far pausing is', Boolean(marked) && Boolean(shownPaused) && Boolean(safe) && holdExit === null, JSON.stringify({ marked, shownPaused, safe, holdExit, button: await text('#pause-btn'), status: await text('#pause-state'), card: await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-state').innerText().catch(() => '') }))
+      await page.click('#pause-btn')
+      const released = await until(() => (holdExit === 0 && !fs.existsSync(path.join(fleetDir, 'paused')) && !fs.existsSync(path.join(fleetDir, 'held', ID.busy)) ? 'ok' : null), 10000)
+      const buttonBack = await page.evaluate(() => ({ on: document.getElementById('pause-btn').classList.contains('on'), label: document.getElementById('pause-btn').getAttribute('aria-label'), status: document.getElementById('pause-state').hidden }))
+      check('live: Resume lets it carry on at once', Boolean(released) && !buttonBack.on && buttonBack.label === 'Pause all sessions' && buttonBack.status, JSON.stringify({ holdExit, buttonBack }))
+      setStatus('idle')
+      if (holdExit === null) hold.kill()
+    }
+
     // modes: the one picked is the one the turn runs in; left alone, the session keeps its own
     await pick('Tidy the till code')
     await ready()

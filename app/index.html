@@ -119,6 +119,24 @@ button, textarea { font: inherit; color: inherit; }
 @media (max-width: 1640px) { .source:has(#usage-btn:not([hidden])) #src-note:not(.alarm) { display: none; } }
 @media (max-width: 1320px) { .usage-btn { gap: 10px; padding: 0 10px; } .usage-btn .um-bar { display: none; } }
 @media (max-width: 1320px) { .source:has(#update:not([hidden])) #src-tag:not(.sample) { display: none; } }
+/* Pause all, at the top: amber while sessions are paused */
+.pause-btn::before { content: ""; width: 8px; height: 9px; border-left: 2.5px solid currentColor; border-right: 2.5px solid currentColor; box-sizing: border-box; }
+.pause-btn.on::before { width: 0; height: 0; border: 0; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.pause-btn[hidden], .pause-state[hidden] { display: none; }
+.hero-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; }
+.pause-row { display: inline-flex; align-items: center; gap: 10px; animation: rise .6s var(--ease) .1s both; }
+.pause-row[hidden] { display: none; }
+.pause-btn.filter-chip { color: var(--ink); }
+.pause-btn.filter-chip.on { border-color: color-mix(in srgb, var(--sun) 70%, transparent); background: color-mix(in srgb, var(--sun) 18%, transparent); color: var(--sun-ink); }
+.pause-state { color: var(--sun-ink); font: 600 12px/1 var(--font-ui); white-space: nowrap; }
+.pause-pop h3 { margin: 0 0 8px; font-size: 14px; }
+.pause-pop p { margin: 0 0 9px; font-size: 13px; line-height: 1.5; }
+.pause-pop .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+/* a session that is waiting because you paused: no sweep, no beat */
+.cardwrap.held .card::after { animation: none; opacity: 0; }
+.cardwrap.held .dot, .cardwrap.held .dot::after { animation: none; }
+.cardwrap.held { --c: var(--sun); }
+:root[data-look="flat"] .cardwrap.held .card-state b, .cardwrap.held .card-state b { background: var(--warn-fill, color-mix(in srgb, var(--sun) 20%, transparent)); color: var(--warn-text, var(--sun-ink)); border-color: var(--warn-line, color-mix(in srgb, var(--sun) 60%, transparent)); }
 .usage-pop { position: fixed; z-index: 60; top: 54px; right: 24px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow-y: auto; padding: 16px 18px 14px; border-radius: 18px; color: var(--ink); text-align: left; animation: rise .28s var(--ease) both; background: linear-gradient(180deg, var(--surface-on), var(--surface)), color-mix(in srgb, var(--bg) 90%, transparent); }
 .u-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .u-head h3 { margin: 0; font: 650 15px/1.2 var(--font-display); }
@@ -971,6 +989,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .seg.pick { border-radius: 10px; }
 :root[data-look="flat"] .usage-btn { border-radius: 8px; height: 28px; border: 1.25px solid var(--ink-2); background: var(--raised); box-shadow: var(--press); font: 500 11.5px/1 var(--font-ui); color: var(--muted); }
 :root[data-look="flat"] .usage-btn:hover, :root[data-look="flat"] .usage-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--ink-2); background: var(--panel); }
+:root[data-look="flat"] .pause-btn.filter-chip.on { background: var(--warn-fill, color-mix(in srgb, var(--sun) 22%, var(--raised))); color: var(--warn-text, var(--sun-ink)); border-color: var(--warn-line, var(--sun)); }
 :root[data-look="flat"] .um-bar, :root[data-look="flat"] .u-bar { border-radius: 3px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
 :root[data-look="flat"] .um-bar b, :root[data-look="flat"] .u-bar b { border-radius: 3px; background: var(--ink-2); }
 :root[data-look="flat"] .um.near .um-bar b, :root[data-look="flat"] .u-row.near .u-bar b { background: var(--sun); }
@@ -1244,6 +1263,13 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 </header>
 
 <section class="usage-pop glass" id="usage-pop" role="dialog" aria-label="How much of your plan is used" hidden></section>
+<section class="usage-pop pause-pop glass" id="pause-pop" role="dialog" aria-label="Pause all sessions" hidden>
+  <h3>Pause all sessions</h3>
+  <p>For closing the laptop on the go. Each working session stops before its next step and waits there, with nothing left half done. Resume lets them all carry on where they were.</p>
+  <p>A step already running, like a long check, finishes first, so wait for “Safe to close” before you close the lid.</p>
+  <p class="hint">This needs one small hook in your Claude Code settings: before each step, a session looks whether you paused. When you have not, it goes straight on. You can remove it in Slack and alerts.</p>
+  <div class="row"><button class="btn" type="button" id="pause-add">Add it and pause</button><button class="btn quiet" type="button" id="pause-cancel">Not now</button><span class="result" id="pause-out" aria-live="polite"></span></div>
+</section>
 
 <div class="frame">
 <aside class="side glass" id="side" aria-label="All sessions">
@@ -1265,7 +1291,13 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     </div>
   </div>
   <div class="island glass" id="island"></div>
-  <div class="filters" id="filters" role="group" aria-label="Show sessions by state" hidden></div>
+  <div class="hero-row">
+    <div class="filters" id="filters" role="group" aria-label="Show sessions by state" hidden></div>
+    <div class="pause-row" id="pause-row" hidden>
+      <span id="pause-state" class="pause-state" aria-live="polite" hidden></span>
+      <button id="pause-btn" class="filter-chip pause-btn" type="button" aria-haspopup="dialog" aria-controls="pause-pop">Pause all</button>
+    </div>
+  </div>
 </section>
 
 <main class="stage" id="stage">
@@ -1488,6 +1520,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
           <span class="result" id="ask-here-out" aria-live="polite"></span>
+          <label class="check" for="pause-ready"><input type="checkbox" id="pause-ready"> Pause all, at the top: pauses every session before its next step, for closing the laptop. Adds one hook to your Claude Code settings</label>
+          <span class="result" id="pause-ready-out" aria-live="polite"></span>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
           <span class="result" id="notify-out" aria-live="polite"></span>
         </div>
@@ -1650,7 +1684,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.63'
+const APP_VERSION = '0.3.64'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2616,6 +2650,75 @@ exit 0
     },
     answer: (ask, isAllowed) => desktop.fs.writeFile(`${asksDir}${sep}${ask}.answer`, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest',
       decision: isAllowed ? { behavior: 'allow' } : { behavior: 'deny', message: 'The person denied this in Claude Fleet.' } } }), 'utf8'),
+  }
+  // Pause all. Before each step (each tool call) a session runs one small hook. While ~/.claude/fleet/paused exists
+  // the hook waits, so the session stops before its next step with nothing half done; it goes on when the file is
+  // gone, or by itself after 12 hours. While it waits it leaves a mark in ~/.claude/fleet/held, named by the session.
+  // A step already running (a long command) finishes first. When nothing is paused the hook returns at once.
+  // Claude Code picks up a hook added to its settings in sessions already running. Not on Windows yet.
+  const pausedPath = `${fleetDir}${sep}paused`
+  const heldDir = `${fleetDir}${sep}held`
+  const pauseHookPath = `${fleetDir}${sep}pause.sh`
+  const shQuote = text => `'${String(text).replace(/'/g, `'\\''`)}'`
+  const PAUSE_SCRIPT = `#!/bin/sh
+# Claude Fleet: while your sessions are paused in Claude Fleet, a session waits here before its next step, and goes on
+# when you resume them (or by itself after 12 hours). When they are not paused this returns at once.
+dir=${shQuote(fleetDir)}
+input=$(cat)
+[ -f "$dir/paused" ] || exit 0
+sid=$(printf '%s' "$input" | sed -n 's/.*"session_id" *: *"\\([A-Za-z0-9_-]*\\)".*/\\1/p' | head -n 1)
+[ -n "$sid" ] || sid="pid-$$"
+mkdir -p "$dir/held"
+held="$dir/held/$sid"
+date +%s > "$held"
+trap 'rm -f "$held"' EXIT
+trap 'exit 0' INT TERM HUP
+while [ -f "$dir/paused" ]; do sleep 2; done
+exit 0
+`
+  const isPauseHook = group => Array.isArray(group?.hooks) && group.hooks.some(h => typeof h?.command === 'string' && h.command.includes('pause.sh'))
+  const pause = {
+    isAvailable: !isWin,
+    isReady: async () => {
+      if (isWin) return false
+      try { return ((await readSettings()).hooks?.PreToolUse ?? []).some(isPauseHook) && (await desktop.fs.exists(pauseHookPath).catch(() => false)) } catch { return false }
+    },
+    setReady: async isOn => {
+      if (isWin) return { ok: false, text: 'Pausing is not available on Windows yet.' }
+      let had
+      try { had = await readSettings() } catch { return { ok: false, text: `${settingsPath} could not be read as JSON, so it was left alone.` } }
+      const others = (Array.isArray(had.hooks?.PreToolUse) ? had.hooks.PreToolUse : []).filter(g => !isPauseHook(g))
+      const hooks = { ...(had.hooks ?? {}) }
+      if (isOn) {
+        await desktop.fs.mkdir(fleetDir, { recursive: true })
+        await desktop.fs.writeFile(pauseHookPath, PAUSE_SCRIPT, 'utf8')
+        hooks.PreToolUse = [...others, { matcher: '*', hooks: [{ type: 'command', command: `sh ${shQuote(pauseHookPath)}`, timeout: 43200 }] }]
+      } else {
+        await run('rm', ['-f', pausedPath])
+        if (others.length > 0) hooks.PreToolUse = others
+        else delete hooks.PreToolUse
+      }
+      const next = { ...had, hooks }
+      if (Object.keys(hooks).length === 0) delete next.hooks
+      await desktop.fs.mkdir(root, { recursive: true })
+      await desktop.fs.writeFile(settingsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+      return { ok: true, text: isOn ? 'On.' : 'Off.' }
+    },
+    isOn: () => (isWin ? Promise.resolve(false) : desktop.fs.exists(pausedPath).catch(() => false)),
+    since: async () => (Number(await readText('paused')) || 0) * 1000,
+    set: async isOn => {
+      // marks left by a hook that was stopped the hard way are cleared either way
+      await run('rm', ['-rf', heldDir])
+      if (isOn) await desktop.fs.writeFile(pausedPath, `${Math.floor(Date.now() / 1000)}\n`, 'utf8')
+      else await run('rm', ['-f', pausedPath])
+    },
+    held: async () => {
+      const out = new Map()
+      let files = []
+      try { files = (await desktop.fs.readdir(heldDir)).filter(f => f.isFile) } catch { return out }
+      for (const f of files) out.set(f.name, (Number(await readText(`held${sep}${f.name}`)) || 0) * 1000 || Date.now())
+      return out
+    },
   }
   const saveHook = (name, url) => writePrivate(name, url === '' ? '' : `${url}\n`)
   const saveDaily = async (at, zone) => {
@@ -3672,7 +3775,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -3770,7 +3873,7 @@ let wakeRise = () => {}
 let resetSky = () => {}
 // what made-up data is called where it shows: in demo mode, the demo
 const sampleWord = () => (state.isDemo ? 'Demo' : 'Sample data')
-const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '' }
+const state = { mode: 'sample', sessions: sampleSessions(), selected: 's1', spot: 's1', filter: '', note: '', open: '', tool: '', threads: new Map(), readThread: null, ops: null, desktop: null, rescan: null, sending: new Set(), ask: null, wanted: '', pause: { isOn: false, since: 0, held: new Map() } }
 const cols = new Map()
 const isles = new Map()
 const promptBox = $('prompt')
@@ -5760,6 +5863,86 @@ const setHero = (s, now) => {
 }
 
 // How long each drawing of the page took, the last 40, for the problem report and the checks.
+// Pause all. state.pause.isOn mirrors ~/.claude/fleet/paused, and held names the sessions waiting at their next step.
+// A working session that waits shows as paused; one still finishing a step shows as pausing. Messages waiting for a
+// session to finish are kept until you resume.
+const readPause = async () => {
+  const ops = state.ops?.pause
+  if (!ops?.isAvailable) return
+  const isOn = await ops.isOn()
+  state.pause.isOn = isOn
+  state.pause.since = isOn ? (state.pause.since || await ops.since()) : 0
+  state.pause.held = isOn ? await ops.held() : new Map()
+}
+// how far pausing is, next to the button: pausing while a step is still running, then safe to close
+const pauseWords = () => {
+  const working = (state.liveSessions ?? state.sessions).filter(s => s.tone === 'working' || s.tone === 'shell')
+  const waiting = working.filter(s => state.pause.held.has(s.id))
+  const busy = working.filter(s => !state.pause.held.has(s.id))
+  if (working.length === 0) return { label: 'Paused · safe to close', tip: 'Nothing is working. You can close the laptop.' }
+  if (busy.length === 0) return { label: 'Safe to close', tip: `${waiting.length === 1 ? 'The working session waits' : `All ${waiting.length} working sessions wait`} before their next step. You can close the laptop.` }
+  return { label: `Pausing ${waiting.length} of ${working.length}…`, tip: `Still finishing a step: ${busy.map(nameOf).join(', ')}. Each waits once that step is done.` }
+}
+const drawPause = () => {
+  const btn = $('pause-btn')
+  const ops = state.ops?.pause
+  const isShown = Boolean(ops?.isAvailable) && !state.isDemo && state.mode === 'live'
+  $('pause-row').hidden = !isShown
+  btn.hidden = !isShown
+  const words = state.pause.isOn && isShown ? pauseWords() : null
+  $('pause-state').hidden = !words
+  if (words) {
+    if ($('pause-state').textContent !== words.label) $('pause-state').textContent = words.label
+    $('pause-state').title = words.tip
+  }
+  if (btn.hidden) return
+  const label = state.pause.isOn ? 'Resume' : 'Pause all'
+  if (btn.textContent !== label) btn.textContent = label
+  btn.setAttribute('aria-label', state.pause.isOn ? 'Resume all sessions' : 'Pause all sessions')
+  btn.title = state.pause.isOn ? 'Let every paused session carry on where it was' : 'Pause all sessions before their next step, for closing the laptop'
+  btn.classList.toggle('on', state.pause.isOn)
+}
+const setPaused = async isOn => {
+  const ops = state.ops?.pause
+  if (!ops) return
+  await ops.set(isOn)
+  state.pause.isOn = isOn
+  state.pause.since = isOn ? Date.now() : 0
+  state.pause.held = new Map()
+  state.note = isOn ? 'Pausing: each working session stops before its next step. When the button says Safe to close, you can close the laptop.' : 'Resumed: your sessions carry on where they were.'
+  render()
+  state.rescan?.()
+}
+$('pause-btn').addEventListener('click', async () => {
+  const ops = state.ops?.pause
+  if (!ops) return
+  if (state.pause.isOn) { await setPaused(false); return }
+  if (await ops.isReady()) { await setPaused(true); return }
+  $('pause-out').textContent = ''
+  const at = $('pause-btn').getBoundingClientRect()
+  const pop = $('pause-pop')
+  pop.style.top = `${Math.round(at.bottom + 10)}px`
+  pop.style.right = 'auto'
+  pop.style.left = `${Math.round(Math.max(16, Math.min(innerWidth - 436, at.left + at.width / 2 - 210)))}px`
+  pop.hidden = false
+  $('pause-add').focus()
+})
+$('pause-cancel').addEventListener('click', () => { $('pause-pop').hidden = true })
+$('pause-add').addEventListener('click', async () => {
+  const done = await state.ops.pause.setReady(true).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  if (!done.ok) { $('pause-out').textContent = done.text; return }
+  $('pause-pop').hidden = true
+  await setPaused(true)
+})
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pause-pop').hidden) $('pause-pop').hidden = true })
+$('pause-ready').addEventListener('change', async () => {
+  const box = $('pause-ready')
+  const done = await state.ops.pause.setReady(box.checked).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  if (!done.ok) box.checked = !box.checked
+  if (done.ok && !box.checked) { state.pause.isOn = false; state.pause.held = new Map() }
+  $('pause-ready-out').textContent = done.text
+  render()
+})
 const renders = []
 globalThis.fleetRenders = renders
 let isRenderHeld = false
@@ -5767,6 +5950,7 @@ const render = () => {
   if (isRenderHeld) return
   const t0 = performance.now()
   try { renderNow() } catch (error) { noteProblem('crash', error?.message ?? error, whereOf(error)) }
+  drawPause()
   renders.push(Math.round((performance.now() - t0) * 10) / 10)
   if (renders.length > 40) renders.shift()
   wakeSky()
@@ -5851,11 +6035,12 @@ const renderNow = () => {
     const isBusy = s.tone === 'working' || s.tone === 'shell'
     c.wrap.style.gridColumn = String(i + 1)
     c.wrap.style.setProperty('--app', colorOf(s.project))
-    c.wrap.className = `cardwrap ${look.cls}${isOn ? ' col-on' : ''}${s.id === state.spot ? ' spot' : ''}${isBusy ? ' busy' : ''}${s.quietMs > 0 ? ' quiet-mark' : ''}${leaving.has(s.id) ? ' leaving' : ''}`
+    const heldAt = isBusy && state.pause.isOn ? state.pause.held.get(s.id) : undefined
+    c.wrap.className = `cardwrap ${look.cls}${isOn ? ' col-on' : ''}${s.id === state.spot ? ' spot' : ''}${isBusy ? ' busy' : ''}${heldAt ? ' held' : ''}${s.quietMs > 0 && !heldAt ? ' quiet-mark' : ''}${leaving.has(s.id) ? ' leaving' : ''}`
     c.name.textContent = nameOf(s)
     c.key.textContent = i < 9 ? String(i + 1) : ''
-    c.stateWord.textContent = look.label
-    c.since.textContent = s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
+    c.stateWord.textContent = heldAt ? 'paused' : look.label
+    c.since.textContent = heldAt ? `paused ${ago(now - heldAt)}` : isBusy && state.pause.isOn ? 'pausing after this step' : s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
     const cx = ctxOf(s, now)
     const cxN = cx ? fmtTok(cx.tokens) : ''
     const cxW = !cx ? '' : isCold(cx) ? ` · ${cx.isOtherModel ? 'other model' : 'cache expired'}` : ' context'
@@ -6520,6 +6705,8 @@ const prepareSlack = async () => {
   $('notify').checked = readPref('fleet-notify') === '1'
   $('ai-sum').checked = wantsAiSummary()
   state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
+  $('pause-ready').closest('label').hidden = !state.ops?.pause?.isAvailable
+  state.ops?.pause?.isReady().then(isOn => { $('pause-ready').checked = isOn })
   drawTheme()
   drawColors()
   if (!isLive) {
@@ -6920,6 +7107,7 @@ const unqueue = (id, item) => {
 const QUEUE_KEEP_MS = 12 * 3600000
 const freeSince = new Map()
 const sendQueued = () => {
+  if (state.pause.isOn) return
   if (state.mode !== 'live') return
   const now = Date.now()
   for (const id of Object.keys(waiting)) {
@@ -8349,6 +8537,7 @@ const startLive = async desktop => {
     try {
       const found = shelveOld(withoutDismissed(await scan()))
       state.liveSessions = found
+      await readPause()
       const by = Object.entries(state.ops?.perf?.by ?? {}).map(([cmd, n]) => [cmd, n - (began.by[cmd] ?? 0)]).filter(([, n]) => n > 0)
       scans.push({ ms: Math.round(performance.now() - began.at), runs: (state.ops?.perf?.runs ?? 0) - began.runs, sessions: found.length, by: Object.fromEntries(by) })
       if (scans.length > 40) scans.shift()
