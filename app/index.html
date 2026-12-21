@@ -168,6 +168,45 @@ button, textarea { font: inherit; color: inherit; }
 /* a share of what was used, not a limit: drawn in the quiet colour */
 .u-spend .u-bar b { background: color-mix(in srgb, var(--ink) 45%, transparent); }
 .u-foot { margin: 16px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+/* Accounts: which Claude account sessions use, at the top; its panel lists each, and a click on one uses it */
+.acct-btn { gap: 7px; max-width: 200px; padding: 0 12px 0 5px; }
+.acct-face { flex: none; display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: color-mix(in srgb, var(--work) 24%, transparent); color: var(--ink); font: 700 10.5px/1 var(--font-ui); text-transform: uppercase; }
+.acct-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
+.acct-btn.out .acct-face { background: color-mix(in srgb, var(--hot) 24%, transparent); }
+.acct-btn.out .acct-name { color: var(--hot); }
+@media (max-width: 1320px) { .acct-btn { padding: 0 4px; } .acct-btn .acct-name { display: none; } }
+.acct-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.acct-row { display: flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 12px; transition: border-color .2s var(--ease), background .2s var(--ease); }
+.acct-row.on { border-color: color-mix(in srgb, var(--work) 60%, transparent); background: color-mix(in srgb, var(--work) 9%, transparent); }
+.acct-row:not(.on):hover { border-color: color-mix(in srgb, var(--work) 45%, transparent); }
+.acct-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 6px 9px 11px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.acct-pick:disabled { cursor: default; opacity: 1; }
+.acct-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.acct-row.on .acct-dot { box-shadow: inset 0 0 0 4px var(--work); }
+.acct-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.acct-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.acct-sub { color: var(--muted); font-size: 11.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.acct-on, .acct-use { flex: none; font: 600 11.5px/1 var(--font-ui); }
+.acct-on { color: var(--work-text, var(--work)); }
+.acct-use { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.acct-use:empty { display: none; }
+.acct-pick:not(:disabled):hover .acct-use { color: var(--ink); border-color: color-mix(in srgb, var(--work) 55%, transparent); }
+.acct-x { flex: none; min-width: 28px; height: 28px; margin-right: 5px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 500 17px/1 var(--font-ui); cursor: pointer; }
+.acct-x:hover:not(:disabled) { color: var(--hot); background: color-mix(in srgb, var(--hot) 10%, transparent); }
+.acct-x.sure { color: var(--hot); font: 600 12px/1 var(--font-ui); }
+.acct-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.acct-actions .btn, .acct-form .btn, .acct-sure .btn { padding: 6px 14px; font-size: 13px; }
+.acct-out { margin: 10px 0 0; font-size: 12.5px; line-height: 1.45; }
+.acct-out:empty { display: none; }
+.acct-out.bad { color: var(--hot); }
+.acct-form, .acct-sure { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.acct-form h4 { margin: 0; font: 650 13.5px/1.3 var(--font-display); }
+.acct-form ol { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; }
+.acct-form li + li { margin-top: 5px; }
+.acct-form li .btn { margin: 2px 6px 2px 0; }
+.acct-form .field { font-size: 13px; padding: 8px 12px; border-radius: 10px; }
+.acct-sure p { margin: 0; font-size: 13px; line-height: 1.5; }
+.acct-pop .row { gap: 8px; }
 
 /* Header */
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; -webkit-app-region: drag; app-region: drag; animation: fade 1.2s var(--ease) both; }
@@ -1003,6 +1042,11 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .u-head h3 { font: 700 14px/1.2 var(--font-display); }
 :root[data-look="flat"] .u-plan { border-radius: 999px; border-color: var(--ink-2); background: var(--work-fill); color: var(--work-text); }
 :root[data-look="flat"] .u-foot { border-top-color: var(--line); }
+:root[data-look="flat"] .acct-row { border-radius: 8px; border: 1.25px solid var(--line-2); }
+:root[data-look="flat"] .acct-row.on { border-color: var(--ink-2); background: var(--work-fill, color-mix(in srgb, var(--work) 12%, transparent)); }
+:root[data-look="flat"] .acct-pick { border-radius: 8px; }
+:root[data-look="flat"] .acct-use { border-radius: 6px; border: 1.25px solid var(--ink-2); background: var(--raised); color: var(--ink); }
+:root[data-look="flat"] .acct-face { background: var(--work-fill, color-mix(in srgb, var(--work) 22%, transparent)); color: var(--work-text, var(--ink)); }
 
 /* buttons: the main one is green on a hard ink shadow and presses into the page; the others are paper with an ink rim */
 :root[data-look="flat"] .round {
@@ -1260,6 +1304,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <span id="src-note">Install the app to see your own sessions.</span>
     <button id="install" class="btn" type="button" hidden>Install as app</button>
     <button id="signin" class="btn" type="button" hidden>Sign in</button>
+    <button id="acct-btn" class="usage-btn acct-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="acct-pop" hidden></button>
     <button id="usage-btn" class="usage-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="usage-pop" hidden></button>
     <button id="help-btn" class="round help-btn" type="button" aria-label="How it works" title="How it works">?</button>
     <button id="update" class="btn" type="button" hidden></button>
@@ -1267,6 +1312,32 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 </header>
 
 <section class="usage-pop glass" id="usage-pop" role="dialog" aria-label="How much of your plan is used" hidden></section>
+<section class="usage-pop acct-pop glass" id="acct-pop" role="dialog" aria-label="Claude accounts" hidden>
+  <div class="u-head"><h3>Accounts</h3><button class="u-again" type="button" id="acct-again">Refresh</button></div>
+  <div class="acct-list" id="acct-list" role="radiogroup" aria-label="Account that sessions use"></div>
+  <p class="acct-out" id="acct-out" aria-live="polite"></p>
+  <div class="acct-actions" id="acct-actions">
+    <button class="btn" type="button" id="acct-add">Add account</button>
+    <button class="btn quiet" type="button" id="acct-login">Sign in</button>
+    <button class="btn quiet" type="button" id="acct-logout" hidden>Sign out</button>
+  </div>
+  <form class="acct-form" id="acct-form" autocomplete="off" hidden>
+    <h4>Add an account</h4>
+    <ol>
+      <li>In your browser, sign in to claude.ai with the account you want to add.</li>
+      <li><button class="btn quiet" type="button" id="acct-code">Get a code</button>Terminal opens and your browser asks you to approve.</li>
+      <li>Copy the code Terminal then shows (it starts with sk-ant-) and paste it here.</li>
+    </ol>
+    <input class="field" id="acct-token" type="password" placeholder="Paste the code" autocomplete="off" spellcheck="false" aria-label="The code from Terminal">
+    <input class="field" id="acct-name" maxlength="40" placeholder="Name it, such as Work" autocomplete="off" spellcheck="false" aria-label="A name for this account">
+    <div class="row"><button class="btn" type="submit" id="acct-save">Save account</button><button class="btn quiet" type="button" id="acct-cancel">Cancel</button></div>
+  </form>
+  <div class="acct-sure" id="acct-sure" hidden>
+    <p id="acct-sure-text"></p>
+    <div class="row"><button class="btn" type="button" id="acct-logout-go">Sign out</button><button class="btn quiet" type="button" id="acct-logout-no">Cancel</button></div>
+  </div>
+  <p class="u-foot" id="acct-foot"></p>
+</section>
 <section class="usage-pop pause-pop glass" id="pause-pop" role="dialog" aria-label="Pause all sessions" hidden>
   <h3>Pause all sessions</h3>
   <p>For closing the laptop on the go. Each working session stops before its next step and waits there, with nothing left half done. Resume lets them all carry on where they were.</p>
@@ -1696,7 +1767,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.66'
+const APP_VERSION = '0.3.67'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3006,14 +3077,24 @@ exit 0
   // minutes the process is closed (each one holds a few hundred MB). Its next message runs it again as a turn from
   // here, as for any other session, so nothing is lost.
   const idleClose = new Map()
+  const staleOwned = new Set()
   const closeWhenIdle = id => {
     clearTimeout(idleClose.get(id))
     idleClose.set(id, setTimeout(() => {
       idleClose.delete(id)
       const own = owned.get(id)
       if (!own || own.stream.isClosed || own.stream.waiters.length > 0) return
+      staleOwned.delete(id)
       own.stream.close()
-    }, 600000))
+    }, staleOwned.has(id) ? 0 : 600000))
+  }
+  // After a switch of account each of these closes as soon as it is idle, so its next message runs again, under the
+  // account now in use. One at work finishes its turn first.
+  const renewOwned = () => {
+    for (const id of owned.keys()) {
+      staleOwned.add(id)
+      closeWhenIdle(id)
+    }
   }
   const ownedSay = (id, text, pick = null) => {
     if (!isOwned(id)) return Promise.resolve({ ok: false, text: 'that session is no longer open in this app.' })
@@ -3263,9 +3344,181 @@ exit 0
     if (platform !== 'darwin') return false
     const path = `${fleetDir}${sep}sign-in.command`
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, '#!/bin/zsh -l\necho "Signing in to Claude Code for Claude Fleet."\nclaude auth login\n', 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Signing in to Claude Code for Claude Fleet."\n${shQuote(await claudePath())} auth login\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) !== null
+  }
+
+  // ---------- accounts ----------
+  // Claude Code keeps one sign-in per computer. More accounts are kept here as Claude Code's own long-lived codes
+  // (claude setup-token): on a Mac in the Keychain, elsewhere in a file only you can read, never in this app's own
+  // storage. The one picked goes in Claude Code's user settings, as CLAUDE_CODE_OAUTH_TOKEN, where every session reads
+  // it; taking it out goes back to the sign-in. accounts.json lists them by name, with a fingerprint of each code (not
+  // the code): that is how the one in the settings is known.
+  const ACCOUNTS = 'claude-fleet-accounts'
+  const isKeychain = platform === 'darwin'
+  const accountsPath = `${fleetDir}${sep}accounts.json`
+  const fingerprint = async token => {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
+    return [...new Uint8Array(bytes)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('')
+  }
+  const readAccounts = async () => {
+    try {
+      const had = JSON.parse(await desktop.fs.readFile(accountsPath, 'utf8'))
+      return (Array.isArray(had?.list) ? had.list : []).filter(a => typeof a?.id === 'string' && typeof a?.fp === 'string' && typeof a?.name === 'string')
+    } catch { return [] }
+  }
+  const writeAccounts = list => writePrivate('accounts.json', `${JSON.stringify({ list }, null, 2)}\n`)
+  const readCodes = async () => { try { return JSON.parse(await readText('account-codes.json')) ?? {} } catch { return {} } }
+  const codeOf = async id => {
+    if (isKeychain) return ((await run('security', ['find-generic-password', '-s', ACCOUNTS, '-a', id, '-w'], { ms: 10000 })) ?? '').trim()
+    const code = (await readCodes())[id]
+    return typeof code === 'string' ? code : ''
+  }
+  const keepCode = async (id, token) => {
+    if (!isKeychain) {
+      await writePrivate('account-codes.json', `${JSON.stringify({ ...(await readCodes()), [id]: token })}\n`)
+      return (await codeOf(id)) === token
+    }
+    // the code goes to security on its input, not on its command line, where other programs could read it
+    await run('security', ['-i'], { ms: 10000, input: `add-generic-password -U -s ${ACCOUNTS} -a ${id} -w ${token}\n` })
+    if ((await codeOf(id)) === token) return true
+    await run('security', ['add-generic-password', '-U', '-s', ACCOUNTS, '-a', id, '-w', token], { ms: 10000 })
+    return (await codeOf(id)) === token
+  }
+  const dropCode = async id => {
+    if (isKeychain) {
+      await run('security', ['delete-generic-password', '-s', ACCOUNTS, '-a', id], { ms: 10000 })
+      return
+    }
+    const codes = await readCodes()
+    delete codes[id]
+    await writePrivate('account-codes.json', `${JSON.stringify(codes)}\n`)
+  }
+  const codeInSettings = async () => {
+    let had = {}
+    try { had = await readSettings() } catch { /* read as none */ }
+    const code = had.env?.CLAUDE_CODE_OAUTH_TOKEN
+    return { had, code: typeof code === 'string' ? code.trim() : '' }
+  }
+  // The code in use goes in Claude Code's user settings, which then hold a sign-in: only you can read them.
+  const putCode = async token => {
+    let had
+    try { had = await readSettings() } catch { return { ok: false, text: `${settingsPath} could not be read as JSON, so it was left alone.` } }
+    const env = had.env && typeof had.env === 'object' && !Array.isArray(had.env) ? { ...had.env } : {}
+    if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token
+    else delete env.CLAUDE_CODE_OAUTH_TOKEN
+    const next = { ...had, env }
+    if (Object.keys(env).length === 0) delete next.env
+    await desktop.fs.mkdir(root, { recursive: true })
+    if (!isWin && token) await run('chmod', ['600', settingsPath])
+    await desktop.fs.writeFile(settingsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+    if (!isWin && token) await run('chmod', ['600', settingsPath])
+    return { ok: true, text: '' }
+  }
+  // Claude Code's own sign-in: what `claude auth status` says, and the account it noted in ~/.claude.json
+  const loginInfo = async () => {
+    const out = (await run(await claudePath(), ['auth', 'status'], { ms: 15000, env: { CLAUDE_CODE_OAUTH_TOKEN: '' } })) ?? ''
+    let said = null
+    try { said = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)) } catch { /* an older Claude Code */ }
+    // a code in the settings can show here in place of the sign-in; what Claude Code noted says more then
+    if (said?.authMethod === 'oauth_token') said = null
+    let noted = null
+    try { noted = JSON.parse(await desktop.fs.readFile(`${home}${sep}.claude.json`, 'utf8'))?.oauthAccount ?? null } catch { /* none */ }
+    const isIn = said ? said.loggedIn === true : Boolean(noted?.emailAddress)
+    const isClaude = !said || said.authMethod === 'claude.ai'
+    const first = (...values) => values.find(v => typeof v === 'string' && v.trim() !== '')?.trim() ?? ''
+    return {
+      isKnown: said !== null || noted !== null,
+      isIn,
+      method: typeof said?.authMethod === 'string' ? said.authMethod : '',
+      email: isIn ? first(said?.email, said?.emailAddress, isClaude ? noted?.emailAddress : '') : '',
+      plan: isIn ? first(said?.subscriptionType, said?.subscription).toLowerCase() : '',
+    }
+  }
+  const accountsNow = async () => {
+    const list = await readAccounts()
+    const { had, code } = await codeInSettings()
+    const fp = code ? await fingerprint(code) : ''
+    const saved = fp ? list.find(a => a.fp === fp) : null
+    return {
+      list: list.map(({ id, name, at }) => ({ id, name, at })),
+      active: saved ? { kind: 'saved', id: saved.id } : code ? { kind: 'other', id: '' } : { kind: 'login', id: '' },
+      login: await loginInfo(),
+      // an API key in the settings comes before any account
+      isKeyFirst: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'].some(k => typeof had.env?.[k] === 'string' && had.env[k].trim() !== '') || typeof had.apiKeyHelper === 'string',
+      where: isKeychain ? 'keychain' : 'file',
+    }
+  }
+  const addAccount = async (name, pasted) => {
+    // the code as Terminal shows it, wherever its lines were broken
+    const token = (String(pasted ?? '').replace(/\s+/g, '').match(/sk-ant-[A-Za-z0-9_-]+/) ?? [''])[0]
+    if (/^sk-ant-api/.test(token)) return { ok: false, text: 'That is an API key. Paste the code claude setup-token shows: it starts with sk-ant-oat.' }
+    if (token.length < 40) return { ok: false, text: 'Paste the whole code Terminal shows: it starts with sk-ant- and is about a hundred characters long.' }
+    const label = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
+    if (!label) return { ok: false, text: 'Give it a name, such as Work.' }
+    const list = await readAccounts()
+    const fp = await fingerprint(token)
+    const twin = list.find(a => a.fp === fp)
+    if (twin) return { ok: false, text: `That code is already saved, as ${twin.name}.` }
+    if (list.some(a => a.name.toLowerCase() === label.toLowerCase())) return { ok: false, text: `There is already an account called ${label}.` }
+    const id = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('')
+    if (!(await keepCode(id, token))) return { ok: false, text: isKeychain ? 'It could not be saved in the Keychain.' : 'It could not be saved.' }
+    await writeAccounts([...list, { id, name: label, fp, at: Date.now() }])
+    return { ok: true, id, text: `${label} is saved. Click it to use it.` }
+  }
+  const removeAccount = async id => {
+    const list = await readAccounts()
+    const gone = list.find(a => a.id === id)
+    if (!gone) return { ok: true, text: '' }
+    // the code in use leaves the settings first, so nothing goes on signing in with an account that was removed
+    const { code } = await codeInSettings()
+    const wasOn = code !== '' && (await fingerprint(code)) === gone.fp
+    if (wasOn) {
+      const out = await putCode('')
+      if (!out.ok) return out
+    }
+    await dropCode(id)
+    await writeAccounts(list.filter(a => a.id !== id))
+    return { ok: true, text: `${gone.name} is removed.${wasOn ? ' Sessions use your own sign-in again.' : ''}` }
+  }
+  const useAccount = async id => {
+    if (!id) return putCode('')
+    const saved = (await readAccounts()).find(a => a.id === id)
+    if (!saved) return { ok: false, text: 'That account is no longer saved here.' }
+    const token = await codeOf(id)
+    if (!token || (await fingerprint(token)) !== saved.fp) return { ok: false, text: `The code for ${saved.name} could not be read${isKeychain ? ' from the Keychain' : ''}.` }
+    return putCode(token)
+  }
+  // how much of an account's plan is used, whichever is in use: '' is your own sign-in
+  const accountUsage = async id => {
+    if (!id) return askUsage('', '')
+    const token = await codeOf(id)
+    return token ? askUsage('', token) : { error: 'missing' }
+  }
+  // A new code comes from claude setup-token, which signs in in the browser and shows the code in Terminal
+  const getCode = async () => {
+    if (platform !== 'darwin') return false
+    const path = `${fleetDir}${sep}get-code.command`
+    await desktop.fs.mkdir(fleetDir, { recursive: true })
+    await desktop.fs.writeFile(path, [
+      '#!/bin/zsh -l',
+      'echo "Claude Fleet: a code for another Claude account."',
+      'echo "Your browser opens claude.ai. Check that it is signed in to the account you want to add, then approve."',
+      'echo',
+      `${shQuote(await claudePath())} setup-token`,
+      'echo',
+      'echo "Copy the code above (it starts with sk-ant-) and paste it into Claude Fleet. Then you can close this window."',
+      '',
+    ].join('\n'), 'utf8')
+    await run('chmod', ['+x', path])
+    return (await run('open', [path])) !== null
+  }
+  const signOut = async () => {
+    const out = await run(await claudePath(), ['auth', 'logout'], { ms: 20000, withErr: true, env: { CLAUDE_CODE_OAUTH_TOKEN: '' } })
+    if (out === null) return { ok: false, text: 'Claude Code did not answer. Try again, or run claude auth logout in a terminal.' }
+    const after = await loginInfo()
+    return after.isIn ? { ok: false, text: oneLine(out, 200) || 'Claude Code is still signed in.' } : { ok: true, text: 'Signed out of Claude Code on this computer.' }
   }
 
   // Sends a message the way an editor does: one more turn of the session over Claude Code's own stream, with
@@ -3408,7 +3661,7 @@ exit 0
   // How much of the plan is used: asked of Claude Code itself, once for each settings folder, with the request its
   // own /usage screen is built on. No prompt is sent, so nothing is spent and nothing is saved. Claude Code reads
   // the numbers with its own sign-in, which this app never sees.
-  const askUsage = async config => {
+  const askUsage = async (config, token) => {
     const bin = await claudePath()
     // run from this app's own folder, so no project's settings or instructions are loaded for it
     const cwd = (await desktop.fs.mkdir(fleetDir, { recursive: true }).then(() => true, () => false)) ? fleetDir : home
@@ -3425,8 +3678,11 @@ exit 0
       }
       const timer = setTimeout(() => finish({ error: 'slow' }), 30000)
       try {
-        child = desktop.childProcess.spawn(bin, ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'],
-          { cwd, ...(config ? { env: { CLAUDE_CONFIG_DIR: config } } : {}) })
+        // for one account: its code is given straight to Claude Code, and your settings, which may name another, are not read
+        const isFor = typeof token === 'string'
+        const env = { ...(config ? { CLAUDE_CONFIG_DIR: config } : {}), ...(isFor ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {}) }
+        child = desktop.childProcess.spawn(bin, ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json', ...(isFor ? ['--setting-sources', 'project,local'] : [])],
+          { cwd, ...(Object.keys(env).length > 0 ? { env } : {}) })
         Promise.resolve(child.pid).then(pid => { if (pid) ownPids.add(pid) }, () => {})
         child.stdout.on('data', chunk => {
           buffer += chunk
@@ -3850,7 +4106,8 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake } }
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
+    accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned } } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -4863,6 +5120,7 @@ $('signin').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText('claude auth login') } catch { /* shown instead */ }
     $('src-note').textContent = 'Run "claude auth login" in a terminal. The command is copied.'
   } else $('src-note').textContent = 'Finish signing in in the Terminal window that opened.'
+  watchSignIn()
 })
 
 // ---------- how big each conversation is ----------
@@ -7391,6 +7649,10 @@ document.addEventListener('keydown', e => {
     e.preventDefault()
     return
   }
+  if (e.key === 'Escape' && closeAcct()) {
+    e.preventDefault()
+    return
+  }
   if (e.key === 'Escape' && !toMenu.hidden) {
     e.preventDefault()
     toMenu.hidden = true
@@ -8518,7 +8780,7 @@ const spendParts = () => {
 }
 
 // ---------- plan usage: the same numbers as /usage in Claude Code ----------
-const usage = { at: 0, checkedAt: 0, list: [], isAsking: false, isStale: false }
+const usage = { at: 0, checkedAt: 0, list: [], isAsking: false, isStale: false, gen: 0 }
 const usageTone = r => (r.isFull || r.pct >= 95 ? 'full' : r.pct >= 80 ? 'near' : '')
 const usedText = r => (r.isFull ? 'Limit reached' : `${Math.floor(r.pct)}% used`)
 const untilText = ms => (ms < 86400000 ? ago(ms) : `${Math.floor(ms / 86400000)}d ${Math.floor((ms % 86400000) / 3600000)}h`)
@@ -8614,20 +8876,25 @@ const refreshUsage = async isForced => {
   if (isForced !== true && usage.at > 0 && Date.now() - usage.checkedAt < every) return
   usage.isAsking = true
   usage.checkedAt = Date.now()
+  const gen = usage.gen
+  let isOld = false
   drawUsage()
   try {
     const got = onePerAccount((await state.ops.usage()).map(g => ({ folder: g.folder, error: g.error ?? '', plan: '', isPlan: false, rows: [], extra: null, ...(usageOf(g.answer) ?? {}) })))
+    // the account in use changed while this was read: it is read again
+    isOld = usage.gen !== gen
     const isGood = got.some(u => u.isPlan && u.rows.length > 0)
     const hadGood = usage.list.some(u => u.isPlan && u.rows.length > 0)
     // a check that failed does not wipe numbers that were read before; they are shown as older
     usage.isStale = !isGood && hadGood && got.some(u => u.error)
-    if (!usage.isStale) {
+    if (!usage.isStale && !isOld) {
       usage.list = got
       usage.at = Date.now()
     }
   } catch { /* asked again at the next turn of the clock */ } finally {
     usage.isAsking = false
     drawUsage()
+    if (isOld) refreshUsage(true).catch(() => {})
   }
 }
 const closeUsage = () => {
@@ -8645,6 +8912,308 @@ $('usage-btn').addEventListener('click', () => {
 })
 document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#usage-pop, #usage-btn')) closeUsage() })
 setInterval(() => { if (!document.hidden) drawUsage() }, 30000)
+
+// ---------- accounts ----------
+// Which Claude account sessions use, at the top. Claude Code keeps one sign-in per computer; more accounts are kept
+// as Claude Code's own long-lived codes, and the one picked goes in Claude Code's settings, where every session reads
+// it. A click on an account in the panel uses it.
+const acct = { state: null, at: 0, isAsking: false, isBusy: false, isProbing: false, probedAt: 0, out: '', isBad: false, usage: new Map(), sure: '', sureTimer: 0, watch: 0 }
+const acctSaved = () => (acct.state?.active.kind === 'saved' ? acct.state.list.find(a => a.id === acct.state.active.id) ?? null : null)
+const acctLabel = () => {
+  const st = acct.state
+  const blank = { name: 'Account', isOut: false, says: 'Which Claude account sessions use.' }
+  if (!st) return blank
+  const saved = acctSaved()
+  if (saved) return { name: saved.name, isOut: false, says: `Sessions use ${saved.name}, an account saved here.` }
+  if (st.active.kind === 'other') return { name: 'Code in settings', isOut: false, says: "Sessions use a code set in Claude Code's settings." }
+  const { login } = st
+  if (login.isIn) return { name: login.email ? login.email.split('@')[0] : 'Signed in', isOut: false, says: `Sessions use your Claude Code sign-in${login.email ? `, ${login.email}` : ''}.` }
+  return login.isKnown ? { name: 'Signed out', isOut: true, says: 'Claude Code is not signed in on this computer.' } : blank
+}
+const acctUsageLine = id => {
+  const u = acct.usage.get(id)
+  if (!u?.isPlan) return ''
+  return u.rows.filter(r => r.key === 'session' || r.key === 'week').map(r => `${r.key === 'session' ? 'Session' : 'Week'} ${r.isFull ? 'full' : `${Math.floor(r.pct)}%`}`).join(' · ')
+}
+const drawAcct = () => {
+  const btn = $('acct-btn')
+  const pop = $('acct-pop')
+  btn.hidden = state.mode !== 'live' || state.isDemo || !state.ops?.accounts || acct.at === 0
+  if (btn.hidden) {
+    pop.hidden = true
+    btn.setAttribute('aria-expanded', 'false')
+    return
+  }
+  const label = acctLabel()
+  const key = `${label.name}|${label.isOut}`
+  if (btn.dataset.key !== key) {
+    btn.dataset.key = key
+    btn.replaceChildren(el('span', 'acct-face', label.name.trim().charAt(0) || '?'), el('span', 'acct-name', label.name))
+  }
+  btn.classList.toggle('out', label.isOut)
+  btn.title = `${label.says} Click to switch, add an account, or sign in or out.`
+  btn.setAttribute('aria-label', btn.title)
+  btn.setAttribute('aria-expanded', String(!pop.hidden))
+  if (pop.hidden) return
+  const box = btn.getBoundingClientRect()
+  pop.style.top = `${Math.round(box.bottom + 8)}px`
+  pop.style.right = `${Math.max(12, Math.round(innerWidth - box.right))}px`
+  const st = acct.state
+  const row = ({ id, isOn, title, sub, canUse, canRemove = false }) => {
+    const wrap = el('div', `acct-row${isOn ? ' on' : ''}`)
+    const pick = el('button', 'acct-pick')
+    pick.type = 'button'
+    pick.dataset.acct = id
+    pick.setAttribute('role', 'radio')
+    pick.setAttribute('aria-checked', String(isOn))
+    pick.disabled = !isOn && (acct.isBusy || !canUse)
+    const main = el('span', 'acct-main')
+    main.append(el('span', 'acct-title', title), el('span', 'acct-sub', sub))
+    pick.append(el('span', 'acct-dot'), main, el('span', isOn ? 'acct-on' : 'acct-use', isOn ? 'In use' : canUse ? 'Use' : ''))
+    wrap.append(pick)
+    if (canRemove) {
+      const isSure = acct.sure === id
+      const x = el('button', `acct-x${isSure ? ' sure' : ''}`, isSure ? 'Remove?' : '×')
+      x.type = 'button'
+      x.dataset.remove = id
+      x.disabled = acct.isBusy
+      x.title = isSure ? `Click again to remove ${title}` : `Remove ${title}`
+      x.setAttribute('aria-label', x.title)
+      wrap.append(x)
+    }
+    return wrap
+  }
+  const { login } = st
+  const rows = [row({
+    id: '', isOn: st.active.kind === 'login', canUse: login.isIn,
+    title: login.isIn ? login.email || 'Your Claude Code sign-in' : 'Not signed in',
+    sub: [login.isIn ? 'Your sign-in' : 'Sign in below to use your own account', login.isIn ? PLAN_NAMES[login.plan] ?? '' : '', acctUsageLine('')].filter(Boolean).join(' · '),
+  })]
+  if (st.active.kind === 'other') rows.push(row({ id: '-', isOn: true, canUse: false, title: "A code in Claude Code's settings", sub: 'Not one saved here' }))
+  for (const a of st.list) rows.push(row({ id: a.id, isOn: st.active.kind === 'saved' && st.active.id === a.id, canUse: true, canRemove: true, title: a.name, sub: ['Saved account', acctUsageLine(a.id)].filter(Boolean).join(' · ') }))
+  $('acct-list').replaceChildren(...rows)
+  const out = acct.out || (st.isKeyFirst ? "Claude Code's settings set an API key, which comes before any account here." : '')
+  $('acct-out').textContent = out
+  $('acct-out').classList.toggle('bad', acct.isBad || (!acct.out && st.isKeyFirst))
+  $('acct-login').textContent = login.isIn ? 'Change sign-in' : 'Sign in'
+  $('acct-login').title = login.isIn ? 'Sign Claude Code in again, with this account or another' : 'Sign Claude Code in, in your browser'
+  $('acct-logout').hidden = !login.isIn || !$('acct-form').hidden || !$('acct-sure').hidden
+  $('acct-again').disabled = acct.isAsking || acct.isProbing
+  $('acct-again').textContent = acct.isAsking || acct.isProbing ? 'Checking…' : 'Refresh'
+  $('acct-foot').textContent = `Switching applies to sessions started after it and to Fleet's own messages; a session already open in VS Code may keep its account until you reopen it. Saved accounts are codes from Claude Code's setup-token, kept ${st.where === 'keychain' ? "in your Mac's Keychain" : 'in a private file in ~/.claude/fleet'}; the one in use is written into Claude Code's settings file. While a saved account is in use, Remote Control and claude.ai connectors don't work.`
+}
+const sayAcct = (text, isBad = false) => {
+  acct.out = text
+  acct.isBad = isBad
+  drawAcct()
+}
+const refreshAcct = async isForced => {
+  if (!state.ops?.accounts || acct.isAsking) return
+  if (isForced !== true && (rest.isOn || Date.now() - acct.at < 900000)) return
+  acct.isAsking = true
+  if (!$('acct-pop').hidden) drawAcct()
+  try {
+    acct.state = await state.ops.accounts.now()
+    acct.at = Date.now()
+  } catch { /* asked again later */ } finally {
+    acct.isAsking = false
+    drawAcct()
+  }
+}
+// how much of each account's plan is used, read when the panel opens: one Claude Code at a time
+const probeAcctUsage = async isForced => {
+  if (acct.isProbing || !acct.state || !state.ops?.accounts) return
+  if (isForced !== true && Date.now() - acct.probedAt < 300000) return
+  acct.isProbing = true
+  acct.probedAt = Date.now()
+  drawAcct()
+  try {
+    for (const id of [...(acct.state.login.isIn ? [''] : []), ...acct.state.list.map(a => a.id)]) {
+      const got = await state.ops.accounts.usage(id).catch(() => ({ error: 'failed' }))
+      const read = got?.answer ? usageOf(got.answer) : null
+      if (read?.isPlan) acct.usage.set(id, read)
+      else acct.usage.delete(id)
+      drawAcct()
+    }
+  } finally {
+    acct.isProbing = false
+    drawAcct()
+  }
+}
+// what the account is changes what the plan meter reads; Claude Code processes started here that are idle close, so
+// their next message runs under the account now in use
+const afterSwitch = () => {
+  state.ops?.accounts?.renew?.()
+  usage.gen += 1
+  usage.list = []
+  usage.at = 0
+  usage.checkedAt = 0
+  drawUsage()
+  refreshUsage(true).catch(() => {})
+}
+const useAcct = async id => {
+  if (acct.isBusy || !state.ops?.accounts) return
+  acct.isBusy = true
+  sayAcct('Switching…')
+  const done = await state.ops.accounts.use(id).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  acct.isBusy = false
+  if (!done.ok) {
+    sayAcct(done.text, true)
+    return
+  }
+  afterSwitch()
+  await refreshAcct(true)
+  const who = acctSaved()?.name ?? (acct.state?.login.email || 'your sign-in')
+  sayAcct(`Now using ${who}. Sessions you start now use it, and so do Fleet's own messages. A session already open in VS Code may keep its old account until you close and reopen it.`)
+}
+const removeAcct = async id => {
+  if (acct.isBusy) return
+  if (acct.sure !== id) {
+    acct.sure = id
+    clearTimeout(acct.sureTimer)
+    acct.sureTimer = setTimeout(() => {
+      acct.sure = ''
+      drawAcct()
+    }, 4000)
+    drawAcct()
+    return
+  }
+  clearTimeout(acct.sureTimer)
+  acct.sure = ''
+  acct.isBusy = true
+  const wasOn = acct.state?.active.kind === 'saved' && acct.state.active.id === id
+  drawAcct()
+  const done = await state.ops.accounts.remove(id).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  acct.isBusy = false
+  acct.usage.delete(id)
+  if (done.ok && wasOn) afterSwitch()
+  await refreshAcct(true)
+  sayAcct(done.text, !done.ok)
+}
+// after Sign in, the chip follows as soon as the sign-in is done, for three minutes
+const watchSignIn = () => {
+  const before = acct.state?.login ?? { isIn: false, email: '' }
+  clearInterval(acct.watch)
+  const until = Date.now() + 180000
+  acct.watch = setInterval(async () => {
+    if (Date.now() > until) clearInterval(acct.watch)
+    await refreshAcct(true)
+    const now = acct.state?.login
+    if (!now?.isIn || (before.isIn && now.email === before.email)) return
+    clearInterval(acct.watch)
+    noteAuth(true)
+    acct.usage.delete('')
+    if (acct.state.active.kind === 'login') afterSwitch()
+    sayAcct(`Signed in${now.email ? ` as ${now.email}` : ''}.`)
+  }, 6000)
+}
+const clearAcctForm = () => {
+  $('acct-form').hidden = true
+  $('acct-sure').hidden = true
+  $('acct-actions').hidden = false
+  $('acct-token').value = ''
+}
+const closeAcct = () => {
+  if ($('acct-pop').hidden) return false
+  $('acct-pop').hidden = true
+  clearAcctForm()
+  acct.sure = ''
+  drawAcct()
+  return true
+}
+$('acct-btn').addEventListener('click', () => {
+  if (closeAcct()) return
+  closeUsage()
+  acct.out = ''
+  acct.isBad = false
+  $('acct-pop').hidden = false
+  drawAcct()
+  refreshAcct(Date.now() - acct.at > 30000).then(() => probeAcctUsage())
+})
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#acct-pop, #acct-btn')) closeAcct() })
+$('acct-again').addEventListener('click', () => { refreshAcct(true).then(() => probeAcctUsage(true)) })
+$('acct-list').addEventListener('click', e => {
+  const x = e.target.closest('[data-remove]')
+  if (x) {
+    removeAcct(x.dataset.remove)
+    return
+  }
+  const pick = e.target.closest('.acct-pick')
+  if (pick && !pick.disabled && pick.getAttribute('aria-checked') !== 'true' && pick.dataset.acct !== '-') useAcct(pick.dataset.acct)
+})
+$('acct-add').addEventListener('click', () => {
+  $('acct-actions').hidden = true
+  $('acct-sure').hidden = true
+  $('acct-form').hidden = false
+  sayAcct('')
+  $('acct-code').focus()
+})
+$('acct-cancel').addEventListener('click', () => {
+  clearAcctForm()
+  sayAcct('')
+})
+$('acct-code').addEventListener('click', async () => {
+  const opened = await state.ops?.accounts?.getCode().catch(() => false)
+  if (opened) sayAcct('Terminal opened. Approve in your browser, then copy the code Terminal shows.')
+  else {
+    try { await navigator.clipboard.writeText('claude setup-token') } catch { /* said instead */ }
+    sayAcct('Run "claude setup-token" in a terminal (the command is copied), then copy the code it shows.')
+  }
+  $('acct-token').focus()
+})
+$('acct-form').addEventListener('submit', async e => {
+  e.preventDefault()
+  if (acct.isBusy || !state.ops?.accounts) return
+  acct.isBusy = true
+  $('acct-save').disabled = true
+  const done = await state.ops.accounts.add($('acct-name').value, $('acct-token').value).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  acct.isBusy = false
+  $('acct-save').disabled = false
+  if (!done.ok) {
+    sayAcct(done.text, true)
+    return
+  }
+  $('acct-name').value = ''
+  clearAcctForm()
+  await refreshAcct(true)
+  sayAcct(done.text)
+  probeAcctUsage(true)
+})
+$('acct-login').addEventListener('click', async () => {
+  const opened = await state.ops?.signIn().catch(() => false)
+  if (!opened) {
+    try { await navigator.clipboard.writeText('claude auth login') } catch { /* said instead */ }
+    sayAcct('Run "claude auth login" in a terminal: the command is copied. This updates by itself once you are signed in.')
+  } else sayAcct('Finish signing in in Terminal and your browser. This updates by itself.')
+  watchSignIn()
+})
+$('acct-logout').addEventListener('click', () => {
+  const saved = acctSaved()
+  $('acct-sure-text').textContent = saved
+    ? `Sign Claude Code's own sign-in out on this computer? Sessions keep using ${saved.name}. Saved accounts stay.`
+    : 'Sign Claude Code out on this computer? Sessions that use your sign-in stop until you sign in again. Saved accounts stay.'
+  $('acct-actions').hidden = true
+  $('acct-sure').hidden = false
+  sayAcct('')
+  $('acct-logout-no').focus()
+})
+$('acct-logout-no').addEventListener('click', () => {
+  clearAcctForm()
+  drawAcct()
+})
+$('acct-logout-go').addEventListener('click', async () => {
+  if (acct.isBusy || !state.ops?.accounts) return
+  acct.isBusy = true
+  $('acct-logout-go').disabled = true
+  const done = await state.ops.accounts.signOut().catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  acct.isBusy = false
+  $('acct-logout-go').disabled = false
+  clearAcctForm()
+  acct.usage.delete('')
+  await refreshAcct(true)
+  if (done.ok && acct.state?.active.kind === 'login') afterSwitch()
+  sayAcct(done.text, !done.ok)
+})
 
 // the last looks at the sessions: how long each took and how many commands it ran
 const scans = []
@@ -8722,6 +9291,7 @@ const startLive = async desktop => {
       summarise()
       sendQueued()
       refreshUsage().catch(() => {})
+      refreshAcct().catch(() => {})
       if (state.sessions.some(s => SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000)) auth.outAt = Date.now()
       showAuth()
     } catch (error) {
@@ -8887,6 +9457,7 @@ const startDemo = () => {
   }
   $('src-note').textContent = ''
   refreshUsage()
+  drawAcct()
   render()
 }
 // Back to your own sessions: carry on reading them if they were read before the demo, or start now.
@@ -8909,6 +9480,7 @@ const stopDemo = async () => {
     state.mode = 'live'
     state.sessions = state.liveSessions ?? []
     drawUsage()
+    drawAcct()
     render()
     await state.rescan?.()
     refreshUsage(true).catch(() => {})

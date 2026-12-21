@@ -430,6 +430,10 @@ const live = async () => {
   fs.copyFileSync(path.join(appDir, 'test', 'stand-in-claude.js'), path.join(bin, 'claude'))
   fs.chmodSync(path.join(bin, 'claude'), 0o755)
   fs.writeFileSync(logFile, '')
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  const loginFile = path.join(home, '.claude', 'stand-in-login.json')
+  fs.writeFileSync(loginFile, JSON.stringify({ email: 'sam@example.com', plan: 'max' }))
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'sam@example.com', organizationName: "sam@example.com's Organization" } }))
   const kids = []
   const slug = folder => folder.replace(/[^A-Za-z0-9]/g, '-')
   const transcript = (name, ask, reply, folder = name) => {
@@ -1026,6 +1030,77 @@ const live = async () => {
       setStatus('idle')
       await page.keyboard.press('Escape').catch(() => {})
       check('live: Keep awake holds the computer awake while a session works, and lets go when turned off', !wasAwake && Boolean(kept) && Boolean(letGo), JSON.stringify({ wasAwake, kept, letGo }))
+    }
+
+    // Accounts: the chip at the top says which account sessions use. More are added as codes from claude setup-token,
+    // kept out of Fleet's own storage (in the Keychain on a Mac, a private file elsewhere), and a click on one puts its
+    // code in Claude Code's settings, where every session reads it. On a Mac this needs a Keychain to write to.
+    const keychainHere = process.platform !== 'darwin' || (spawnSync('security', ['add-generic-password', '-U', '-s', 'claude-fleet-probe', '-a', 'probe', '-w', 'x'], { env: { ...process.env, HOME: home }, timeout: 15000 }).status === 0
+      && spawnSync('security', ['delete-generic-password', '-s', 'claude-fleet-probe', '-a', 'probe'], { env: { ...process.env, HOME: home }, timeout: 15000 }).status === 0)
+    if (process.platform !== 'win32' && keychainHere) {
+      const settingsFile = path.join(home, '.claude', 'settings.json')
+      const listFile = path.join(home, '.claude', 'fleet', 'accounts.json')
+      const codesFile = path.join(home, '.claude', 'fleet', 'account-codes.json')
+      const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
+      const chip = () => page.evaluate(() => { const b = document.getElementById('acct-btn'); return b && !b.hidden ? b.textContent : '' })
+      const flat = async sel => (await text(sel)).replace(/\s+/g, ' ')
+      const storedCode = id => (process.platform === 'darwin'
+        ? (spawnSync('security', ['find-generic-password', '-s', 'claude-fleet-accounts', '-a', id, '-w'], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 15000 }).stdout ?? '').trim()
+        : readJson(codesFile)?.[id] ?? '')
+      await page.keyboard.press('Escape').catch(() => {})
+      const signedIn = await until(async () => (/sam/.test(await chip()) ? 'ok' : null), 40000)
+      await page.click('#acct-btn')
+      const listed = await until(async () => { const t = await flat('#acct-list'); return /sam@example\.com/.test(t) && /In use/.test(t) && /Max plan/.test(t) ? t : null }, 15000)
+      check('live: the top bar says which account sessions use, and its panel lists your sign-in as in use', Boolean(signedIn) && Boolean(listed), JSON.stringify({ chip: await chip(), list: await flat('#acct-list') }))
+      // an API key is refused; a code is taken whole, even with the line breaks a terminal puts in it
+      const code = `sk-ant-oat01-${'Ab3_9xYz-'.repeat(10)}work`
+      await page.click('#acct-add')
+      if (process.platform === 'linux') await page.click('#acct-code')
+      const told = process.platform === 'linux' ? await until(async () => (/claude setup-token/.test(await text('#acct-out')) ? 'ok' : null), 8000) : 'ok'
+      await page.fill('#acct-token', `sk-ant-api03-${'x'.repeat(60)}`)
+      await page.fill('#acct-name', 'Work')
+      await page.click('#acct-save')
+      const refused = await until(async () => (/API key/.test(await text('#acct-out')) ? 'ok' : null), 8000)
+      await page.fill('#acct-token', `  ${code.slice(0, 50)}\n   ${code.slice(50)}\n`)
+      await page.click('#acct-save')
+      const saved = await until(async () => ((readJson(listFile)?.list ?? []).length === 1 && /Work/.test(await flat('#acct-list')) ? 'ok' : null), 20000)
+      const id = readJson(listFile)?.list?.[0]?.id ?? ''
+      const codeMode = process.platform === 'linux' && fs.existsSync(codesFile) ? fs.statSync(codesFile).mode & 0o777 : 0o600
+      const inPage = await page.evaluate(c => Object.keys(localStorage).some(k => (localStorage.getItem(k) ?? '').includes(c)), code.slice(13, 50))
+      const inList = fs.readFileSync(listFile, 'utf8').includes(code.slice(13, 50))
+      check('live: an account is added from its code and kept out of Fleet\'s own storage; an API key is refused', Boolean(told) && Boolean(refused) && Boolean(saved) && storedCode(id) === code && codeMode === 0o600 && !inPage && !inList && (await page.inputValue('#acct-token')) === '',
+        JSON.stringify({ told, refused, saved, stored: storedCode(id).slice(-6), codeMode: codeMode.toString(8), inPage, inList, out: await text('#acct-out') }))
+      // a click on it: the code goes in Claude Code's settings, which only you can read, and the rest of them stay
+      const hadHooks = JSON.stringify(readJson(settingsFile)?.hooks ?? null)
+      await page.locator('.acct-pick', { hasText: 'Work' }).click()
+      const used = await until(() => (readJson(settingsFile)?.env?.CLAUDE_CODE_OAUTH_TOKEN === code ? 'ok' : null), 15000)
+      const settingsMode = fs.statSync(settingsFile).mode & 0o777
+      const chipWork = await until(async () => (/Work/.test(await chip()) ? 'ok' : null), 15000)
+      // the plan meter is read again, and Claude Code, reading its settings, reads it for that account
+      const meterRead = await until(() => (logged().some(r => r.event === 'usage' && r.config === '' && r.code === 'work') ? 'ok' : null), 30000)
+      check('live: a click on an account puts its code in Claude Code settings, only for you to read, keeps the rest, and the meter follows', Boolean(used) && settingsMode === 0o600 && Boolean(chipWork) && Boolean(meterRead) && JSON.stringify(readJson(settingsFile)?.hooks ?? null) === hadHooks,
+        JSON.stringify({ used, mode: settingsMode.toString(8), chipWork, meterRead, chip: await chip() }))
+      // each account's own numbers, side by side
+      await page.click('#acct-again')
+      const both = await until(async () => { const t = await flat('#acct-list'); return /sam@example\.com.*Session 41% · Week 87%/.test(t) && /Work.*Session 12% · Week 30%/.test(t) ? t : null }, 40000)
+      check("live: the panel shows how much of each account's plan is used", Boolean(both), await flat('#acct-list'))
+      // back to your own sign-in in one click; Remove takes two
+      await page.locator('.acct-pick', { hasText: 'sam@example.com' }).click()
+      const back = await until(() => { const j = readJson(settingsFile); return j && j.env?.CLAUDE_CODE_OAUTH_TOKEN === undefined ? 'ok' : null }, 15000)
+      const chipBack = await until(async () => (/sam/.test(await chip()) ? 'ok' : null), 15000)
+      await page.locator('.acct-row', { hasText: 'Work' }).locator('.acct-x').click()
+      const stillThere = (readJson(listFile)?.list ?? []).length === 1
+      await page.locator('.acct-row', { hasText: 'Work' }).locator('.acct-x').click()
+      const gone = await until(() => ((readJson(listFile)?.list ?? []).length === 0 && storedCode(id) === '' ? 'ok' : null), 15000)
+      check('live: back to your own sign-in in one click, and a saved account is removed in two', Boolean(back) && Boolean(chipBack) && stillThere && Boolean(gone), JSON.stringify({ back, chipBack, stillThere, gone, list: await flat('#acct-list') }))
+      // Sign out asks first, then signs Claude Code out
+      await page.click('#acct-logout')
+      const asked = await page.locator('#acct-sure').isVisible()
+      await page.click('#acct-logout-go')
+      const out = await until(async () => (!fs.existsSync(loginFile) && /Signed out/.test(await chip()) ? 'ok' : null), 20000)
+      check('live: Sign out asks first, then signs Claude Code out, and the top bar says so', asked && Boolean(out) && logged().some(r => r.event === 'auth-logout'), JSON.stringify({ asked, out, chip: await chip() }))
+      fs.writeFileSync(loginFile, JSON.stringify({ email: 'sam@example.com', plan: 'max' }))
+      await page.keyboard.press('Escape').catch(() => {})
     }
 
     // modes: the one picked is the one the turn runs in; left alone, the session keeps its own

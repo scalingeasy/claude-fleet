@@ -113,6 +113,18 @@ For closing the laptop on the go. Pause all, next to the state filters above the
 
 It works through one hook in Claude Code's settings (`~/.claude/settings.json`, `PreToolUse`), added the first time you use it, after Fleet asks: before each step a session runs `~/.claude/fleet/pause.sh`, which returns at once unless `~/.claude/fleet/paused` exists, and otherwise waits until it is gone (12 hours at most), leaving a mark in `~/.claude/fleet/held` named by the session. Sessions already running pick the hook up; one that does not, picks it up when restarted. Slack and alerts → On this computer removes it. So it works for every session, in VS Code and any terminal, not only ones started from Fleet. Not on Windows yet.
 
+## Accounts
+
+The chip at the top, next to the plan meter, says which Claude account sessions use: your Claude Code sign-in (by the start of its email), or a saved account by its name. Click it for the panel.
+
+- **Use an account**: click it in the list. That is all: sessions you start from then on use it, and so do Fleet's own messages (a Claude Code process started in Fleet and idle is closed, so its next message runs under the new account). A session that is already open in VS Code or a terminal may keep its old account until you close it and open it again.
+- **Add account**: Claude Code keeps only one sign-in per computer, so each other account is kept as Claude Code's own long-lived code, from `claude setup-token`. In your browser, sign in to claude.ai with the account to add; click Get a code (Terminal opens, the browser asks you to approve); copy the code Terminal then shows, paste it, name it, Save. The code lasts a year. It needs a Pro, Max, Team or Enterprise plan.
+- **Sign in / Change sign-in**: opens Terminal with `claude auth login`, which signs Claude Code in in your browser. The chip follows by itself.
+- **Sign out**: `claude auth logout`, after Fleet asks. Saved accounts stay.
+- Each account's session and week usage shows under its name, read when the panel opens.
+
+How: a saved account's code is kept in your Mac's Keychain (elsewhere in `~/.claude/fleet/account-codes.json`, which only you can read), never in Fleet's own storage. `~/.claude/fleet/accounts.json` lists the names, with a fingerprint of each code, not the code. Using one writes its code into Claude Code's user settings, `~/.claude/settings.json`, as `env.CLAUDE_CODE_OAUTH_TOKEN`, which is where Claude Code reads it for every session, VS Code's included; Fleet then makes that file readable only by you. Going back to your sign-in takes it out again. Mind that while a saved account is in use its code is in that file in plain text, so don't share or sync the file then. While a saved account is in use, Remote Control and claude.ai connectors don't work (Claude Code's own limit for these codes); MCP servers set up on this computer still do. Chats are files on this computer, so switching accounts never hides one.
+
 ## Keep awake
 
 Slack and alerts → On this computer → Keep the Mac awake while sessions work. Sessions only work while the computer is awake; with this on it does not go to sleep by itself while a session is working (one waiting because you paused does not count), and sleeps as usual once none is. On: the screen can still turn off. On, screen too: it stays on. It runs `caffeinate -i` (with `-d` for the screen) on a Mac, `systemd-inhibit` on Linux, waiting on Fleet's own process so it ends with the app. Closing the lid still puts a Mac on battery to sleep. Not on Windows yet.
@@ -141,6 +153,7 @@ A conversation only draws the messages that are new or changed, so a long one st
 - Reads `~/.claude/sessions/*.json` and the tail of each transcript under `~/.claude/projects/`.
 - Reads and writes `~/.claude/fleet/slack-webhook`, `team-webhook` and `daily.json`, the plugin's own settings files.
 - With Pause all on, adds one `PreToolUse` hook to `~/.claude/settings.json` and writes `~/.claude/fleet/pause.sh`, `paused` and `held/` (see Pause all). With Ask me here on, one `PermissionRequest` hook and `~/.claude/fleet/asks/`.
+- With a saved account in use, `env.CLAUDE_CODE_OAUTH_TOKEN` in `~/.claude/settings.json`, and `~/.claude/fleet/accounts.json` (see Accounts). Runs `claude auth status` to show the sign-in, `claude auth logout` for Sign out, and `security` for the Keychain on a Mac.
 - Runs `ps` (or `tasklist` on Windows), `tail`, `git rev-parse`, `curl` for Slack, `claude -p` over its stream to start a session or send a message to one, `osascript` or `tmux` to type into a terminal session, and `open` for the sign-in window.
 - Card summaries and the brief are one small `claude -p` run each: no tools, no MCP servers, a short system prompt, low effort, nothing saved, no title request (about 1,500 tokens instead of about 25,000). What each used is counted under "Fleet itself" in the usage panel.
 - Plan usage is asked of Claude Code itself: `claude -p` is started, sent the `get_usage` request that its own `/usage` screen is built on, and closed. No prompt is sent, so nothing is spent and nothing is saved, and the app never sees your sign-in. It is read every 3 minutes while a session is working, otherwise every 10.

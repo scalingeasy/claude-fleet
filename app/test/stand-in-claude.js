@@ -46,6 +46,37 @@ if (args.includes('--version')) {
   console.log('9.9.9 (stand-in for tests)')
   process.exit(0)
 }
+// `claude auth status` and `claude auth logout`. The sign-in is a file, stand-in-login.json; like Claude Code, a code
+// in CLAUDE_CODE_OAUTH_TOKEN shows as an oauth_token with no email.
+const loginFile = path.join(root, 'stand-in-login.json')
+if (args[0] === 'auth') {
+  log({ event: `auth-${args[1]}` })
+  if (args[1] === 'status') {
+    let login = null
+    try { login = JSON.parse(fs.readFileSync(loginFile, 'utf8')) } catch { /* signed out */ }
+    const said = process.env.CLAUDE_CODE_OAUTH_TOKEN ? { loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty' }
+      : login ? { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', email: login.email, subscriptionType: login.plan }
+        : { loggedIn: false, authMethod: 'none', apiProvider: 'firstParty' }
+    console.log(JSON.stringify(said, null, 2))
+    process.exit(said.loggedIn ? 0 : 1)
+  }
+  if (args[1] === 'logout') {
+    fs.rmSync(loginFile, { force: true })
+    console.log('Successfully logged out from your Anthropic account.')
+    process.exit(0)
+  }
+  process.exit(1)
+}
+// Which account a run is for, as Claude Code decides it: a code in the user settings comes before one in the
+// environment, unless --setting-sources leaves the user settings out
+const codeInUse = () => {
+  const sources = args.includes('--setting-sources') ? args[args.indexOf('--setting-sources') + 1].split(',') : ['user', 'project', 'local']
+  let fromSettings = ''
+  if (sources.includes('user')) {
+    try { fromSettings = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).env?.CLAUDE_CODE_OAUTH_TOKEN ?? '' } catch { /* none */ }
+  }
+  return fromSettings || process.env.CLAUDE_CODE_OAUTH_TOKEN || ''
+}
 // like Claude Code, a conversation that was never saved cannot be resumed
 if (at >= 0 && !fs.existsSync(file)) {
   process.stderr.write(`No conversation found with session ID: ${id}\n`)
@@ -164,11 +195,17 @@ process.stdin.on('data', chunk => {
       } else if (got.request?.subtype === 'get_usage') {
         // what Claude Code answers for /usage: a plan with its windows. Every settings folder is signed in to the
         // same account, so each gives the same numbers, a moment apart; a folder named "signed-out" has no plan
-        log({ event: 'usage', config: process.env.CLAUDE_CONFIG_DIR ?? '' })
+        // a saved account's code gets that account's own numbers: one whose code ends "work" has used 12% and 30%
+        const code = codeInUse()
+        log({ event: 'usage', config: process.env.CLAUDE_CONFIG_DIR ?? '', code: code.slice(-4) })
         const soon = ms => new Date(Date.now() + ms).toISOString()
         const session = { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 1, total_lines_added: 0, total_lines_removed: 0, model_usage: {} }
         const response = /signed-out$/.test(process.env.CLAUDE_CONFIG_DIR ?? '')
           ? { session, subscription_type: null, rate_limits_available: false, rate_limits: null, behaviors: null }
+          : code ? { session, subscription_type: 'pro', rate_limits_available: true, behaviors: null, rate_limits: {
+            five_hour: { utilization: code.endsWith('work') ? 12 : 66, resets_at: soon(3600000) },
+            seven_day: { utilization: code.endsWith('work') ? 30 : 80, resets_at: soon(2 * 86400000) },
+          } }
           : { session, subscription_type: 'max', rate_limits_available: true, behaviors: null, rate_limits: {
             five_hour: { utilization: 41, utilization_precise: 41.4, resets_at: soon(2 * 3600000) },
             seven_day: { utilization: 87, utilization_precise: 87.2, resets_at: soon(3 * 86400000) },
