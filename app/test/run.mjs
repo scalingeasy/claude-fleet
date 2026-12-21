@@ -1035,8 +1035,17 @@ const live = async () => {
     // Accounts: the chip at the top says which account sessions use. More are added as codes from claude setup-token,
     // kept out of Fleet's own storage (in the Keychain on a Mac, a private file elsewhere), and a click on one puts its
     // code in Claude Code's settings, where every session reads it. On a Mac this needs a Keychain to write to.
-    const keychainHere = process.platform !== 'darwin' || (spawnSync('security', ['add-generic-password', '-U', '-s', 'claude-fleet-probe', '-a', 'probe', '-w', 'x'], { env: { ...process.env, HOME: home }, timeout: 15000 }).status === 0
-      && spawnSync('security', ['delete-generic-password', '-s', 'claude-fleet-probe', '-a', 'probe'], { env: { ...process.env, HOME: home }, timeout: 15000 }).status === 0)
+    // The made-up home has no Keychain: on GitHub's Mac one is made for it, unlocked (never on your own Mac, where
+    // that would change which keychains it uses)
+    const kenv = { env: { ...process.env, HOME: home }, timeout: 15000, encoding: 'utf8' }
+    if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true') {
+      const kc = path.join(home, 'Library', 'Keychains', 'fleet-test.keychain')
+      fs.mkdirSync(path.dirname(kc), { recursive: true })
+      for (const args of [['create-keychain', '-p', 'fleet-test', kc], ['unlock-keychain', '-p', 'fleet-test', kc], ['set-keychain-settings', kc], ['list-keychains', '-d', 'user', '-s', kc], ['default-keychain', '-d', 'user', '-s', kc]]) spawnSync('security', args, kenv)
+    }
+    const probe = process.platform === 'darwin' ? spawnSync('security', ['add-generic-password', '-U', '-s', 'claude-fleet-probe', '-a', 'probe', '-w', 'x'], kenv) : null
+    const keychainHere = process.platform !== 'darwin' || (probe.status === 0 && spawnSync('security', ['delete-generic-password', '-s', 'claude-fleet-probe', '-a', 'probe'], kenv).status === 0)
+    if (!keychainHere) console.log(`SKIP  live: accounts, as there is no Keychain to write to here (${String(probe?.stderr || probe?.error || '').trim().slice(0, 200)})`)
     if (process.platform !== 'win32' && keychainHere) {
       const settingsFile = path.join(home, '.claude', 'settings.json')
       const listFile = path.join(home, '.claude', 'fleet', 'accounts.json')

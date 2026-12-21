@@ -169,7 +169,9 @@ button, textarea { font: inherit; color: inherit; }
 .u-spend .u-bar b { background: color-mix(in srgb, var(--ink) 45%, transparent); }
 .u-foot { margin: 16px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 /* Accounts: which Claude account sessions use, at the top; its panel lists each, and a click on one uses it */
-.acct-btn { gap: 7px; max-width: 200px; padding: 0 12px 0 5px; }
+.acct-btn { gap: 7px; max-width: 170px; padding: 0 12px 0 5px; }
+.source:has(#acct-btn:not([hidden])) #src-tag { display: none; }
+@media (max-width: 1500px) { .acct-btn { max-width: 130px; } }
 .acct-face { flex: none; display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: color-mix(in srgb, var(--work) 24%, transparent); color: var(--ink); font: 700 10.5px/1 var(--font-ui); text-transform: uppercase; }
 .acct-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
 .acct-btn.out .acct-face { background: color-mix(in srgb, var(--hot) 24%, transparent); }
@@ -1767,7 +1769,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.67'
+const APP_VERSION = '0.3.68'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -8917,7 +8919,7 @@ setInterval(() => { if (!document.hidden) drawUsage() }, 30000)
 // Which Claude account sessions use, at the top. Claude Code keeps one sign-in per computer; more accounts are kept
 // as Claude Code's own long-lived codes, and the one picked goes in Claude Code's settings, where every session reads
 // it. A click on an account in the panel uses it.
-const acct = { state: null, at: 0, isAsking: false, isBusy: false, isProbing: false, probedAt: 0, out: '', isBad: false, usage: new Map(), sure: '', sureTimer: 0, watch: 0 }
+const acct = { state: null, at: 0, isAsking: false, asking: null, want: 0, isBusy: false, isProbing: false, probedAt: 0, out: '', isBad: false, usage: new Map(), sure: '', sureTimer: 0, watch: 0 }
 const acctSaved = () => (acct.state?.active.kind === 'saved' ? acct.state.list.find(a => a.id === acct.state.active.id) ?? null : null)
 const acctLabel = () => {
   const st = acct.state
@@ -8933,7 +8935,7 @@ const acctLabel = () => {
 const acctUsageLine = id => {
   const u = acct.usage.get(id)
   if (!u?.isPlan) return ''
-  return u.rows.filter(r => r.key === 'session' || r.key === 'week').map(r => `${r.key === 'session' ? 'Session' : 'Week'} ${r.isFull ? 'full' : `${Math.floor(r.pct)}%`}`).join(' · ')
+  return u.rows.filter(r => r.key === 'session' || r.key === 'week').map(r => `${r.key === 'session' ? 'Session' : 'Week'}\u00a0${r.isFull ? 'full' : `${Math.floor(r.pct)}%`}`).join('\u00a0·\u00a0')
 }
 const drawAcct = () => {
   const btn = $('acct-btn')
@@ -9000,7 +9002,7 @@ const drawAcct = () => {
   $('acct-logout').hidden = !login.isIn || !$('acct-form').hidden || !$('acct-sure').hidden
   $('acct-again').disabled = acct.isAsking || acct.isProbing
   $('acct-again').textContent = acct.isAsking || acct.isProbing ? 'Checking…' : 'Refresh'
-  $('acct-foot').textContent = `Switching applies to sessions started after it and to Fleet's own messages; a session already open in VS Code may keep its account until you reopen it. Saved accounts are codes from Claude Code's setup-token, kept ${st.where === 'keychain' ? "in your Mac's Keychain" : 'in a private file in ~/.claude/fleet'}; the one in use is written into Claude Code's settings file. While a saved account is in use, Remote Control and claude.ai connectors don't work.`
+  $('acct-foot').textContent = `New sessions and Fleet's own messages use the account you pick; a session already open in VS Code may keep its old one until you reopen it. Saved accounts stay ${st.where === 'keychain' ? "in your Mac's Keychain" : 'in a private file in ~/.claude/fleet'}, and the one in use is written into Claude Code's settings. While a saved account is in use, Remote Control and claude.ai connectors don't work.`
 }
 const sayAcct = (text, isBad = false) => {
   acct.out = text
@@ -9008,17 +9010,30 @@ const sayAcct = (text, isBad = false) => {
   drawAcct()
 }
 const refreshAcct = async isForced => {
-  if (!state.ops?.accounts || acct.isAsking) return
-  if (isForced !== true && (rest.isOn || Date.now() - acct.at < 900000)) return
-  acct.isAsking = true
-  if (!$('acct-pop').hidden) drawAcct()
-  try {
-    acct.state = await state.ops.accounts.now()
-    acct.at = Date.now()
-  } catch { /* asked again later */ } finally {
-    acct.isAsking = false
-    drawAcct()
-  }
+  if (!state.ops?.accounts) return
+  if (isForced !== true && acct.at > 0 && (acct.asking || rest.isOn || Date.now() - acct.at < 900000)) return acct.asking ?? undefined
+  acct.want += 1
+  // a read already under way may have begun before a change: it is read again then, and every caller waits for that
+  acct.asking ??= (async () => {
+    // begun on the next tick, so `asking` is set before any of it runs
+    await null
+    acct.isAsking = true
+    try {
+      for (let got = -1; got !== acct.want;) {
+        got = acct.want
+        if (!$('acct-pop').hidden) drawAcct()
+        try {
+          acct.state = await state.ops.accounts.now()
+          acct.at = Date.now()
+        } catch { /* asked again later */ }
+      }
+    } finally {
+      acct.isAsking = false
+      acct.asking = null
+      drawAcct()
+    }
+  })()
+  return acct.asking
 }
 // how much of each account's plan is used, read when the panel opens: one Claude Code at a time
 const probeAcctUsage = async isForced => {
