@@ -1110,6 +1110,29 @@ const live = async () => {
       await page.locator('.acct-row', { hasText: 'Work' }).locator('.acct-x').click()
       const gone = await until(() => ((readJson(listFile)?.list ?? []).length === 0 && storedCode(id) === '' ? 'ok' : null), 15000)
       check('live: back to your own sign-in in one click, and a saved account is removed in two', Boolean(back) && Boolean(chipBack) && stillThere && Boolean(gone), JSON.stringify({ back, chipBack, stillThere, gone, list: await flat('#acct-list') }))
+      // signed in to another account in Terminal: the one before stays in the list, to sign in to again with a click
+      // (its email filled in), or to forget
+      const signInAs = (email, plan) => {
+        fs.writeFileSync(loginFile, JSON.stringify({ email, plan }))
+        fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email } }))
+      }
+      signInAs('alex@example.com', 'pro')
+      await page.click('#acct-again')
+      const both2 = await until(async () => { const t = await flat('#acct-list'); return /alex@example\.com Your sign-in · Pro plan.*In use/.test(t) && /sam@example\.com Signed in here before · Max plan · click to sign in again Sign in/.test(t) ? t : null }, 20000)
+      const chipAlex = /alex/.test(await chip())
+      let asked2 = 'ok'
+      if (process.platform === 'linux') {
+        await page.locator('.acct-pick', { hasText: 'sam@example.com' }).click()
+        asked2 = await until(async () => (/claude auth login --email sam@example\.com/.test(await text('#acct-out')) ? 'ok' : null), 8000)
+      }
+      await page.locator('.acct-row', { hasText: 'sam@example.com' }).locator('.acct-x').click()
+      await page.locator('.acct-row', { hasText: 'sam@example.com' }).locator('.acct-x').click()
+      const forgot = await until(async () => (!/sam@example\.com/.test(await flat('#acct-list')) && !JSON.stringify(readJson(listFile)?.seen ?? []).includes('sam@') ? 'ok' : null), 10000)
+      check('live: another sign-in leaves the account before it in the list, to sign in to again with a click, or forget', Boolean(both2) && chipAlex && Boolean(asked2) && Boolean(forgot),
+        JSON.stringify({ both2: Boolean(both2), chipAlex, asked2, forgot, list: await flat('#acct-list'), out: await text('#acct-out') }))
+      signInAs('sam@example.com', 'max')
+      await page.click('#acct-again')
+      await until(async () => (/sam/.test(await chip()) ? 'ok' : null), 20000)
       // Sign out asks first, then signs Claude Code out
       await page.click('#acct-logout')
       const asked = await page.locator('#acct-sure').isVisible()

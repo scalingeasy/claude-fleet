@@ -1780,7 +1780,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.69'
+const APP_VERSION = '0.3.70'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3370,11 +3370,13 @@ exit 0
     await run('chmod', ['+x', shim])
     return `export BROWSER=${shQuote(shim)}\n`
   }
-  const signIn = async pick => {
+  // signing in as an account named by its email fills the email in on the sign-in page
+  const signIn = async (pick, email = '') => {
     if (platform !== 'darwin') return false
     const path = `${fleetDir}${sep}sign-in.command`
+    const as = /^[^\s'"]+@[^\s'"]+$/.test(email) ? email : ''
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\n${await browserLine(pick)}echo "Signing in to Claude Code for Claude Fleet."\n${shQuote(await claudePath())} auth login\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\n${await browserLine(pick)}echo "Signing in to Claude Code for Claude Fleet${as ? `, as ${as}` : ''}."\n${shQuote(await claudePath())} auth login${as ? ` --email ${shQuote(as)}` : ''}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) !== null
   }
@@ -3392,13 +3394,25 @@ exit 0
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
     return [...new Uint8Array(bytes)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('')
   }
-  const readAccounts = async () => {
+  // accounts.json: the saved accounts, and each account Claude Code has been signed in to here (its email and plan)
+  const readBook = async () => {
     try {
       const had = JSON.parse(await desktop.fs.readFile(accountsPath, 'utf8'))
-      return (Array.isArray(had?.list) ? had.list : []).filter(a => typeof a?.id === 'string' && typeof a?.fp === 'string' && typeof a?.name === 'string')
-    } catch { return [] }
+      return {
+        list: (Array.isArray(had?.list) ? had.list : []).filter(a => typeof a?.id === 'string' && typeof a?.fp === 'string' && typeof a?.name === 'string'),
+        seen: (Array.isArray(had?.seen) ? had.seen : []).filter(a => typeof a?.email === 'string' && a.email.includes('@')),
+      }
+    } catch { return { list: [], seen: [] } }
   }
-  const writeAccounts = list => writePrivate('accounts.json', `${JSON.stringify({ list }, null, 2)}\n`)
+  const writeBook = book => writePrivate('accounts.json', `${JSON.stringify({ list: book.list, seen: book.seen }, null, 2)}\n`)
+  const readAccounts = async () => (await readBook()).list
+  const writeAccounts = async list => writeBook({ ...(await readBook()), list })
+  const forgetAccount = async email => {
+    const book = await readBook()
+    book.seen = book.seen.filter(a => a.email.toLowerCase() !== String(email).toLowerCase())
+    await writeBook(book)
+    return { ok: true, text: '' }
+  }
   const readCodes = async () => { try { return JSON.parse(await readText('account-codes.json')) ?? {} } catch { return {} } }
   // the login keychain, named, so the codes go there whatever keychain is set as the default; a minute for each
   // step, in case macOS asks for your password first
@@ -3477,14 +3491,25 @@ exit 0
     }
   }
   const accountsNow = async () => {
-    const list = await readAccounts()
+    const book = await readBook()
+    const { list } = book
     const { had, code } = await codeInSettings()
     const fp = code ? await fingerprint(code) : ''
     const saved = fp ? list.find(a => a.fp === fp) : null
+    const login = await loginInfo()
+    // the account signed in now is remembered, first, so one that another sign-in replaces stays in the list
+    if (login.isIn && login.email) {
+      const at = book.seen.findIndex(a => a.email.toLowerCase() === login.email.toLowerCase())
+      if (at !== 0 || book.seen[0].plan !== login.plan) {
+        book.seen = [{ email: login.email, plan: login.plan, at: Date.now() }, ...book.seen.filter((_, i) => i !== at)].slice(0, 12)
+        await writeBook(book)
+      }
+    }
     return {
       list: list.map(({ id, name, at }) => ({ id, name, at })),
+      seen: book.seen.map(({ email, plan }) => ({ email, plan: typeof plan === 'string' ? plan : '' })),
       active: saved ? { kind: 'saved', id: saved.id } : code ? { kind: 'other', id: '' } : { kind: 'login', id: '' },
-      login: await loginInfo(),
+      login,
       // an API key in the settings comes before any account
       isKeyFirst: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'].some(k => typeof had.env?.[k] === 'string' && had.env[k].trim() !== '') || typeof had.apiKeyHelper === 'string',
       where: isKeychain ? 'keychain' : 'file',
@@ -4150,7 +4175,7 @@ exit 0
     return lines
   }
   return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
-    accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere } } }
+    accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount } } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -9008,7 +9033,7 @@ const drawAcct = () => {
   pop.style.top = `${Math.round(box.bottom + 8)}px`
   pop.style.right = `${Math.max(12, Math.round(innerWidth - box.right))}px`
   const st = acct.state
-  const row = ({ id, isOn, title, sub, canUse, canRemove = false }) => {
+  const row = ({ id, isOn, title, sub, canUse, canRemove = false, useWord = 'Use', removeWord = 'Remove' }) => {
     const wrap = el('div', `acct-row${isOn ? ' on' : ''}`)
     const pick = el('button', 'acct-pick')
     pick.type = 'button'
@@ -9018,15 +9043,15 @@ const drawAcct = () => {
     pick.disabled = !isOn && (acct.isBusy || !canUse)
     const main = el('span', 'acct-main')
     main.append(el('span', 'acct-title', title), el('span', 'acct-sub', sub))
-    pick.append(el('span', 'acct-dot'), main, el('span', isOn ? 'acct-on' : 'acct-use', isOn ? 'In use' : canUse ? 'Use' : ''))
+    pick.append(el('span', 'acct-dot'), main, el('span', isOn ? 'acct-on' : 'acct-use', isOn ? 'In use' : canUse ? useWord : ''))
     wrap.append(pick)
     if (canRemove) {
       const isSure = acct.sure === id
-      const x = el('button', `acct-x${isSure ? ' sure' : ''}`, isSure ? 'Remove?' : '×')
+      const x = el('button', `acct-x${isSure ? ' sure' : ''}`, isSure ? `${removeWord}?` : '×')
       x.type = 'button'
       x.dataset.remove = id
       x.disabled = acct.isBusy
-      x.title = isSure ? `Click again to remove ${title}` : `Remove ${title}`
+      x.title = isSure ? `Click again to ${removeWord.toLowerCase()} ${title}` : `${removeWord} ${title}`
       x.setAttribute('aria-label', x.title)
       wrap.append(x)
     }
@@ -9040,12 +9065,19 @@ const drawAcct = () => {
   })]
   if (st.active.kind === 'other') rows.push(row({ id: '-', isOn: true, canUse: false, title: "A code in Claude Code's settings", sub: 'Not one saved here' }))
   for (const a of st.list) rows.push(row({ id: a.id, isOn: st.active.kind === 'saved' && st.active.id === a.id, canUse: true, canRemove: true, title: a.name, sub: ['Saved account', acctUsageLine(a.id)].filter(Boolean).join(' · ') }))
+  // accounts Claude Code was signed in to before, here: a click signs in to one again, in the browser picked
+  const named = new Set([login.isIn ? login.email.toLowerCase() : '', ...st.list.map(a => a.name.toLowerCase())])
+  for (const a of st.seen ?? []) {
+    if (named.has(a.email.toLowerCase())) continue
+    rows.push(row({ id: `seen:${a.email}`, isOn: false, canUse: true, canRemove: true, useWord: 'Sign in', removeWord: 'Forget', title: a.email,
+      sub: ['Signed in here before', PLAN_NAMES[a.plan] ?? '', 'click to sign in again'].filter(Boolean).join(' · ') }))
+  }
   $('acct-list').replaceChildren(...rows)
   const out = acct.out || (st.isKeyFirst ? "Claude Code's settings set an API key, which comes before any account here." : '')
   $('acct-out').textContent = out
   $('acct-out').classList.toggle('bad', acct.isBad || (!acct.out && st.isKeyFirst))
   $('acct-login').textContent = login.isIn ? 'Change sign-in' : 'Sign in'
-  $('acct-login').title = login.isIn ? 'Sign Claude Code in again, with this account or another' : 'Sign Claude Code in, in your browser'
+  $('acct-login').title = login.isIn ? 'Sign Claude Code in to another account. The one signed in now stays in this list.' : 'Sign Claude Code in, in your browser'
   $('acct-logout').hidden = !login.isIn || !$('acct-form').hidden || !$('acct-sure').hidden
   const browsers = acct.browsers ?? []
   const browser = acctBrowser()
@@ -9155,6 +9187,14 @@ const removeAcct = async id => {
   clearTimeout(acct.sureTimer)
   acct.sure = ''
   acct.isBusy = true
+  if (id.startsWith('seen:')) {
+    drawAcct()
+    await state.ops.accounts.forget(id.slice(5)).catch(() => {})
+    acct.isBusy = false
+    await refreshAcct(true)
+    sayAcct('')
+    return
+  }
   const wasOn = acct.state?.active.kind === 'saved' && acct.state.active.id === id
   drawAcct()
   const done = await state.ops.accounts.remove(id).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
@@ -9213,7 +9253,9 @@ $('acct-list').addEventListener('click', e => {
     return
   }
   const pick = e.target.closest('.acct-pick')
-  if (pick && !pick.disabled && pick.getAttribute('aria-checked') !== 'true' && pick.dataset.acct !== '-') useAcct(pick.dataset.acct)
+  if (!pick || pick.disabled || pick.getAttribute('aria-checked') === 'true' || pick.dataset.acct === '-') return
+  if (pick.dataset.acct.startsWith('seen:')) signInAs(pick.dataset.acct.slice(5))
+  else useAcct(pick.dataset.acct)
 })
 $('acct-add').addEventListener('click', () => {
   $('acct-actions').hidden = true
@@ -9262,15 +9304,18 @@ $('acct-form').addEventListener('submit', async e => {
   sayAcct(done.text)
   probeAcctUsage(true)
 })
-$('acct-login').addEventListener('click', async () => {
+// Claude Code signs in to one account at a time: this replaces the one signed in now, which stays in the list
+const signInAs = async (email = '') => {
   const pick = acctBrowser()
-  const opened = await state.ops?.signIn(pick).catch(() => false)
+  const opened = await state.ops?.signIn(pick, email).catch(() => false)
   if (!opened) {
-    try { await navigator.clipboard.writeText('claude auth login') } catch { /* said instead */ }
-    sayAcct('Run "claude auth login" in a terminal: the command is copied. This updates by itself once you are signed in.')
-  } else sayAcct(`Finish signing in in ${BROWSER_NAMES[pick]}. This updates by itself.${otherBrowser(BROWSER_NAMES[pick])}`)
+    const command = `claude auth login${email ? ` --email ${email}` : ''}`
+    try { await navigator.clipboard.writeText(command) } catch { /* said instead */ }
+    sayAcct(`Run "${command}" in a terminal: the command is copied. This updates by itself once you are signed in.`)
+  } else sayAcct(`Finish signing in${email ? ` as ${email}` : ''} in ${BROWSER_NAMES[pick]}. This updates by itself.${otherBrowser(BROWSER_NAMES[pick])}`)
   watchSignIn()
-})
+}
+$('acct-login').addEventListener('click', () => signInAs(''))
 $('acct-logout').addEventListener('click', () => {
   const saved = acctSaved()
   $('acct-sure-text').textContent = saved
