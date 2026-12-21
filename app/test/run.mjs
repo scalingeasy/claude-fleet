@@ -1035,17 +1035,22 @@ const live = async () => {
     // Accounts: the chip at the top says which account sessions use. More are added as codes from claude setup-token,
     // kept out of Fleet's own storage (in the Keychain on a Mac, a private file elsewhere), and a click on one puts its
     // code in Claude Code's settings, where every session reads it. On a Mac this needs a Keychain to write to.
-    // The made-up home has no Keychain: on GitHub's Mac one is made for it, unlocked (never on your own Mac, where
-    // that would change which keychains it uses)
-    const kenv = { env: { ...process.env, HOME: home }, timeout: 15000, encoding: 'utf8' }
+    // Fleet keeps the codes in the login keychain of the home it runs in. The made-up home has none: on GitHub's Mac
+    // one is made for it, unlocked, and taken away after (never on your own Mac)
+    const kenv = { env: { ...process.env, HOME: home }, timeout: 20000, encoding: 'utf8' }
+    const madeKeychain = []
     if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true') {
-      const kc = path.join(home, 'Library', 'Keychains', 'fleet-test.keychain')
+      const kc = path.join(home, 'Library', 'Keychains', 'login.keychain')
       fs.mkdirSync(path.dirname(kc), { recursive: true })
-      for (const args of [['create-keychain', '-p', 'fleet-test', kc], ['unlock-keychain', '-p', 'fleet-test', kc], ['set-keychain-settings', kc], ['list-keychains', '-d', 'user', '-s', kc], ['default-keychain', '-d', 'user', '-s', kc]]) spawnSync('security', args, kenv)
+      for (const args of [['create-keychain', '-p', 'fleet-test', kc], ['unlock-keychain', '-p', 'fleet-test', kc], ['set-keychain-settings', kc]]) {
+        const got = spawnSync('security', args, kenv)
+        madeKeychain.push(`${args[0]}: ${got.status ?? got.error} ${String(got.stderr ?? '').trim().slice(0, 80)}`)
+      }
     }
-    const probe = process.platform === 'darwin' ? spawnSync('security', ['add-generic-password', '-U', '-s', 'claude-fleet-probe', '-a', 'probe', '-w', 'x'], kenv) : null
-    const keychainHere = process.platform !== 'darwin' || (probe.status === 0 && spawnSync('security', ['delete-generic-password', '-s', 'claude-fleet-probe', '-a', 'probe'], kenv).status === 0)
-    if (!keychainHere) console.log(`SKIP  live: accounts, as there is no Keychain to write to here (${String(probe?.stderr || probe?.error || '').trim().slice(0, 200)})`)
+    const kcFile = ['login.keychain-db', 'login.keychain'].map(n => path.join(home, 'Library', 'Keychains', n)).filter(f => fs.existsSync(f)).slice(0, 1)
+    const probe = process.platform === 'darwin' ? spawnSync('security', ['add-generic-password', '-U', '-s', 'claude-fleet-probe', '-a', 'probe', '-w', 'x', ...kcFile], kenv) : null
+    const keychainHere = process.platform !== 'darwin' || (probe.status === 0 && spawnSync('security', ['delete-generic-password', '-s', 'claude-fleet-probe', '-a', 'probe', ...kcFile], kenv).status === 0)
+    if (!keychainHere) console.log(`SKIP  live: accounts, as there is no Keychain to write to here (${String(probe?.stderr || probe?.error || '').trim().slice(0, 200)}; ${madeKeychain.join('; ')}; ${kcFile.join('') || 'no login keychain'})`)
     if (process.platform !== 'win32' && keychainHere) {
       const settingsFile = path.join(home, '.claude', 'settings.json')
       const listFile = path.join(home, '.claude', 'fleet', 'accounts.json')
@@ -1054,13 +1059,16 @@ const live = async () => {
       const chip = () => page.evaluate(() => { const b = document.getElementById('acct-btn'); return b && !b.hidden ? b.textContent : '' })
       const flat = async sel => (await text(sel)).replace(/\s+/g, ' ')
       const storedCode = id => (process.platform === 'darwin'
-        ? (spawnSync('security', ['find-generic-password', '-s', 'claude-fleet-accounts', '-a', id, '-w'], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 15000 }).stdout ?? '').trim()
+        ? (spawnSync('security', ['find-generic-password', '-s', 'claude-fleet-accounts', '-a', id, '-w', ...kcFile], kenv).stdout ?? '').trim()
         : readJson(codesFile)?.[id] ?? '')
       await page.keyboard.press('Escape').catch(() => {})
       const signedIn = await until(async () => (/sam/.test(await chip()) ? 'ok' : null), 40000)
       await page.click('#acct-btn')
       const listed = await until(async () => { const t = await flat('#acct-list'); return /sam@example\.com/.test(t) && /In use/.test(t) && /Max plan/.test(t) ? t : null }, 15000)
-      check('live: the top bar says which account sessions use, and its panel lists your sign-in as in use', Boolean(signedIn) && Boolean(listed), JSON.stringify({ chip: await chip(), list: await flat('#acct-list') }))
+      // on a Mac, signing in opens Safari unless you pick another browser; elsewhere there is no choice to make
+      const picker = await page.evaluate(() => ({ shown: !document.getElementById('acct-browser-row').hidden, on: document.querySelector('#acct-browser [aria-checked="true"]')?.dataset.browserPick ?? '' }))
+      const pickerOk = process.platform === 'darwin' ? picker.shown && picker.on === 'safari' : !picker.shown
+      check('live: the top bar says which account sessions use, and its panel lists your sign-in as in use', Boolean(signedIn) && Boolean(listed) && pickerOk, JSON.stringify({ chip: await chip(), list: await flat('#acct-list'), picker }))
       // an API key is refused; a code is taken whole, even with the line breaks a terminal puts in it
       const code = `sk-ant-oat01-${'Ab3_9xYz-'.repeat(10)}work`
       await page.click('#acct-add')
@@ -1111,6 +1119,7 @@ const live = async () => {
       fs.writeFileSync(loginFile, JSON.stringify({ email: 'sam@example.com', plan: 'max' }))
       await page.keyboard.press('Escape').catch(() => {})
     }
+    if (madeKeychain.length > 0 && kcFile.length > 0) spawnSync('security', ['delete-keychain', kcFile[0]], kenv)
 
     // modes: the one picked is the one the turn runs in; left alone, the session keeps its own
     await pick('Tidy the till code')
