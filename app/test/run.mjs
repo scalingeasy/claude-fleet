@@ -251,7 +251,8 @@ const sample = async () => {
   await until(async () => ((await page.evaluate(() => document.getElementById('sheet').hidden)) ? 'gone' : null), 15000)
   await sleep(400)
   const line = await page.evaluate(() => { const bg = document.querySelector('.cardwrap .card-bg:not([hidden])'); const time = bg.querySelector('.card-bg-time').getBoundingClientRect(); const card = bg.closest('.card').getBoundingClientRect(); return { text: bg.querySelector('.card-bg-text').textContent, time: bg.querySelector('.card-bg-time').textContent, isInside: time.right <= card.right && time.width > 0 } })
-  check('sample: a card names what runs first and keeps the time in view', line.text === 'Agent: Review every place totals are rounded' && line.time === '3m · +1' && line.isInside, JSON.stringify(line))
+  // the step in hand comes first (its command), before the agent left working in the background
+  check('sample: a card names what runs first and keeps the time in view', line.text === 'Run the cart and tax test suites' && /^\d+s · \+1$/.test(line.time) && line.isInside, JSON.stringify(line))
 
   // cards go by state: what needs you, then what is working, then what is done; the list beside them the same
   const statesNow = () => page.evaluate(() => [...document.querySelectorAll('.cardwrap')].sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(w => w.className.match(/\b(warn|work|done)\b/)?.[0]))
