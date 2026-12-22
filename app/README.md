@@ -51,7 +51,8 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Brief (`/fleet brief`) | Yes, under Brief; one button posts it to Slack |
 | Slack alerts: set, test, turn off | Yes, under Slack and alerts |
 | Daily update: time, zone, team channel | Yes, as settings; the plugin does the sending |
-| Quiet warning after 20 minutes | Yes, on the card |
+| Quiet warning after 20 minutes | Yes, on the card; while a command or hook is still running it says running instead, and the alert names it |
+| What each session is running | Yes, on its card (the step in hand first, the rest on hover) and in its conversation: the command it waits on, a hook running now (such as checks when a turn ends; found as a shell Claude Code starts, or a script in a hooks folder), an agent, and work going on in the background, including a long command that Claude Code moved there when it ran past its time limit, until Claude Code says it ended |
 | Toast when a session finishes or needs you | Yes, as desktop notifications |
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |

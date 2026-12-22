@@ -1780,7 +1780,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.70'
+const APP_VERSION = '0.3.71'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1928,7 +1928,7 @@ const backgroundOf = turns => {
         const isShell = b.name === 'Bash'
         // a command Claude is waiting on is kept too: its description names the command found running
         if (input.run_in_background === true || isAgent || isShell) {
-          tasks.set(b.id, { kind: isAgent ? 'agent' : 'command', what: oneLine(input.description || (isAgent ? input.prompt : '') || (isShell ? '' : b.name) || '', 120), command: typeof input.command === 'string' ? flatLine(input.command, 600) : '', at: Date.parse(row.timestamp) || 0, isBackground: input.run_in_background === true, isDone: false })
+          tasks.set(b.id, { kind: isAgent ? 'agent' : 'command', what: oneLine(input.description || (isAgent ? input.prompt : '') || (isShell ? '' : b.name) || '', 120), command: typeof input.command === 'string' ? flatLine(input.command, 600) : '', at: Date.parse(row.timestamp) || 0, isBackground: input.run_in_background === true, isMoved: false, isDone: false })
         }
         if (/^(KillShell|KillBash|TaskStop)$/.test(b.name ?? '')) finish(String(input.shell_id ?? input.bash_id ?? input.task_id ?? input.id ?? ''), '')
       }
@@ -1937,6 +1937,12 @@ const backgroundOf = turns => {
         if (b?.type !== 'tool_result') continue
         const task = tasks.get(b.tool_use_id)
         if (!task) continue
+        // A command that ran past its time limit is moved to the background, as its result says, and runs on
+        // there until Claude Code's notice that it ended. Long checks, such as a project's gates, often do.
+        if (!task.isBackground && task.kind === 'command' && b.is_error !== true && /\bmoved to the background\b/i.test(textOfResult(b))) {
+          task.isBackground = true
+          task.isMoved = true
+        }
         // an agent Claude waits on is done when its answer comes back; one in the background names itself here
         if (!task.isBackground || b.is_error === true) { task.isDone = true; continue }
         const id = String(row.toolUseResult?.backgroundTaskId ?? row.toolUseResult?.agentId ?? row.toolUseResult?.taskId ?? /\b(?:with ID|ID|agentId|task id)\s*[:=]?\s*\(?\s*([A-Za-z0-9_-]{4,})/i.exec(textOfResult(b))?.[1] ?? '')
@@ -1948,7 +1954,7 @@ const backgroundOf = turns => {
       }
     }
   }
-  return [...tasks.values()].filter(t => !t.isDone).slice(-6).map(({ kind, what, command, at, isBackground }) => ({ kind, what, command, at, isBackground }))
+  return [...tasks.values()].filter(t => !t.isDone).slice(-6).map(({ kind, what, command, at, isBackground, isMoved }) => ({ kind, what, command, at, isBackground, isMoved }))
 }
 
 // How much of the plan is used, from the answer Claude Code gives to the request its own /usage screen is built on.
@@ -2280,24 +2286,51 @@ const makeLive = async desktop => {
     const [days, rest] = etime.includes('-') ? etime.split('-') : ['0', etime]
     return rest.split(':').map(Number).reduce((total, n) => total * 60 + n, 0) + Number(days) * 86400
   }
-  // The commands running under a session's process: the shells Claude Code starts for its Bash tool, read for the
-  // command itself, with how long each has run. Anything else under it (MCP servers, helpers) is left out.
+  // The commands running under a session's process, with how long each has run: the shells Claude Code starts for
+  // its Bash tool, read for the command itself, and its hooks, such as checks it runs when a turn ends. Anything
+  // else under it (MCP servers, helpers) is left out, and so are Fleet's own hooks.
+  const SHELLS = /^(\S*\/)?-?(sh|bash|zsh|dash|ksh|fish)$/
+  // Claude Code wraps the command in set-up steps of its own: the command is the eval just before it notes the
+  // folder it ended in (the last eval, if that note is missing)
+  const toolCommand = args => {
+    const evals = [...args.matchAll(/\beval '((?:[^']|'"'"'|'\\'')*)'/g)]
+    const hit = evals.find(m => /^\s*(&&|;)\s*pwd\b/.test(args.slice(m.index + m[0].length))) ?? evals.pop()
+    return flatLine((hit?.[1] ?? '').replace(/'"'"'|'\\''/g, "'"), 400)
+  }
+  const homeShort = text => (home ? text.split(home).join('~') : text)
   const commandsUnder = async pid => {
     if (isWin || !pid) return []
     const map = await parentsOf()
     const kids = family.kids
+    const own = map.get(pid)?.secs ?? 0
     const found = []
     const queue = [[pid, 0]]
     while (queue.length > 0) {
       const [at, depth] = queue.shift()
       for (const child of kids.get(at) ?? []) {
         const info = map.get(child)
-        const cmd = /shell-snapshots/.test(info.args) ? /\beval '((?:[^']|'"'"'|'\\'')*)'/.exec(info.args)?.[1] : null
-        if (cmd) found.push({ cmd: flatLine(cmd.replace(/'"'"'|'\\''/g, "'"), 400), secs: info.secs })
-        else if (depth < 4) queue.push([child, depth + 1])
+        // its Bash tool's shell; the command may not be readable from it, and is then matched by its record
+        if (/shell-snapshots/.test(info.args)) {
+          found.push({ cmd: toolCommand(info.args), secs: info.secs, kind: 'tool' })
+          continue
+        }
+        // A shell Claude Code starts itself, or a script in a hooks folder: a hook. One over in a moment is not shown,
+        // nor a shell that started with the session and runs on, which is a server rather than a hook.
+        const given = SHELLS.test(info.args.split(' ')[0]) ? /\s-[a-z]*c[a-z]*\s+(\S[\s\S]*)$/.exec(info.args)?.[1] ?? '' : ''
+        const isHookPath = /\/hooks\//.test(info.args)
+        if (depth === 0 && (given || isHookPath)) {
+          const isServer = !isHookPath && own > 0 && own - info.secs < 60
+          if (info.secs >= 3 && !isServer && !info.args.includes(fleetDir)) {
+            const isTool = /\beval '/.test(given)
+            const words = isTool ? toolCommand(given) : given || info.args.replace(/^\S*\/?(sh|bash|zsh|dash|node|python3?|ruby|perl|bun|deno)\s+/, '')
+            found.push({ cmd: flatLine(homeShort(words), 400), secs: info.secs, kind: isTool ? 'tool' : 'hook' })
+          }
+          continue
+        }
+        if (depth < 4) queue.push([child, depth + 1])
       }
     }
-    return found.sort((x, y) => y.secs - x.secs).slice(0, 5)
+    return found.sort((x, y) => y.secs - x.secs).slice(0, 6)
   }
   // The app a terminal session's window belongs to: the nearest known app among its parents.
   const TERM_APPS = [[/\btmux\b/, 'tmux'], [/Terminal\.app/, 'Terminal'], [/iTerm/, 'iTerm'], [/Visual Studio Code|Code Helper|\.vscode|vscode-server/i, 'VS Code'], [/Cursor/, 'Cursor'], [/Windsurf/, 'Windsurf'], [/Warp\.app|\/warp\b/i, 'Warp'], [/Ghostty/i, 'Ghostty'], [/kitty/i, 'kitty'], [/Alacritty/i, 'Alacritty'], [/WezTerm|wezterm/, 'WezTerm'], [/Hyper\.app/, 'Hyper'], [/Tabby/, 'Tabby'], [/JetBrains|IntelliJ|PyCharm|WebStorm|GoLand|RubyMine|PhpStorm|Rider|CLion|DataGrip|Android Studio/, 'JetBrains'], [/Zed\.app/, 'Zed']]
@@ -4360,6 +4393,14 @@ const scopeNow = () => {
 const setScope = name => {
   state.scope = name
   try { localStorage.setItem('fleet-scope', name) } catch { /* not kept */ }
+  const open = state.open ? state.sessions.find(s => s.id === state.open) : null
+  if (open && name !== '' && open.project !== name) {
+    const next = shown()[0] ?? [...scoped(state.sessions)].sort((x, y) => y.since - x.since)[0]
+    if (next) {
+      openSheet(next.id)
+      return
+    }
+  }
   render()
 }
 const scoped = list => (scopeNow() === '' ? list : list.filter(s => s.project === state.scope))
@@ -5671,8 +5712,12 @@ const morph = (card, isOpening) => {
     duration: isOpening ? 640 : 360, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: isOpening ? 'none' : 'forwards',
   }).finished
 }
+let openAfterClose = ''
 const openSheet = id => {
-  if (isClosing) return
+  if (isClosing) {
+    openAfterClose = id
+    return
+  }
   if (hidden.delete(id)) saveHidden()
   if (state.tool) closeTool()
   const wasOpen = state.open !== ''
@@ -5694,12 +5739,18 @@ const closeSheet = async () => {
   isClosing = true
   const id = state.open
   $('mid').classList.remove('open')
-  await morph(cols.get(id)?.card, false).catch(() => {})
+  await Promise.race([morph(cols.get(id)?.card, false).catch(() => {}), new Promise(resolve => setTimeout(resolve, 900))])
   sheet.hidden = true
   sheet.getAnimations().forEach(a => a.cancel())
   state.open = ''
   isClosing = false
   syncFlow()
+  const next = openAfterClose
+  openAfterClose = ''
+  if (next && next !== id) {
+    openSheet(next)
+    return
+  }
   cols.get(id)?.card.focus({ preventScroll: true })
 }
 $('sheet-close').addEventListener('click', closeSheet)
@@ -5714,21 +5765,32 @@ const sameCommand = (running, recorded) => {
   const n = Math.min(a.length, b.length, 80)
   return n > 0 && a.slice(0, n) === b.slice(0, n) && (n >= 12 || a === b)
 }
+// What runs is listed by what it is to the turn: the step Claude waits on, or a hook, first; then a command that ran
+// past its time limit and carries on in the background, such as a project's gates; then work Claude left running
+// there on purpose, such as a dev server. The longest running of each first.
 const workOf = s => {
   if (!s || s.app === 'not running now' || /^ended mid-task/.test(s.app ?? '')) return []
   const now = Date.now()
   const cmds = [...(s.running ?? [])]
+  const take = at => (at >= 0 ? cmds.splice(at, 1)[0] : null)
   const items = []
   for (const t of s.background ?? []) {
-    const at = t.command ? cmds.findIndex(c => sameCommand(c.cmd, t.command)) : -1
-    const proc = at >= 0 ? cmds.splice(at, 1)[0] : null
+    let proc = t.command ? take(cmds.findIndex(c => c.cmd !== '' && sameCommand(c.cmd, t.command))) : null
+    // a command Claude waits on whose words could not be read from its shell: the shell Claude Code runs it in
+    if (!proc && t.kind === 'command' && !t.isBackground) proc = take(cmds.findIndex(c => c.kind === 'tool' && c.cmd === ''))
     // a command Claude is waiting on counts only while it is really running
     if (t.kind === 'command' && !t.isBackground && !proc) continue
-    items.push({ kind: t.kind, title: t.what || t.command || 'a task', detail: t.what ? t.command : '', isCode: !t.what, since: proc ? now - proc.secs * 1000 : t.at || now, isBg: t.isBackground })
+    items.push({ kind: t.kind, title: t.what || t.command || 'a task', detail: t.what ? t.command : '', isCode: !t.what, since: proc ? now - proc.secs * 1000 : t.at || now, isBg: t.isBackground, rank: !t.isBackground ? 0 : t.isMoved ? 1 : 2 })
   }
-  for (const c of cmds) items.push({ kind: 'command', title: c.cmd, detail: '', isCode: true, since: now - c.secs * 1000, isBg: false })
-  return items.sort((x, y) => Number(y.isBg) - Number(x.isBg) || x.since - y.since)
+  for (const c of cmds) {
+    if (c.cmd === '') continue
+    items.push({ kind: c.kind === 'hook' ? 'hook' : 'command', title: c.cmd, detail: '', isCode: true, since: now - c.secs * 1000, isBg: false, rank: 0 })
+  }
+  return items.sort((x, y) => x.rank - y.rank || x.since - y.since)
 }
+const workName = w => `${w.kind === 'agent' ? 'Agent: ' : w.kind === 'hook' ? 'Hook: ' : ''}${w.title}`
+// the step or check a working session is on, while it runs: what is said of it in place of "quiet"
+const workInHand = s => workOf(s).find(w => w.rank < 2) ?? null
 // The strip in the conversation view. It is rebuilt only when what runs changes, so the dot keeps its beat; the
 // times are filled in on every look.
 let runKey = ''
@@ -5744,7 +5806,7 @@ const drawRunning = work => {
     for (const w of work) {
       const item = el('div', 'run-item')
       const what = el('span', 'run-what')
-      if (w.kind === 'agent') what.append(el('span', 'run-tag', 'Agent'))
+      if (w.kind === 'agent' || w.kind === 'hook') what.append(el('span', 'run-tag', w.kind === 'agent' ? 'Agent' : 'Hook'))
       what.append(el('span', `run-title${w.isCode ? ' code' : ''}`, w.title))
       what.title = w.title
       item.append(what, el('span', 'run-time'))
@@ -5822,8 +5884,8 @@ const howLine = (d, entries, n) => {
 // What a working session is doing this moment, for the line beside the dots.
 const liveWords = s => {
   if (s.tone === 'shell') return 'Running your command'
-  const front = workOf(s).find(w => !w.isBg && w.kind === 'command')
-  return s.step || (front ? `Running: ${oneLine(front.title, 90)}` : '') || 'Thinking'
+  const front = workOf(s).find(w => !w.isBg && w.kind !== 'agent')
+  return s.step || (front ? `Running${front.kind === 'hook' ? ' a hook' : ''}: ${oneLine(front.title, 90)}` : '') || 'Thinking'
 }
 const liveTime = (s, now) => (s.stepAt > 0 && now - s.stepAt >= 3000 ? ago(now - s.stepAt) : '')
 const drawLive = (s, now) => {
@@ -6269,7 +6331,8 @@ const setHero = (s, now) => {
   $('hero-who').className = `hero-who ${look.cls}`
   $('hero-proj').textContent = s.project
   $('hero-state').textContent = look.label
-  $('hero-since').textContent = s.quietMs > 0 ? `and quiet for ${ago(s.quietMs)}` : `for ${ago(now - s.since)}`
+  const inHand = s.quietMs > 0 ? workInHand(s) : null
+  $('hero-since').textContent = inHand ? `on ${oneLine(workName(inHand), 60)} for ${ago(now - inHand.since)}` : s.quietMs > 0 ? `and quiet for ${ago(s.quietMs)}` : `for ${ago(now - s.since)}`
   // the same name the card and the list give it
   const title = nameOf(s) || 'No title yet'
   const last = (s.tone === 'attention' ? '' : summaries.get(s.id)?.done) || s.last || 'Nothing written yet.'
@@ -6458,7 +6521,7 @@ const renderNow = () => {
   const isMoved = order !== lastOrder && lastOrder !== ''
   const before = isMoved && !still.matches ? new Map([...cols].map(([id, c]) => [id, c.wrap.getBoundingClientRect().left])) : null
   lastOrder = order
-  sessions.forEach((s, i) => {
+  const drawCard = (s, i) => {
     const c = cols.get(s.id) ?? makeCol(s, isMoved ? 0 : i)
     const isle = isles.get(s.id) ?? makeIsle(s)
     cols.set(s.id, c)
@@ -6473,7 +6536,9 @@ const renderNow = () => {
     c.name.textContent = nameOf(s)
     c.key.textContent = i < 9 ? String(i + 1) : ''
     c.stateWord.textContent = heldAt ? 'paused' : look.label
-    c.since.textContent = heldAt ? `paused ${ago(now - heldAt)}` : isBusy && state.pause.isOn ? 'pausing after this step' : s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
+    // long with nothing written: still running a command or check, or quiet
+    const inHand = s.quietMs > 0 ? workInHand(s) : null
+    c.since.textContent = heldAt ? `paused ${ago(now - heldAt)}` : isBusy && state.pause.isOn ? 'pausing after this step' : inHand ? `running ${ago(now - inHand.since)}` : s.quietMs > 0 ? `quiet ${ago(s.quietMs)}` : ago(now - s.since)
     const cx = ctxOf(s, now)
     const cxN = cx ? fmtTok(cx.tokens) : ''
     const cxW = !cx ? '' : isCold(cx) ? ` · ${cx.isOtherModel ? 'other model' : 'cache expired'}` : ' context'
@@ -6510,11 +6575,11 @@ const renderNow = () => {
     const work = workOf(s)
     // the name first and the time always in view; the whole of it on hover
     const first = work[0]
-    const workName = first ? `${first.kind === 'agent' ? 'Agent: ' : ''}${first.title}` : ''
+    const firstName = first ? workName(first) : ''
     const workTime = first ? `${ago(now - first.since)}${work.length > 1 ? ` · +${work.length - 1}` : ''}` : ''
-    if (c.bgText.textContent !== workName) c.bgText.textContent = workName
+    if (c.bgText.textContent !== firstName) c.bgText.textContent = firstName
     if (c.bgTime.textContent !== workTime) c.bgTime.textContent = workTime
-    c.bg.title = first ? `${work.some(w => w.isBg) ? 'In the background' : 'Running now'}: ${workName} · ${ago(now - first.since)}${work.length > 1 ? ` · and ${work.length - 1} more` : ''}` : ''
+    c.bg.title = first ? `${first.isBg ? 'In the background' : 'Running now'}: ${firstName} · ${ago(now - first.since)}${work.length > 1 ? ` · and ${work.length - 1} more: ${work.slice(1).map(workName).join('; ')}` : ''}` : ''
     c.bg.hidden = !first
     const held = queuedFor(s.id).length
     const waitWords = held === 0 ? '' : `${held === 1 ? 'Your message is' : `${held} messages are`} waiting · sent when it has finished`
@@ -6572,6 +6637,9 @@ const renderNow = () => {
       if (sum.isByClaude) items.push(el('li', 'sum-by', 'Summary written by Claude'))
       c.feed.replaceChildren(...items)
     }
+  }
+  sessions.forEach((s, i) => {
+    try { drawCard(s, i) } catch (error) { noteProblem('crash', error?.message ?? error, whereOf(error)) }
   })
 
   if (tall) {
@@ -7319,7 +7387,8 @@ const announce = sessions => {
       told.quiet.add(s.id)
       saveQuietTold()
       // one that was already quiet when the app opened is marked on its card, not announced
-      if (told.hasLooked) lines.push(`${nameOf(s)} (${s.project}) has been quiet for ${ago(s.quietMs)}. It may be stuck.`)
+      const inHand = workInHand(s)
+      if (told.hasLooked) lines.push(inHand ? `${nameOf(s)} (${s.project}) has been running ${oneLine(workName(inHand), 90)} for ${ago(Date.now() - inHand.since)}. It may be stuck.` : `${nameOf(s)} (${s.project}) has been quiet for ${ago(s.quietMs)}. It may be stuck.`)
     } else if (!(s.quietMs > 0) && told.quiet.delete(s.id)) saveQuietTold()
     if (!told.hasLooked || was === undefined || was === s.tone) continue
     if (s.tone === 'attention') lines.push(`${nameOf(s)} (${s.project}) needs you${s.last ? `: ${oneLine(s.last, 180)}` : ''}`)

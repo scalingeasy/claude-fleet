@@ -272,6 +272,26 @@ const sample = async () => {
   await page.locator('.filter-chip[data-filter="ready"]').click()
   await sleep(700)
   check('sample: a second click shows everything again', (await statesNow()).length === 5 && (await page.locator('.filter-chip[data-filter=""]').getAttribute('aria-pressed')) === 'true', JSON.stringify(await statesNow()))
+  // with a conversation open, a session picked in the list on the left opens in its place, and so does an app picked
+  const openName = () => page.evaluate(() => (document.getElementById('sheet').hidden ? '' : document.getElementById('sheet-proj').textContent))
+  const openApp = () => page.evaluate(() => document.querySelector('#sheet-title .proj-tag, #sheet-title [class*="proj"]')?.textContent ?? document.getElementById('sheet-title').textContent)
+  await page.locator('.cardwrap').first().locator('[aria-label^="Open the full"]').first().click()
+  const firstOpen = await until(async () => (await openName()) || null, 6000)
+  const rowNames = await page.evaluate(() => [...document.querySelectorAll('#side-list .side-row')].filter(li => li.offsetParent).map(li => li.querySelector('.side-name').textContent))
+  const pickName = rowNames.find(n => n !== firstOpen) ?? ''
+  await page.locator('#side-list .side-row', { hasText: pickName }).first().locator('.side-item').click()
+  const switched = await until(async () => ((await openName()) === pickName ? 'ok' : null), 6000)
+  const nowApp = await openApp()
+  const pills = await page.evaluate(() => [...document.querySelectorAll('#scope .scope-pill')].map(b => b.textContent.trim()).filter(t => t !== 'Multi-app'))
+  const otherApp = pills.find(a => !nowApp.includes(a)) ?? ''
+  await page.locator('#scope .scope-pill', { hasText: otherApp }).first().click()
+  const toApp = await until(async () => ((await openName()) !== '' && (await openApp()).includes(otherApp) ? 'ok' : null), 6000)
+  check('sample: with a conversation open, a session or an app picked in the list on the left opens in its place', Boolean(firstOpen) && Boolean(switched) && Boolean(otherApp) && Boolean(toApp),
+    JSON.stringify({ firstOpen, pickName, now: await openName(), nowApp, otherApp, app: await openApp() }))
+  await page.keyboard.press('Escape')
+  await until(async () => ((await openName()) === '' ? 'ok' : null), 4000)
+  await page.locator('#scope .scope-pill', { hasText: 'Multi-app' }).first().click()
+  await sleep(600)
   // a row that is only Claude thinking, or words with no ending written, is still mid-turn when the record writes endings
   const read = await page.evaluate(() => {
     const row = (type, content, stop) => JSON.stringify({ parentUuid: 'x', isSidechain: false, type, timestamp: new Date().toISOString(), uuid: String(Math.random()), message: type === 'user' ? { role: 'user', content } : { role: 'assistant', model: 'm', content, ...(stop === undefined ? {} : { stop_reason: stop }) } })
@@ -421,7 +441,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -749,6 +769,42 @@ const live = async () => {
     spawnSync('pkill', ['-f', 'snapshot-bash-1.sh'])
     const bgGone = await until(async () => (await jobCard.count()) === 1 && !(await jobLine.isVisible()), 30000)
     check('live: and it goes away once it has ended', Boolean(bgGone), await jobText())
+
+    // a project's gates: a long check that ran past its time limit and went on in the background (in Claude Code's
+    // newer wrapper), and a hook from the project's hooks folder running now. Both show, and go when they end.
+    const gateDir = path.join(home, 'work', 'gate-app')
+    fs.mkdirSync(path.join(gateDir, '.claude', 'hooks'), { recursive: true })
+    const gateFile = path.join(home, '.claude', 'projects', slug(gateDir), `${ID.gate}.jsonl`)
+    fs.mkdirSync(path.dirname(gateFile), { recursive: true })
+    const gateStart = new Date(Date.now() - 180000).toISOString()
+    fs.writeFileSync(gateFile, [
+      { parentUuid: null, type: 'user', message: { role: 'user', content: 'Ship the checkout once the gates pass' }, uuid: 'g-u1' },
+      { parentUuid: 'g-u1', type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'tool_use', id: 'toolu_gate1', name: 'Bash', input: { command: 'npm run gate', description: 'Run the quality gates' } }] }, uuid: 'g-a1' },
+      { parentUuid: 'g-a1', type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_gate1', content: 'Command did not complete within its 120s timeout and was moved to the background with ID: bash_12. Output is being written to: /tmp/claude/bash_12.output' }] }, uuid: 'g-u2' },
+      { parentUuid: 'g-u2', type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The gates are still running. I will check on them.' }] }, uuid: 'g-a2' },
+    ].map(row => JSON.stringify({ parentUuid: row.parentUuid, isSidechain: false, cwd: gateDir, sessionId: ID.gate, ...row, timestamp: gateStart })).join('\n') + '\n')
+    const wrapped = `bash -c source ${snapshot} 2>/dev/null || true && { 'eval' 'case x in *) : ;; esac' 2>/dev/null || :; } && eval 'npm run gate' && pwd -P >| /tmp/claude-ab12-cwd`
+    const hookFile = path.join(gateDir, '.claude', 'hooks', 'check.sh')
+    const gateProc = spawn('bash', ['-c', `( exec -a "${wrapped}" sleep 906 ) & ( exec -a "sh -c ${hookFile}" sleep 907 ) & exec -a sleep sleep 900`], { cwd: gateDir, detached: true, stdio: 'ignore' })
+    kids.push(gateProc)
+    register('gate', gateProc.pid, 'cli', 'gate-app')
+    const gateCard = page.locator('.cardwrap', { hasText: 'Ship the checkout' })
+    const gateText = async () => ((await gateCard.count()) === 1 ? gateCard.innerText() : 'no card')
+    const gateLine = gateCard.locator('.card-bg')
+    const gateShown = await until(async () => (await gateLine.isVisible()) && /^Hook: ~\/work\/gate-app\/\.claude\/hooks\/check\.sh/.test(await gateLine.innerText()) && /\+1/.test(await gateLine.innerText()) && /Run the quality gates/.test(await gateLine.getAttribute('title')), 30000)
+    check('live: a hook running now shows on its card, with the gates that went on in the background', Boolean(gateShown), `${await gateText()} | ${await gateLine.getAttribute('title').catch(() => '')}`)
+    await openTalk(gateCard)
+    const gateSheet = await until(async () => { const t = await text('#m-bg'); return /Hook[\s\S]*check\.sh/.test(t) && /Run the quality gates[\s\S]*in the background · \d/.test(t) && t.includes('npm run gate') ? t : null }, 20000)
+    check('live: and in its conversation view, each named', Boolean(gateSheet), await text('#m-bg'))
+    await page.keyboard.press('Escape')
+    await sleep(700)
+    // the hook ends; then Claude Code's notice that the gates ended
+    spawnSync('pkill', ['-f', 'hooks/check.sh'])
+    const hookGone = await until(async () => /^Run the quality gates/.test(await gateLine.innerText().catch(() => '')), 20000)
+    fs.appendFileSync(gateFile, `${JSON.stringify({ parentUuid: 'g-a2', isSidechain: false, cwd: gateDir, sessionId: ID.gate, type: 'user', isMeta: true, message: { role: 'user', content: '<task-notification>\n<task-id>bash_12</task-id>\n<tool-use-id>toolu_gate1</tool-use-id>\n<status>completed</status>\n<summary>Background command "Run the quality gates" completed (exit code 0)</summary>\n</task-notification>' }, uuid: 'g-u3', timestamp: new Date().toISOString() })}\n`)
+    spawnSync('pkill', ['-f', 'claude-ab12-cwd'])
+    const gatesGone = await until(async () => (await gateCard.count()) === 1 && !(await gateLine.isVisible()), 30000)
+    check('live: the hook goes when it ends, and the gates when Claude Code says they ended', Boolean(hookGone) && Boolean(gatesGone), await gateText())
 
     // a background session (claude --bg): nothing else may write to it until a window is attached to it
     const bgDir = path.join(home, 'work', 'bg-app')
