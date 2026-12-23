@@ -102,10 +102,42 @@ const sample = async () => {
   await page.keyboard.press('Escape')
   check('sample: Esc closes the usage panel', !(await page.locator('#usage-pop').isVisible()))
 
+  // models are named with their versions wherever one is picked, the versions before them in a group of their own
+  const optionsOf = sel => page.evaluate(q => [...document.querySelectorAll(`${q} option`)].map(o => `${o.parentElement.label ? `${o.parentElement.label}: ` : ''}${o.textContent}`), sel)
+  await page.click('[data-tool="new"]')
+  await page.locator('#new-where [data-where="fleet"]').click()
+  const newModels = await optionsOf('#new-model')
+  check('sample: New session names every model with its version, and earlier versions apart',
+    newModels[0] === 'Opus 5.6 (your default)' && ['Current: Fable 5.2', 'Current: Sonnet 5.6', 'Current: Haiku 5.5', 'Earlier versions: Opus 5.5', 'Earlier versions: Sonnet 5.5'].every(m => newModels.includes(m)) && newModels.slice(1).every(m => /\d$/.test(m)) && !newModels.includes('Current: Opus 5.6'), JSON.stringify(newModels))
+  await page.selectOption('#new-model', 'sonnet')
+  const sonnetWords = { hint: await text('#new-engine-hint'), effort: (await optionsOf('#new-effort'))[0] }
+  await page.selectOption('#new-model', 'claude-haiku-4-5')
+  const noEffort = await page.evaluate(() => ({ words: document.getElementById('new-effort').textContent, isOff: document.getElementById('new-effort').disabled }))
+  check('sample: what a model is for and its own effort are said, and one with no effort levels takes none', /^Sonnet 5\.6: most efficient/.test(sonnetWords.hint) && sonnetWords.effort === 'Medium effort (its default)' && noEffort.words === 'No effort levels' && noEffort.isOff, JSON.stringify({ sonnetWords, noEffort }))
+  await page.selectOption('#new-model', 'opus').catch(() => page.selectOption('#new-model', ''))
+  // VS Code opens by a link that takes only the task: no choice is offered that would be lost
+  await page.locator('#new-where [data-where="editor"]').click()
+  const inEditor = await page.evaluate(() => ({ off: ['new-model', 'new-effort', 'new-mode'].every(id => document.getElementById(id).disabled), says: document.getElementById('new-engine-hint').textContent }))
+  check('sample: for VS Code the pickers are off, and it says where to change the model there', inEditor.off && /VS Code chooses these itself: it starts with Opus 5\.6/.test(inEditor.says), JSON.stringify(inEditor))
+  // the task comes before the options, and the button is in view without scrolling
+  const form = await page.evaluate(() => { const y = id => document.getElementById(id).getBoundingClientRect(); const go = y('new-go'); const at = document.elementFromPoint(go.x + go.width / 2, go.y + go.height / 2); return { taskFirst: y('new-task').top < y('new-where').top, goSeen: at === document.getElementById('new-go'), bar: getComputedStyle(document.querySelector('.bar-row')).display } })
+  check('sample: in New session the task comes first, the button is always in view, and the message box makes way', form.taskFirst && form.goSeen && form.bar === 'none', JSON.stringify(form))
+  await page.locator('#new-where [data-where="fleet"]').click()
+  await page.selectOption('#new-model', '')
+  await page.keyboard.press('Escape')
+  await sleep(400)
+  check('sample: the message box is back once the panel closes', await page.locator('.bar-row').isVisible())
+  // a card that waits on you says so first, with Yes and No in view
+  const asks = await page.evaluate(() => { const card = document.querySelector('.cardwrap.warn .card'); const q = card?.querySelector('.quick'); const b = q && !q.hidden ? q.firstElementChild.getBoundingClientRect() : null; return { first: card?.querySelector('.feed li')?.textContent.slice(0, 14) ?? '', seen: b ? document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === q.firstElementChild : 'no yes/no' } })
+  check('sample: a card that waits on you says what for first, with Yes and No in view', asks.first === 'Waiting on you' && asks.seen !== false, JSON.stringify(asks))
+  // a name in the list on the left has the whole row to itself until the pointer is on it
+  const rowUse = await page.evaluate(() => { const li = [...document.querySelectorAll('#side-list .side-row')].find(x => x.offsetParent && !x.matches(':hover')); const t = li.querySelector('.side-text').getBoundingClientRect(); const r = li.getBoundingClientRect(); return { free: Math.round(r.right - t.right), sub: li.querySelector('.side-sub').textContent } })
+  check('sample: a name in the left list uses the whole row, and the line under it names the model', rowUse.free < 16 && /(Fable|Opus|Sonnet|Haiku) \d/.test(rowUse.sub), JSON.stringify(rowUse))
+
   // modes: picked under the message box, next to model and effort, and remembered for the session
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('.card').click()
   const modeList = await page.locator('#pick-mode option').allInnerTexts()
-  check('sample: the message box offers the modes, next to model and effort', JSON.stringify(modeList) === JSON.stringify(['Its own mode', 'Manual mode', 'Accept edits mode', 'Plan mode', 'Auto mode', "Don't ask mode"]) && (await page.locator('#pick-mode').isVisible()) && !modeList.some(m => /bypass/i.test(m)), JSON.stringify(modeList))
+  check('sample: the message box offers the modes, next to model and effort', JSON.stringify(modeList) === JSON.stringify(["Session's mode", 'Manual mode', 'Accept edits mode', 'Plan mode', 'Auto mode', "Don't ask mode"]) && (await page.locator('#pick-mode').isVisible()) && !modeList.some(m => /bypass/i.test(m)), JSON.stringify(modeList))
   await page.selectOption('#pick-mode', 'auto')
   const kept = await page.evaluate(() => ({ saved: Object.values(JSON.parse(localStorage.getItem('fleet-picks') ?? '{}')).some(p => p.mode === 'auto'), tip: document.getElementById('pick-mode').title, value: document.getElementById('pick-mode').value }))
   check('sample: a picked mode is kept, and says what it means', kept.saved && kept.value === 'auto' && /^Auto: Claude works without asking/.test(kept.tip), JSON.stringify(kept))
@@ -182,7 +214,7 @@ const sample = async () => {
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
   await sleep(900)
   const live = (await text('#thread .typing')).replace(/\s+/g, ' ')
-  check('sample: a working conversation says what Claude is doing and for how long', /^Running: Run the cart and tax test suites ?\d+s$/.test(live.trim()), live)
+  check('sample: a working conversation says what Claude is doing and for how long', /^Running: Run the cart and tax test suites ?\d+[sm]$/.test(live.trim()), live)
   // the moving background does not stop while a conversation is open, nor while you type
   const framesAt = await page.evaluate(() => globalThis.fleetSkyFrames ?? 0)
   await page.locator('#prompt').pressSequentially('still moving', { delay: 50 })
@@ -548,6 +580,7 @@ const live = async () => {
     // can land on two different cards; the card's own button does not have that problem.
     // With a name, it also makes sure that conversation is the one that opened, and tries again if a card moved
     // under the click.
+    const optionsOf = sel => page.evaluate(q => [...document.querySelectorAll(`${q} option`)].map(o => `${o.parentElement.label ? `${o.parentElement.label}: ` : ''}${o.textContent}`), sel)
     const openTalk = async (card, name = '') => {
       for (let turn = 0; turn < 3; turn += 1) {
         // A plain click waits until the card has stopped moving and the button is what is under the pointer. A forced
@@ -632,8 +665,11 @@ const live = async () => {
     await send('LIMIT-HIT please')
     const limitNote = await until(async () => { const note = await text('#bar-note'); return /allowance is used up/.test(note) ? note : null }, 10000)
     check('live: a used-up model is said plainly, with when it resets', Boolean(limitNote) && limitNote.includes('Fable allowance is used up until Dec 12 at 8am (Africa/Cairo)') && !limitNote.includes('ended as success'), limitNote ?? await text('#bar-note'))
+    // the names come from this Claude Code itself: here one whose opus is Opus 5.5
+    const liveModels = await until(async () => { const o = await optionsOf('#pick-model'); return o.some(m => /Fable 5\.2/.test(m)) && o.some(m => /Opus 5\.5/.test(m)) && !o.some(m => /Opus 5\.6/.test(m)) ? o : null }, 20000)
+    check('live: the models offered, and their versions, are the ones Claude Code says it has', Boolean(liveModels), JSON.stringify(await optionsOf('#pick-model')))
     await page.selectOption('#pick-model', 'fable')
-    const warned = await until(async () => /Fable is used up until Dec 12 at 8am/.test(await text('#bar-note')), 5000)
+    const warned = await until(async () => /Fable 5\.2 is used up until Dec 12 at 8am/.test(await text('#bar-note')), 5000)
     check('live: a message about to go on that model is warned about', Boolean(warned), await text('#bar-note'))
     await openTalk(page.locator('.cardwrap', { hasText: 'Write the launch post' }).first())
     const retry = page.locator('.fail-row button', { hasText: 'Send again with Opus' })
@@ -1088,6 +1124,51 @@ const live = async () => {
       await page.keyboard.press('Escape').catch(() => {})
       check('live: Keep awake holds the computer awake while a session works, and lets go when turned off', !wasAwake && Boolean(kept) && Boolean(letGo), JSON.stringify({ wasAwake, kept, letGo }))
     }
+
+    // A session started here on the model and effort picked for it; then another model and effort from the next message
+    // on, in the same Claude Code. A model it cannot use holds the message back instead of sending it to another one.
+    const engineDir = path.join(home, 'work', 'engine-app')
+    fs.mkdirSync(engineDir, { recursive: true })
+    await page.keyboard.press('Escape').catch(() => {})
+    await sleep(500)
+    await page.click('[data-tool="new"]')
+    await page.locator('#new-where [data-where="fleet"]').click()
+    const defaults = await until(async () => { const o = await optionsOf('#new-model'); return o[0] === 'Sonnet 5.5 (your default)' ? o : null }, 20000)
+    const older = await until(async () => (/Opus 5\.6 and Sonnet 5\.6 need Claude Code 2\.1\.354 or newer; yours is 2\.1\.340/.test(await text('#new-update')) ? 'ok' : null), 8000)
+    check('live: New session says the default model by version, and when Claude Code is too old for the newest', Boolean(defaults) && Boolean(older), JSON.stringify({ first: (await optionsOf('#new-model'))[0], says: await text('#new-update') }))
+    // a project that sets its own model says so
+    fs.mkdirSync(path.join(engineDir, '.claude'), { recursive: true })
+    fs.writeFileSync(path.join(engineDir, '.claude', 'settings.json'), JSON.stringify({ model: 'claude-opus-5' }))
+    await page.fill('#new-folder', engineDir)
+    const ofProject = await until(async () => ((await optionsOf('#new-model'))[0] === "Opus 5 (this project's default)" ? 'ok' : null), 8000)
+    check("live: a project's own model is shown as its default", Boolean(ofProject), JSON.stringify((await optionsOf('#new-model'))[0]))
+    await page.selectOption('#new-model', 'opus')
+    await page.selectOption('#new-effort', 'high')
+    await page.fill('#new-task', 'ENGINE-ONE build the engine')
+    await page.click('#new-go')
+    const one = await until(() => logged().find(r => r.event === 'message' && String(r.text).startsWith('ENGINE-ONE')), 30000)
+    check('live: a session starts here on the model and effort picked', one?.model === 'opus' && one?.effort === 'high', JSON.stringify(one ?? null))
+    const engineCard = page.locator('.cardwrap', { hasText: 'engine-app' }).first()
+    await until(async () => ((await engineCard.count()) === 1 && /done|needs you/.test(await engineCard.innerText()) ? 'ok' : null), 30000)
+    await openTalk(engineCard)
+    const canSwitch = await until(async () => ((await text('#target')).includes('engine') && !(await page.locator('#pick-model').isDisabled()) && !(await page.locator('#pick-effort').isDisabled()) ? 'ok' : null), 15000)
+    const keptEffort = await page.locator('#pick-effort').inputValue()
+    await page.selectOption('#pick-model', 'claude-opus-5')
+    await page.selectOption('#pick-effort', 'low')
+    await page.fill('#prompt', 'ENGINE-TWO on another model')
+    await page.click('#send')
+    const two = await until(() => logged().find(r => r.event === 'message' && String(r.text).startsWith('ENGINE-TWO')), 30000)
+    const engineSteps = logged().filter(r => r.id === two?.id).map(r => (r.event === 'message' ? String(r.text).slice(0, 10) : `${r.event}:${r.model ?? r.effort ?? ''}`))
+    check('live: a session started here can change model and effort, in the same Claude Code, before the next message', Boolean(canSwitch) && keptEffort === 'high' && two?.pid === one?.pid && two?.effort === 'low' && engineSteps.indexOf('set-model:claude-opus-5') >= 0 && engineSteps.indexOf('set-model:claude-opus-5') < engineSteps.indexOf('ENGINE-TWO'), JSON.stringify({ canSwitch, keptEffort, engineSteps, samePid: two?.pid === one?.pid }))
+    await until(async () => (!/working/.test(await text('#sheet-title').catch(() => '')) && !(await page.locator('#pick-model').isDisabled()) ? 'ok' : null), 15000)
+    await sleep(1500)
+    await page.selectOption('#pick-model', 'claude-fable-5-1')
+    await page.fill('#prompt', 'ENGINE-THREE on a model not allowed')
+    await page.click('#send')
+    const heldBack = await until(async () => (/Fable 5\.1 is not one your account can use here\. Pick another model/.test(await text('#thread').catch(() => '')) ? 'ok' : null), 20000)
+    check('live: a model the account cannot use holds the message back, and says so', Boolean(heldBack) && !logged().some(r => r.event === 'message' && String(r.text).startsWith('ENGINE-THREE')), (await text('#thread').catch(() => '')).slice(-400))
+    await page.keyboard.press('Escape')
+    await sleep(600)
 
     // Accounts: the chip at the top says which account sessions use. More are added as codes from claude setup-token,
     // kept out of Fleet's own storage (in the Keychain on a Mac, a private file elsewhere), and a click on one puts its

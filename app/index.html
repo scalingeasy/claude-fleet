@@ -503,6 +503,10 @@ button, textarea { font: inherit; color: inherit; }
 .opt:disabled { opacity: .55; cursor: default; }
 .opt option { color: #111; background: #fff; }
 .field-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.engine-old { font-size: 13px; color: var(--muted); }
+.sum-row { gap: 10px; font-size: 13.5px; }
+.sum-row label { margin: 0; font-weight: 500; }
+.engine-old .btn { padding: 5px 13px; font-size: 12.5px; }
 .thread li.failed { opacity: .95; }
 .fail-why { font-size: 13px; font-weight: 600; }
 .fail-row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -524,7 +528,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .side.shut { width: 0; margin-left: 0; opacity: 0; border-color: transparent; pointer-events: none; }
 .side-head { display: flex; justify-content: space-between; padding: 15px 18px 8px; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .side-list { list-style: none; margin: 0; padding: 0 8px 10px; overflow: hidden auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.side-row { display: flex; align-items: center; border-radius: 13px; transition: background .4s var(--ease), opacity .4s var(--ease); min-width: 0; }
+.side-row { position: relative; display: flex; align-items: center; border-radius: 13px; transition: background .4s var(--ease), opacity .4s var(--ease); min-width: 0; }
 .side-row:hover { background: var(--surface); }
 .side-row.on { background: var(--surface-on); }
 .side-row.closed .side-item { opacity: .5; }
@@ -548,14 +552,17 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .side-count { opacity: .7; }
 .side-clear:hover { background: var(--surface-on); color: var(--ink); }
 .side-del { display: none; margin-left: -6px; }
-.side-row.closed .side-del { display: grid; }
+.side-row.closed .side-del { display: grid; right: 34px; }
 .side-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 8px 4px 8px 11px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 13px; }
-.side-text { min-width: 0; display: flex; flex-direction: column; }
+.side-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.side-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side-row:is(:hover, :focus-within) .side-text { margin-right: 30px; }
+.side-row.closed:is(:hover, :focus-within) .side-text { margin-right: 58px; }
 .side-name, .side-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-name { font-weight: 600; font-size: 13.5px; }
 .side-sub { color: var(--muted); font-size: 12px; }
-.side-act { flex: none; width: 26px; height: 26px; margin-right: 6px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .3s var(--ease), background .3s var(--ease), color .3s var(--ease); }
-.side-row:hover .side-act, .side-act:focus-visible, .side-row.closed .side-act { opacity: 1; }
+.side-act { position: absolute; right: 6px; top: 50%; translate: 0 -50%; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .3s var(--ease), background .3s var(--ease), color .3s var(--ease); }
+.side-row:is(:hover, :focus-within) .side-act { opacity: 1; }
 .side-act:hover { background: var(--surface-on); color: var(--ink); }
 .side-act svg { width: 12px; height: 12px; }
 .side-toggle { width: 28px; height: 28px; background: transparent; }
@@ -593,7 +600,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .sheet-head h2.editing { white-space: nowrap; text-overflow: clip; outline: 2px solid color-mix(in srgb, var(--sun) 70%, transparent); outline-offset: 4px; border-radius: 6px; cursor: text; }
 .name-edit { flex: none; align-self: center; border: 0; background: transparent; color: var(--muted); padding: 4px; margin-left: -8px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
 .name-edit:hover { color: var(--ink); background: var(--surface-on); }
-.quick { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 2px; }
+.quick { flex: none; display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 14px; }
 .quick button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 14px; font: 600 12.5px var(--font-ui); cursor: pointer; }
 .quick button:first-child { background: var(--sun); color: var(--on-sun); border-color: transparent; }
 .quick button:hover { filter: brightness(1.08); }
@@ -673,7 +680,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .live-time { flex: none; margin-left: 4px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .live-time::before { content: "· "; }
 
-/* Header actions and the tool panel (new session, brief, Slack and alerts) */
+/* Header actions and the tool panel (new session, brief, settings) */
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; gap: 2px; box-shadow: inset 0 1px 0 var(--edge); }
 .seg button { border: 0; background: transparent; border-radius: 999px; padding: 5px 13px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; transition: background .5s var(--ease), color .4s var(--ease), transform .5s var(--spring); }
 .seg button:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
@@ -684,15 +691,21 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .tool .sheet-top { padding: 22px 20px 0 28px; }
 .tool .sheet-head h2 { font-size: 24px; }
 .tool-body { padding: 12px 28px 26px; }
+/* the message box is for sessions: while a panel is open it makes way (a permission request there still shows) */
+:root.tool-open .bar > :is(.bar-row, .bar-opts, .bar-note) { display: none; }
 .tool:not([hidden]) { animation: rise .7s var(--ease) both; }
 .tool-body { padding: 14px 32px 30px; overflow-y: auto; min-height: 0; }
 .tool-body form, .tool-body fieldset, .tool-part { display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
-.tool-part + .tool-part { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.tool-part + .tool-part, #look-part, #slack-set { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .tool-body fieldset > .hint { margin-bottom: 14px; }
+#look-part, #slack-set { padding-top: 16px; border-top: 1px solid var(--line); }
+#slack-set > .tool-part:first-of-type { margin-top: 0; }
 .result:empty { display: none; }
 .tool-part h3 { margin: 0; font: 700 16px/1.3 var(--font-display); letter-spacing: -.01em; }
 .part-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .hint { margin: 0; color: var(--muted); max-width: 62ch; }
+.tool .hint { max-width: none; }
+.row.go-row { position: sticky; bottom: -30px; z-index: 1; margin: 6px -32px -30px; padding: 14px 32px 22px; background: linear-gradient(to bottom, transparent, var(--panel, color-mix(in srgb, var(--bg) 92%, var(--ink))) 12px); }
 .tool-body label { font-weight: 600; font-size: 13px; margin-top: 6px; }
 .field {
   width: 100%; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font: inherit; font-size: 15px; color: var(--ink); resize: vertical;
@@ -722,7 +735,7 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .brief p { margin: 0; overflow-wrap: anywhere; color: var(--muted); }
 .brief p.head { color: var(--ink); font-weight: 700; margin-top: 12px; }
 .check { display: flex; align-items: center; gap: 10px; font-weight: 400 !important; cursor: pointer; }
-.check input { width: 18px; height: 18px; accent-color: var(--sun); }
+.check input { flex: none; width: 18px; height: 18px; accent-color: var(--sun); }
 .quiet-mark .card-since { color: var(--sun-ink); font-weight: 600; }
 
 @media (max-width: 860px) {
@@ -827,7 +840,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 .run-title.code { font: 400 12.5px var(--font-mono); }
 .run-time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .run-cmd { grid-column: 1 / -1; min-width: 0; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--font-mono); color: var(--muted); }
-.msg-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.msg-time, .msg-model { color: var(--muted); font-variant-numeric: tabular-nums; }
+.msg-model { white-space: nowrap; }
 .side-find { padding: 0 12px 8px; display: grid; gap: 4px; }
 .side-find .field { padding: 6px 12px; font-size: 13px; border-radius: 12px; resize: none; }
 .side-find-note { color: var(--muted); font-size: 11.5px; padding: 0 4px; }
@@ -1180,6 +1194,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .side-item { border-radius: 8px; padding: 7px 4px 7px 10px; }
 :root[data-look="flat"] .side-name { font-size: 12.5px; }
 :root[data-look="flat"] .side-sub { font-size: 11px; }
+:root[data-look="flat"] :is(.side-row.on .side-sub, .acct-row.on .acct-sub) { color: color-mix(in srgb, var(--muted) 80%, var(--ink)); }
 :root[data-look="flat"] .side-group .side-fold { font-size: 12px; }
 :root[data-look="flat"] .side-find .field { border-radius: 8px; font-size: 12px; }
 :root[data-look="flat"] .side-act { border-radius: 7px; }
@@ -1214,7 +1229,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .tool:not([hidden]) { animation: rise-flat .3s var(--ease) both; }
 :root[data-look="flat"] .tool .sheet-head h2 { font-size: 19px; }
 :root[data-look="flat"] .tool-part h3 { font: 700 14px/1.3 var(--font-display); letter-spacing: -.01em; }
-:root[data-look="flat"] .tool-part + .tool-part { border-top: 1px dashed var(--line-2); }
+:root[data-look="flat"] :is(.tool-part + .tool-part, #look-part, #slack-set) { border-top: 1px dashed var(--line-2); }
+:root[data-look="flat"] .quick { margin-top: 0; }
+:root[data-look="flat"] .side-text { gap: 1px; }
 :root[data-look="flat"] .tool-body label { font-size: 12.5px; }
 :root[data-look="flat"] .hint { font-size: 12.5px; line-height: 1.6; }
 :root[data-look="flat"] .field { border-radius: 8px; background: var(--raised); border: 1.25px solid var(--line-2); font-size: 13px; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
@@ -1301,7 +1318,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   <div class="seg glass" id="tools">
     <button type="button" data-tool="new">New session</button>
     <button type="button" data-tool="brief">Brief</button>
-    <button type="button" data-tool="slack">Slack and alerts</button>
+    <button type="button" data-tool="slack">Settings</button>
     <button type="button" data-tool="doctor">Find sessions</button>
   </div>
   <div class="source">
@@ -1430,10 +1447,12 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   <div class="tool-body">
 
     <form id="f-new" hidden>
-      <p class="hint">Starts a Claude Code session in the background on one task. It shows up here in a few seconds. The folder must be one where you have opened Claude Code before and accepted the trust prompt.</p>
       <label for="new-folder">Project folder</label>
       <input class="field" id="new-folder" placeholder="~/my-app" autocomplete="off" spellcheck="false">
       <div class="chips" id="new-chips"></div>
+      <p class="hint">Use a folder you have already opened in Claude Code.</p>
+      <label for="new-task">What to do</label>
+      <textarea class="field" id="new-task" rows="3" placeholder="Fix the invite email"></textarea>
       <label id="new-where-label">Start it in</label>
       <div class="seg pick" id="new-where" role="radiogroup" aria-labelledby="new-where-label">
         <button type="button" role="radio" data-where="fleet">Claude Fleet</button>
@@ -1447,9 +1466,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <select class="opt" id="new-effort" aria-label="Effort"></select>
         <select class="opt" id="new-mode" aria-label="Mode"></select>
       </div>
-      <label for="new-task">What to do</label>
-      <textarea class="field" id="new-task" rows="3" placeholder="Fix the invite email"></textarea>
-      <div class="row"><button class="btn" type="submit" id="new-go">Start session</button><span class="result" id="new-out" aria-live="polite"></span></div>
+      <p class="hint" id="new-engine-hint" aria-live="polite"></p>
+      <div class="row engine-old" id="new-update" hidden><span id="new-update-text"></span><button class="btn quiet" type="button" id="new-update-go">Update Claude Code</button></div>
+      <div class="row go-row"><button class="btn" type="submit" id="new-go">Start session</button><span class="result" id="new-out" aria-live="polite"></span></div>
     </form>
 
     <div id="f-fresh" class="tool-part" hidden>
@@ -1462,7 +1481,13 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <button type="button" role="radio" data-where="terminal">Terminal</button>
       </div>
       <p class="hint" id="fresh-where-hint"></p>
-      <div class="row"><button class="btn" type="button" id="fresh-go">Write the note and start</button><span class="result" id="fresh-out" aria-live="polite"></span></div>
+      <label id="fresh-engine-label">Model, effort and mode of the new session</label>
+      <div class="field-row" role="group" aria-labelledby="fresh-engine-label">
+        <select class="opt" id="fresh-model" aria-label="Model"></select>
+        <select class="opt" id="fresh-effort" aria-label="Effort"></select>
+        <select class="opt" id="fresh-mode" aria-label="Mode"></select>
+      </div>
+      <div class="row go-row"><button class="btn" type="button" id="fresh-go">Write the note and start</button><span class="result" id="fresh-out" aria-live="polite"></span></div>
     </div>
 
     <div id="f-brief" class="tool-part" hidden>
@@ -1528,7 +1553,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <tr><td><b>Started here</b></td><td>Goes straight in</td><td>Here</td></tr>
           <tr><td><b>Terminal</b></td><td>Typed into that terminal</td><td>There, and here with Ask me here on</td></tr>
         </table></div>
-        <p class="hint">Ask me here is under Slack and alerts.</p>
+        <p class="hint">Ask me here is under Settings.</p>
       </details>
       <details class="help-more">
         <summary>Good to know</summary>
@@ -1536,7 +1561,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <li>VS Code shows a message from here once you reopen that conversation.</li>
           <li>A VS Code session takes your message when it has finished. Terminal sessions, and ones started here, take it any time.</li>
           <li>Sessions started here stop when you quit Fleet. Their conversations are kept.</li>
-          <li>Card summaries use your Claude Code account. Turn them off under Slack and alerts.</li>
+          <li>Card summaries use your Claude Code account. Turn them off, or pick the model that writes them, under Settings.</li>
           <li>Something wrong? Find sessions, then Copy a problem report.</li>
         </ul>
       </details>
@@ -1570,41 +1595,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     </div>
 
     <div id="f-slack" hidden>
-      <fieldset id="slack-set">
-        <p class="hint" id="slack-hint">These are the same settings the Fleet plugin uses, kept in ~/.claude/fleet on this computer.</p>
-        <div class="tool-part">
-          <div class="part-head"><h3>Slack alerts</h3><p class="status" id="hook-status"></p></div>
-          <p class="hint">The plugin posts when a session finishes or needs you. Paste an incoming webhook address from Slack to turn it on.</p>
-          <div class="row">
-            <input class="field" id="hook-url" type="password" placeholder="https://hooks.slack.com/services/…" autocomplete="off" aria-label="Slack webhook address">
-            <button class="btn" type="button" id="hook-save">Save and test</button>
-          </div>
-          <div class="row"><button class="btn quiet" type="button" id="hook-test">Send a test</button><button class="btn quiet" type="button" id="hook-off">Turn off</button><span class="result" id="hook-out" aria-live="polite"></span></div>
-        </div>
-        <div class="tool-part">
-          <div class="part-head"><h3>Daily update</h3><p class="status" id="daily-status"></p></div>
-          <p class="hint">Once a day the plugin posts what got done in the last 24 hours, project by project. It needs Slack alerts on and a session open at that time.</p>
-          <div class="row">
-            <input class="field" id="daily-at" type="time" aria-label="Time of the daily update">
-            <input class="field" id="daily-zone" placeholder="Africa/Cairo" autocomplete="off" spellcheck="false" aria-label="Time zone">
-            <button class="btn" type="button" id="daily-save">Save</button>
-            <button class="btn quiet" type="button" id="daily-off">Turn off</button>
-          </div>
-          <span class="result" id="daily-out" aria-live="polite"></span>
-        </div>
-        <div class="tool-part">
-          <div class="part-head"><h3>Team channel</h3><p class="status" id="team-status"></p></div>
-          <p class="hint">Also posts your daily update to a team channel, under your name.</p>
-          <div class="row">
-            <input class="field" id="team-url" type="password" placeholder="https://hooks.slack.com/services/…" autocomplete="off" aria-label="Team webhook address">
-            <button class="btn" type="button" id="team-save">Save</button>
-            <button class="btn quiet" type="button" id="team-off">Turn off</button>
-          </div>
-          <span class="result" id="team-out" aria-live="polite"></span>
-        </div>
+      <fieldset id="computer-set">
         <div class="tool-part">
           <h3>On this computer</h3>
-          <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
           <label class="check" for="notify"><input type="checkbox" id="notify"> Notify me when a session finishes, needs me, or goes quiet for 20 minutes</label>
           <label class="check" for="ask-here"><input type="checkbox" id="ask-here"> Ask me here when any session needs permission, including VS Code and terminal sessions. Adds one hook to your Claude Code settings</label>
           <span class="result" id="ask-here-out" aria-live="polite"></span>
@@ -1619,6 +1612,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           </div>
           <p class="hint" id="awake-hint">Sessions only work while the computer is awake. With this on it does not go to sleep by itself while a session is working, and sleeps as usual once they are done. The screen can still turn off unless you pick screen too. Closing the lid still puts a Mac on battery to sleep.</p>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
+          <div class="row sum-row" id="sum-row"><label id="sum-label" for="sum-model">Summaries and the brief are written by</label><select class="opt" id="sum-model"></select></div>
+          <p class="hint" id="sum-hint">Haiku uses the least of your plan. Each summary is one short request, made when a session finishes.</p>
           <span class="result" id="notify-out" aria-live="polite"></span>
         </div>
       </fieldset>
@@ -1658,6 +1653,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
             </div>
           </div>
           <p class="hint">Night Watch and Galaxy bring their own scenes, with either theme. A moving background stops only when Fleet is hidden.</p>
+          <div class="app-colors" id="app-colors" role="group" aria-label="Colour of each app"></div>
           <div class="row" id="demo-row" hidden><span id="demo-label">Demo mode</span>
             <div class="seg pick" id="demo-pick" role="radiogroup" aria-labelledby="demo-label">
               <button type="button" role="radio" data-demo-pick="off">Off</button>
@@ -1667,6 +1663,39 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <p class="hint" id="demo-hint" hidden>Shows made-up sessions, conversations and usage, for showing Fleet to someone. Your own sessions keep working and stay hidden until you turn it off: messages waiting for them are still sent, and alerts still go out.</p>
           <span class="result" id="demo-out" aria-live="polite"></span>
       </div>
+      <fieldset id="slack-set">
+        <p class="hint" id="slack-hint">These are the same settings the Fleet plugin uses, kept in ~/.claude/fleet on this computer.</p>
+        <div class="tool-part">
+          <div class="part-head"><h3>Slack alerts</h3><p class="status" id="hook-status"></p></div>
+          <p class="hint">The plugin posts when a session finishes or needs you. Paste an incoming webhook address from Slack to turn it on.</p>
+          <div class="row">
+            <input class="field" id="hook-url" type="password" placeholder="https://hooks.slack.com/services/…" autocomplete="off" aria-label="Slack webhook address">
+            <button class="btn" type="button" id="hook-save">Save and test</button>
+          </div>
+          <div class="row"><button class="btn quiet" type="button" id="hook-test">Send a test</button><button class="btn quiet" type="button" id="hook-off">Turn off</button><span class="result" id="hook-out" aria-live="polite"></span></div>
+        </div>
+        <div class="tool-part">
+          <div class="part-head"><h3>Daily update</h3><p class="status" id="daily-status"></p></div>
+          <p class="hint">Once a day the plugin posts what got done in the last 24 hours, project by project. It needs Slack alerts on and a session open at that time.</p>
+          <div class="row">
+            <input class="field" id="daily-at" type="time" aria-label="Time of the daily update">
+            <input class="field" id="daily-zone" placeholder="Africa/Cairo" autocomplete="off" spellcheck="false" aria-label="Time zone">
+            <button class="btn" type="button" id="daily-save">Save</button>
+            <button class="btn quiet" type="button" id="daily-off">Turn off</button>
+          </div>
+          <span class="result" id="daily-out" aria-live="polite"></span>
+        </div>
+        <div class="tool-part">
+          <div class="part-head"><h3>Team channel</h3><p class="status" id="team-status"></p></div>
+          <p class="hint">Also posts your daily update to a team channel, under your name.</p>
+          <div class="row">
+            <input class="field" id="team-url" type="password" placeholder="https://hooks.slack.com/services/…" autocomplete="off" aria-label="Team webhook address">
+            <button class="btn" type="button" id="team-save">Save</button>
+            <button class="btn quiet" type="button" id="team-off">Turn off</button>
+          </div>
+          <span class="result" id="team-out" aria-live="polite"></span>
+        </div>
+      </fieldset>
     </div>
 
   </div>
@@ -1734,10 +1763,15 @@ darkQuery.addEventListener('change', applyTheme)
 // to use instead. Any other reason passes through as it is.
 const MODEL_NAMES = { fable: 'Fable', mythos: 'Mythos', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }
 const familyOf = model => /(fable|mythos|opus|sonnet|haiku)/i.exec(String(model ?? ''))?.[1].toLowerCase() ?? ''
+// a family's name with the version this Claude Code uses for it, once that is known
+let modelWord = family => MODEL_NAMES[family] ?? ''
 const plainWhy = raw => {
   const text = String(raw ?? '')
   if (/permission-mode[^.]*is invalid/i.test(text)) return { text: `this Claude Code does not have the mode you picked${/Allowed choices are ([^.]+)\./.test(text) ? ` (it has: ${/Allowed choices are ([^.]+)\./.exec(text)[1]})` : ''}. Pick another mode under the message box, or update Claude Code.` }
   if (/session is running in the background/i.test(text)) return { text: 'it runs in the background (claude --bg), and Claude Code lets nothing else write to it. Press "Open in Terminal" to attach a window to it, then send again', isBackground: true }
+  // Claude Code's words for a model this account cannot use, or that does not exist
+  const refused = /issue with the selected model \(([^)]+)\)/i.exec(text)?.[1] ?? (/may not have access to it|model[^.]{0,60}\bis not available\b/i.test(text) ? 'that model' : '')
+  if (refused) return { text: `${refused === 'that model' ? refused : shortModel(refused)} is not one your account can use here. Pick another model under the message box and send again.`, model: familyOf(refused) === 'opus' ? 'sonnet' : 'opus' }
   if (!/hit your\b[^.]*\blimit|usage limit|limit reached/i.test(text)) return { text }
   const family = familyOf(/hit your (\w+) limit/i.exec(text)?.[1] ?? /(\w+)(?: weekly| daily)? limit reached/i.exec(text)?.[1] ?? '')
   const epoch = Number(/\|(\d{10})\b/.exec(text)?.[1] ?? 0)
@@ -1746,7 +1780,7 @@ const plainWhy = raw => {
     : (/\bresets\s+(.+?)(?=\.\s|\.$|\s[·∙|]|$)/i.exec(text)?.[1] ?? '').trim()
   if (family) {
     const model = family === 'opus' ? 'sonnet' : 'opus'
-    return { text: `your ${MODEL_NAMES[family]} allowance is used up${until ? ` until ${until}` : ' for now'}. Pick another model, such as ${MODEL_NAMES[model]}, under the message box and send again.`, family, until, model }
+    return { text: `your ${MODEL_NAMES[family]} allowance is used up${until ? ` until ${until}` : ' for now'}. Pick another model, such as ${modelWord(model)}, under the message box and send again.`, family, until, model }
   }
   return { text: `your Claude plan's usage limit is reached${until ? ` until ${until}` : ' for now'}. Messages go through again after that.`, until }
 }
@@ -1780,7 +1814,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.71'
+const APP_VERSION = '0.3.72'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2208,7 +2242,7 @@ const parseThread = (text, isCut) => {
       // Claude Code writes a stand-in reply when a turn ends without one; its words, when it has any, say why.
       const standInSaid = isStandIn && !/^No response requested\.?$/.test(words.trim()) ? oneLine(words, 400) : ''
       if (isStandIn) entries.push({ who: 'claude', text: standInSaid ? `*No reply: ${plainWhy(standInSaid).text}*` : '*The message above got no reply: that turn was cut off before Claude answered.*', at: Date.parse(row.timestamp) || 0, isNote: true })
-      else if (words !== '') entries.push({ who: 'claude', text: cap(words), at: Date.parse(row.timestamp) || 0 })
+      else if (words !== '') entries.push({ who: 'claude', text: cap(words), at: Date.parse(row.timestamp) || 0, model: String(row.message?.model ?? '') })
       const blocks = Array.isArray(row.message?.content) ? row.message.content : []
       for (const ran of blocks.filter(b => b?.type === 'tool_use')) {
         const what = ran.input?.description ?? ran.input?.file_path ?? ran.input?.pattern ?? ''
@@ -2942,6 +2976,15 @@ exit 0
     let buffer = ''
     let child = null
     const write = message => child.stdin.write(`${JSON.stringify(message)}\n`).catch(() => {})
+    // a request to Claude Code itself rather than to Claude, and its answer; null when none comes
+    const answers = new Map()
+    stream.request = (request, ms = 20000) => new Promise(resolve => {
+      if (stream.isClosed) return resolve(null)
+      const id = `fleet-${request.subtype}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+      const late = setTimeout(() => answers.get(id)?.(null), ms)
+      answers.set(id, got => { clearTimeout(late); answers.delete(id); resolve(got) })
+      write({ type: 'control_request', request_id: id, request })
+    })
     // One process can run more turns than the one a message starts: on resuming, Claude Code may first finish
     // something of its own, such as the news that a background task ended, and each turn ends with a result.
     // So every message carries an id, Claude Code says which message each reply and result belongs to, and a
@@ -2966,6 +3009,7 @@ exit 0
       for (const done of stream.waiters.splice(0)) { clearTimeout(done.timer); mark(done, 'process ended'); done({ ...last, trace: (done.trace ?? []).join(', ') }) }
       for (const done of stream.emptyWaiters.splice(0)) done()
       for (const done of stream.idWaiters.splice(0)) done('')
+      for (const done of [...answers.values()]) done(null)
       owned.delete(stream.id)
     }
     const onLine = async line => {
@@ -2974,6 +3018,10 @@ exit 0
       stream.hasSpoken = true
       if (typeof got.session_id === 'string' && got.session_id !== '' && stream.id === '') stream.id = got.session_id
       if (stream.id !== '') for (const done of stream.idWaiters.splice(0)) done(stream.id)
+      if (got.type === 'control_response') {
+        answers.get(got.response?.request_id)?.(got.response)
+        return
+      }
       const mine = stream.waiters[0]
       // anything Claude Code says shows it is still at work: the wait for silence after another turn starts over
       if (mine?.timer && !mine.isSettling) { clearTimeout(mine.timer); mine.timer = 0 }
@@ -3069,6 +3117,28 @@ exit 0
       stream.mode = mode
       write({ type: 'control_request', request_id: `fleet-mode-${Date.now()}`, request: { subtype: 'set_permission_mode', mode } })
     }
+    // Another model or effort from the next message on. Claude Code answers whether it could, so a message never goes
+    // to a model other than the one picked: when it could not, the message is held back and the reason is said.
+    stream.model = pick?.model || ''
+    stream.effort = pick?.effort || ''
+    const startEffort = stream.effort
+    let isSwitched = false
+    stream.setEngine = async (model, effort) => {
+      if (/^[\w.[\]-]+$/.test(model) && model !== stream.model) {
+        const got = await stream.request({ subtype: 'set_model', model })
+        if (got?.subtype !== 'success') return { ok: false, text: oneLine(got?.error ?? '', 240) || 'Claude Code did not switch to the model picked. Update Claude Code, or pick the model this session already uses.' }
+        stream.model = model
+      }
+      // no effort picked leaves it as the session was started, or puts it back to that after another was picked
+      const want = /^(low|medium|high|xhigh|max)$/.test(effort) ? effort : isSwitched ? startEffort : stream.effort
+      if (want !== stream.effort) {
+        const got = await stream.request({ subtype: 'apply_flag_settings', settings: { effortLevel: want || null } })
+        if (got?.subtype !== 'success') return { ok: false, text: oneLine(got?.error ?? '', 240) || 'Claude Code did not take the effort picked. Update Claude Code, or set the effort back.' }
+        stream.effort = want
+        isSwitched = true
+      }
+      return { ok: true, text: '' }
+    }
     stream.say = text => new Promise(resolve => {
       if (stream.isClosed) return resolve({ ok: false, text: oneLine(stream.errors, 220) || 'that session is no longer open in this app.', isUnsupported: !stream.hasSpoken })
       const uuid = globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
@@ -3142,11 +3212,17 @@ exit 0
       closeWhenIdle(id)
     }
   }
-  const ownedSay = (id, text, pick = null) => {
-    if (!isOwned(id)) return Promise.resolve({ ok: false, text: 'that session is no longer open in this app.' })
-    if (pick?.mode) owned.get(id).stream.setMode(pick.mode)
+  const ownedSay = async (id, text, pick = null) => {
+    if (!isOwned(id)) return { ok: false, text: 'that session is no longer open in this app.' }
+    const { stream } = owned.get(id)
+    if (pick?.mode) stream.setMode(pick.mode)
     clearTimeout(idleClose.get(id))
-    const said = owned.get(id).stream.say(text)
+    const set = await stream.setEngine(pick?.model ?? '', pick?.effort ?? '')
+    if (!set.ok) {
+      closeWhenIdle(id)
+      return set
+    }
+    const said = stream.say(text)
     said.finally(() => closeWhenIdle(id))
     return said
   }
@@ -3192,6 +3268,123 @@ exit 0
     const listed = [...choices.matchAll(/"([A-Za-z]+)"/g)].map(m => (m[1] === 'manual' ? 'default' : m[1]))
     modesKnown = listed.length > 0 ? [...new Set(['default', ...listed])] : ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk']
     return modesKnown
+  }
+  // Which models this Claude Code offers, with the version behind each name, the effort levels each takes and the one
+  // it starts with, and what a session gets when nothing is picked. All of it is asked of Claude Code itself, over the
+  // stream an editor uses: no prompt is sent, so nothing is spent, and trying each model there lasts only for that
+  // short run and changes no setting. Asked once for each Claude Code (an editor brings its own) and settings folder.
+  const modelLists = new Map()
+  const askModels = async (bin, config) => {
+    const cwd = (await desktop.fs.mkdir(fleetDir, { recursive: true }).then(() => true, () => false)) ? fleetDir : home
+    return new Promise(resolve => {
+      const got = { list: [], own: '', ownEffort: '', version: '', isLimited: false }
+      const waiting = new Map()
+      let buffer = ''
+      let child = null
+      let isDone = false
+      const finish = () => {
+        if (isDone) return
+        isDone = true
+        clearTimeout(timer)
+        for (const done of waiting.values()) done(null)
+        try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* already gone */ }
+        resolve(got.list.length > 0 ? got : null)
+      }
+      const timer = setTimeout(finish, 25000)
+      let count = 0
+      const ask = request => new Promise(done => {
+        if (isDone) return done(null)
+        const id = `fleet-models-${count += 1}`
+        const late = setTimeout(() => { waiting.delete(id); done(null) }, count === 1 ? 20000 : 4000)
+        waiting.set(id, answer => { clearTimeout(late); waiting.delete(id); done(answer) })
+        child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: id, request })}\n`).catch(() => finish())
+      })
+      const talk = async () => {
+        const first = await ask({ subtype: 'initialize' })
+        const offered = Array.isArray(first?.models) ? first.models.filter(m => typeof m?.value === 'string') : []
+        got.version = String(first?.claude_code_version ?? '')
+        const saysEffort = offered.some(m => m.supportsEffort !== undefined || m.supportedEffortLevels !== undefined)
+        const asEntry = m => ({
+          value: m.value,
+          id: String(m.resolvedModel ?? (/^claude-/.test(m.value) ? m.value : '')),
+          name: /^((?:Fable|Mythos|Opus|Sonnet|Haiku) \d[\d.]*)/i.exec(String(m.description ?? ''))?.[1] ?? '',
+          about: /^claude-/.test(m.value) ? '' : oneLine(String(m.description ?? '').split(' · ').slice(1).join(' · '), 120),
+          efforts: Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels.map(String) : saysEffort ? [] : null,
+          effort: '',
+        })
+        got.list = offered.filter(m => m.value !== 'default').map(asEntry)
+        const set = await ask({ subtype: 'get_settings' })
+        got.own = String(set?.applied?.model ?? offered.find(m => m.value === 'default')?.resolvedModel ?? '')
+        got.ownEffort = String(set?.applied?.effort ?? '')
+        // a workplace list of allowed models, or another provider's names: only what Claude Code lists is offered then
+        got.isLimited = Array.isArray(set?.effective?.availableModels) || (typeof set?.applied?.apiProvider === 'string' && set.applied.apiProvider !== 'firstParty')
+        if (set) {
+          for (const m of got.list) {
+            // a full name is checked with Anthropic when it is picked, so only the short names are tried
+            if (/^claude-/.test(m.value) || m.efforts?.length === 0) continue
+            if (!(await ask({ subtype: 'set_model', model: m.value }))) continue
+            const now = await ask({ subtype: 'get_settings' })
+            m.effort = String(now?.applied?.effort ?? '')
+            if (m.id === '') m.id = String(now?.applied?.model ?? '')
+          }
+        }
+        finish()
+      }
+      try {
+        child = desktop.childProcess.spawn(bin, ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'],
+          { cwd, ...(config ? { env: { CLAUDE_CONFIG_DIR: config } } : {}) })
+        Promise.resolve(child.pid).then(pid => { if (pid) ownPids.add(pid) }, () => {})
+        child.stdout.on('data', chunk => {
+          buffer += chunk
+          let at = buffer.indexOf('\n')
+          while (at >= 0) {
+            const line = buffer.slice(0, at)
+            buffer = buffer.slice(at + 1)
+            at = buffer.indexOf('\n')
+            if (!line.includes('control_response')) continue
+            try {
+              const { response } = JSON.parse(line)
+              waiting.get(response?.request_id)?.(response.subtype === 'success' ? response.response ?? {} : null)
+            } catch { /* not an answer */ }
+          }
+        })
+        child.on('error', finish)
+        child.on('close', finish)
+        talk().catch(finish)
+      } catch { finish() }
+    })
+  }
+  const models = async (via = null, isAgain = false) => {
+    const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
+    const key = `${bin}|${via?.config ?? ''}`
+    if (isAgain) modelLists.delete(key)
+    if (!modelLists.has(key)) {
+      const asked = askModels(bin, via?.config ?? '')
+      modelLists.set(key, asked)
+      asked.then(got => { if (!got && modelLists.get(key) === asked) modelLists.delete(key) })
+    }
+    return modelLists.get(key)
+  }
+  // the model a project sets for itself, which comes before your own default there
+  const folderModel = async folder => {
+    const cwd = await resolveFolder(String(folder ?? ''))
+    if (cwd === '' || cwd === home) return ''
+    for (const name of ['settings.local.json', 'settings.json']) {
+      try {
+        const model = JSON.parse(await desktop.fs.readFile(`${cwd}${sep}.claude${sep}${name}`, 'utf8'))?.model
+        if (typeof model === 'string' && model.trim() !== '') return model.trim()
+      } catch { /* none there */ }
+    }
+    return ''
+  }
+  // Claude Code's own update command, in a Terminal window, where it says what it did
+  const updateClaude = async () => {
+    if (platform !== 'darwin') return false
+    const path = `${fleetDir}${sep}update-claude.command`
+    await desktop.fs.mkdir(fleetDir, { recursive: true })
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Updating Claude Code for Claude Fleet."\n${shQuote(await claudePath())} update\n`, 'utf8')
+    await run('chmod', ['+x', path])
+    return (await run('open', [path])) !== null
   }
   // Card summaries and the brief are short one-off runs of Claude Code. Run plainly, each one was a whole Claude Code
   // session: its full system prompt and the description of every tool (about 24,000 tokens before a word of the
@@ -3645,7 +3838,7 @@ exit 0
     const stream = turnStreams.get(s.id)
     if (!stream || stream.isClosed) return null
     if (pick?.mode) stream.setMode(pick.mode)
-    return stream.say(text)
+    return stream.setEngine(pick?.model ?? '', pick?.effort ?? '').then(set => (set.ok ? stream.say(text) : set))
   }
   // Stops whatever a session is doing now. A turn run from here is broken off directly; a terminal session
   // gets the Esc key; a turn running inside an editor can only be stopped there.
@@ -4208,6 +4401,7 @@ exit 0
     return lines
   }
   return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
+    models: { ask: models, ofFolder: folderModel, update: updateClaude, forget: () => modelLists.clear() },
     accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount } } }
 }
 
@@ -4289,11 +4483,11 @@ const sampleSessions = () => {
   const contexts = {
     s1: { tokens: 182000, at: t - 20000, model: 'claude-fable-5-2', ttl: '1h' },
     s2: { tokens: 96000, at: t - m, model: 'claude-fable-5-2', ttl: '1h' },
-    s3: { tokens: 241000, at: t - 125 * m, model: 'claude-opus-5-5', ttl: '1h' },
-    s4: { tokens: 28000, at: t - 3 * m, model: 'claude-sonnet-5-5', ttl: '5m' },
-    s5: { tokens: 64000, at: t - 23 * m, model: 'claude-opus-5-5', ttl: '1h' },
+    s3: { tokens: 241000, at: t - 125 * m, model: 'claude-opus-5-6', ttl: '1h' },
+    s4: { tokens: 28000, at: t - 3 * m, model: 'claude-sonnet-5-6', ttl: '5m' },
+    s5: { tokens: 64000, at: t - 23 * m, model: 'claude-opus-5-6', ttl: '1h' },
   }
-  return list.map(s => ({ ...s, context: contexts[s.id] ?? null, thread: threads[s.id] ?? s.feed, ask: s.feed.find(f => f.who === 'you')?.text ?? '', doing: s.feed[s.feed.length - 1]?.who === 'tool' ? s.feed[s.feed.length - 1].text : '', step: s.feed[s.feed.length - 1]?.who === 'tool' && s.tone === 'working' ? stepFromLine(s.feed[s.feed.length - 1].text) : '', stepAt: s.tone === 'working' ? Date.now() - 40000 : 0 }))
+  return list.map(s => ({ ...s, model: contexts[s.id]?.model ?? '', context: contexts[s.id] ?? null, thread: threads[s.id] ?? s.feed, ask: s.feed.find(f => f.who === 'you')?.text ?? '', doing: s.feed[s.feed.length - 1]?.who === 'tool' ? s.feed[s.feed.length - 1].text : '', step: s.feed[s.feed.length - 1]?.who === 'tool' && s.tone === 'working' ? stepFromLine(s.feed[s.feed.length - 1].text) : '', stepAt: s.tone === 'working' ? Date.now() - 40000 : 0 }))
 }
 
 // ---------- view ----------
@@ -4640,12 +4834,12 @@ const renderSide = now => {
     row.li.className = `side-row ${look.cls}${isClosed ? ' closed' : ''}${s.id === state.selected && !isClosed ? ' on' : ''}`
     row.name.textContent = nameOf(s)
     const said = isFinding ? find.deep.get(s.id) : undefined
-    const subWords = said ? `${s.project}: ${said}` : [scopeNow() === '' || isFinding ? s.project : '', s.app || look.label, isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')
+    const subWords = said ? `${s.project}: ${said}` : [scopeNow() === '' || isFinding ? s.project : '', s.app || look.label, shortModel(s.model), isClosed && s.since ? `${ago(Date.now() - s.since)} ago` : ''].filter(Boolean).join(', ')
     if (row.subWords !== subWords) {
       row.subWords = subWords
       row.sub.replaceChildren(el('span', '', subWords))
     }
-    row.item.title = `${s.project}: ${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
+    row.item.title = `${nameOf(s)}\n${[s.project, s.app, shortModel(s.model)].filter(Boolean).join(', ')}\n${look.label}${isClosed ? '. Closed; click to open its card again.' : ''}`
     if (row.isClosed !== isClosed) {
       row.isClosed = isClosed
       row.act.innerHTML = isClosed ? OPEN_ICON : CLOSE_ICON
@@ -5081,9 +5275,78 @@ const prefs = {
   where: () => readPref('fleet-new-where') || (state.sessions.filter(s => s.app === 'editor').length > state.sessions.filter(s => s.app === 'terminal').length ? 'editor' : 'fleet'),
 }
 // Which model and effort a turn run from here uses, kept per session; 'new' is for sessions started here.
-const MODELS = [['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
-const shortModel = m => (m ? m.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase()) : '')
+const EFFORT_NAMES = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+// A model's name with its version: claude-opus-5-6 is Opus 5.6, whatever a provider or a date adds around it
+const versionOf = m => /(?:fable|mythos|opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(String(m ?? ''))?.slice(1, 3).filter(Boolean).map(Number) ?? []
+const shortModel = m => {
+  const id = String(m ?? '')
+  if (id === '') return ''
+  const at = versionOf(id)
+  const name = at.length > 0 ? `${MODEL_NAMES[familyOf(id)]} ${at.join('.')}` : id.replace(/^claude-/, '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '').replace(/^./, c => c.toUpperCase())
+  return /\[1m\]$/i.test(id) ? `${name} (1M)` : name
+}
+const isOlder = (a, b) => {
+  const [x, y] = [a, b].map(v => (Array.isArray(v) ? v : String(v).split('.').map(Number)))
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0)
+  return false
+}
+// What Claude Code offers comes from Claude Code itself (ops.models). Until it has answered, the names it gave last
+// time are used, or else each family's newest, with no number that could be wrong. The version before the current one
+// of each family can still be picked by its full name, as Anthropic lists it as active (December 2026).
+const EARLIER = ['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-4-5']
+const NO_EFFORT = /haiku-4-5/
+// the newest models, and the Claude Code each needs: said when the one installed is older
+const NEEDS = [['claude-opus-5-6', '2.1.354'], ['claude-sonnet-5-6', '2.1.354']]
+const FAMILIES = ['fable', 'mythos', 'opus', 'sonnet', 'haiku']
+const UNKNOWN_MODELS = { list: ['fable', 'opus', 'sonnet', 'haiku'].map(value => ({ value, id: '', name: `${MODEL_NAMES[value]} (newest)`, about: '', efforts: null, effort: '' })), own: '', ownEffort: '', version: '', isLimited: true }
+const SAMPLE_MODELS = {
+  list: [['fable', 'claude-fable-5-2', 'For your toughest challenges'], ['opus', 'claude-opus-5-6', 'For complex work and everyday tasks'], ['sonnet', 'claude-sonnet-5-6', 'Most efficient for simpler tasks'], ['haiku', 'claude-haiku-5-5', 'Fastest for quick answers']]
+    .map(([value, id, about]) => ({ value, id, name: '', about, efforts: EFFORTS, effort: 'medium' })),
+  own: 'claude-opus-5-6', ownEffort: 'medium', version: '', isLimited: false,
+}
+const modelsRead = { got: new Map(), asked: new Map(), kept: (() => { try { return JSON.parse(localStorage.getItem('fleet-models') ?? '{}') ?? {} } catch { return {} } })() }
+// An editor's sessions run its own Claude Code, which can be another version, with other models behind the same names
+const modelsKey = via => (via?.bin || via?.config ? `${via.bin ?? ''}|${via.config ?? ''}` : '')
+const readModels = (via, isAgain = false) => {
+  if (!state.ops?.models) return
+  const key = modelsKey(via)
+  if (!isAgain && modelsRead.asked.has(key)) return
+  modelsRead.asked.set(key, Date.now())
+  state.ops.models.ask(via, isAgain).then(got => {
+    if (!got) return
+    modelsRead.got.set(key, got)
+    modelsRead.kept = Object.fromEntries([...Object.entries(modelsRead.kept).filter(([k]) => k !== key).slice(-3), [key, got]])
+    try { localStorage.setItem('fleet-models', JSON.stringify(modelsRead.kept)) } catch { /* asked again next time */ }
+    drawNewEngine()
+    if (state.tool === 'fresh') prepareFresh()
+    render()
+  }, () => {})
+}
+const modelsFor = (via = null) => {
+  if (state.mode === 'sample' || state.mode === 'gate') return SAMPLE_MODELS
+  const key = modelsKey(via)
+  if (!modelsRead.asked.has(key)) readModels(via)
+  const known = k => modelsRead.got.get(k) ?? (Array.isArray(modelsRead.kept[k]?.list) ? modelsRead.kept[k] : null)
+  return known(key) ?? known('') ?? UNKNOWN_MODELS
+}
+const plainId = m => String(m ?? '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '').toLowerCase()
+const nameOfModel = m => (m.id ? shortModel(/\[1m\]$/i.test(m.value) && !/\[1m\]$/i.test(m.id) ? `${m.id}[1m]` : m.id) : m.name || shortModel(m.value))
+// the full name behind a pick, when it is known
+const fullModel = (value, info) => (/^claude-/.test(value) ? value : info.list.find(m => m.value === value)?.id ?? '')
+const choicesOf = info => {
+  const rank = m => { const at = FAMILIES.indexOf(familyOf(m.id || m.value)); return at < 0 ? FAMILIES.length : at }
+  const now = [...info.list].sort((a, b) => rank(a) - rank(b))
+  const newest = family => now.filter(m => familyOf(m.id) === family).map(m => versionOf(m.id)).sort((a, b) => (isOlder(a, b) ? 1 : -1))[0]
+  const before = info.isLimited ? [] : EARLIER
+    .filter(id => !now.some(m => plainId(m.id) === id) && newest(familyOf(id)) && isOlder(versionOf(id), newest(familyOf(id))))
+    .map(id => ({ value: id, id, name: '', about: '', efforts: NO_EFFORT.test(id) ? [] : EFFORTS, effort: '' }))
+  return { now, before }
+}
+modelWord = family => {
+  const hit = modelsFor().list.find(m => m.value === family && m.id)
+  return hit ? shortModel(hit.id) : MODEL_NAMES[family] ?? ''
+}
 // The mode decides what Claude may do without asking. The names are Claude Code's own; what each means is said in
 // the tooltip. Bypass permissions is left out on purpose: it switches every check off, and is not a thing to pick
 // from a menu. A session that is already in it keeps it.
@@ -5112,16 +5375,56 @@ const setPick = (id, part) => {
   picks[id] = { ...pickOf(id), ...part }
   try { localStorage.setItem('fleet-picks', JSON.stringify(picks)) } catch { /* not kept */ }
 }
-const fillPick = (modelBox, effortBox, id, ownModel, ownLabel) => {
+// The model and effort pickers, wherever they are. Every model is named with its version. The first line of each is
+// what runs when nothing is picked: `own.model` with why (`own.label`), and `own.effort` when that is known.
+const fillPick = (modelBox, effortBox, id, own) => {
   const pick = pickOf(id)
-  const want = [['', ownModel ? `${ownModel} (${ownLabel})` : ownLabel], ...MODELS]
-  if (modelBox.dataset.key !== JSON.stringify(want)) {
-    modelBox.dataset.key = JSON.stringify(want)
-    modelBox.replaceChildren(...want.map(([value, label]) => { const o = el('option', '', label); o.value = value; return o }))
+  const { info } = own
+  const { now, before } = choicesOf(info)
+  const ownName = shortModel(own.model)
+  const isPicked = m => m.value === pick.model
+  // the model already on the first line is not listed twice
+  const keep = m => isPicked(m) || own.model === '' || plainId(m.id) !== plainId(own.model) || nameOfModel(m) !== ownName
+  const group = (label, items) => ({ label, items: items.filter(keep).map(m => [m.value, nameOfModel(m)]) })
+  const groups = [group('Current', now), group('Earlier versions', before)]
+  // one picked earlier that is on neither list stays, by its name
+  if (pick.model !== '' && ![...now, ...before].some(isPicked)) groups[0].items.unshift([pick.model, shortModel(pick.model)])
+  const want = { first: ownName ? `${ownName} (${own.label})` : own.unknown, groups }
+  const key = JSON.stringify(want)
+  const option = ([value, label]) => { const o = el('option', '', label); o.value = value; return o }
+  if (modelBox.dataset.key !== key) {
+    modelBox.dataset.key = key
+    modelBox.replaceChildren(option(['', want.first]), ...groups.filter(g => g.items.length > 0).map(g => {
+      const box = el('optgroup')
+      box.label = g.label
+      box.append(...g.items.map(option))
+      return box
+    }))
   }
-  if (effortBox.options.length === 0) effortBox.replaceChildren(...[['', 'Its own effort'], ...EFFORTS.map(e => [e, `${e} effort`])].map(([value, label]) => { const o = el('option', '', label); o.value = value; return o }))
   modelBox.value = pick.model
-  effortBox.value = pick.effort
+  const at = pick.model !== '' ? [...now, ...before].find(isPicked) : [...now, ...before].find(m => m.id !== '' && plainId(m.id) === plainId(own.model))
+  const levels = at?.efforts ?? EFFORTS
+  const starts = pick.model !== '' ? at?.effort ?? '' : own.effort ?? ''
+  const effort = levels.includes(pick.effort) ? pick.effort : ''
+  const efforts = levels.length === 0 ? [['', 'No effort levels']] : [
+    ['', starts ? `${EFFORT_NAMES[starts] ?? starts} effort (${pick.model !== '' ? 'its default' : own.label})` : pick.model !== '' ? 'Its default effort' : own.unknownEffort],
+    ...levels.filter(e => e !== starts || e === effort).map(e => [e, `${EFFORT_NAMES[e] ?? e} effort`]),
+  ]
+  const effortKey = JSON.stringify(efforts)
+  if (effortBox.dataset.key !== effortKey) {
+    effortBox.dataset.key = effortKey
+    effortBox.replaceChildren(...efforts.map(option))
+  }
+  effortBox.value = effort
+  effortBox.dataset.none = levels.length === 0 ? '1' : ''
+  return { at, levels }
+}
+// What is sent with a message or a new session: an effort the model does not have is left out
+const sendPick = (id, info, ownModel = '') => {
+  const pick = pickOf(id)
+  const { now, before } = choicesOf(info)
+  const at = [...now, ...before].find(m => (pick.model !== '' ? m.value === pick.model : m.id !== '' && plainId(m.id) === plainId(ownModel)))
+  return { ...pick, effort: at?.efforts && !at.efforts.includes(pick.effort) ? '' : pick.effort }
 }
 const canTypeInto = s => !s.termApp || /^(Terminal|iTerm|tmux)$/.test(s.termApp)
 const termName = app => (!app ? 'its terminal' : /^(Terminal|iTerm|tmux)$/.test(app) ? app : `${app}'s terminal`)
@@ -5129,11 +5432,61 @@ const routeOf = target => (!target ? '' : target.owned ? 'pipe' : target.tty && 
 // Sessions a message from here cannot reach at all: a background session with no window attached, and one with
 // nothing saved yet that is not typed into (Claude Code cannot run a turn of a conversation it has not saved).
 const cannotReach = s => state.mode === 'live' && Boolean(s) && !s.owned && ((s.isBackground && !s.tty) || (routeOf(s) === 'turn' && typeof s.size === 'number' && s.size < 0))
-fillPick($('new-model'), $('new-effort'), 'new', '', 'Your default model')
+// VS Code and, away from a Mac, a terminal are opened by a link that carries only the task: they choose the model
+// themselves, so the pickers say what they will use instead of taking a choice that would be lost.
+const takesPick = where => where === 'fleet' || (where === 'terminal' && (state.mode !== 'live' || /Mac/i.test(navigator.platform)))
+const editorVia = () => state.sessions.map(s => s.via).find(v => /[\\/]extensions[\\/]anthropic\.claude-code/.test(v?.bin ?? '')) ?? null
+const newEngine = { folder: '', model: '' }
+const drawNewEngine = () => {
+  const where = prefs.where()
+  const canPick = takesPick(where)
+  const info = modelsFor(where === 'editor' ? editorVia() : null)
+  const own = newEngine.model ? fullModel(newEngine.model, info) || newEngine.model : info.own
+  const isProject = newEngine.model !== ''
+  const { at } = fillPick($('new-model'), $('new-effort'), canPick ? 'new' : '', {
+    info, model: own, label: isProject ? "this project's default" : 'your default', unknown: 'Your default model', unknownEffort: 'Your default effort', effort: isProject ? '' : info.ownEffort,
+  })
+  $('new-model').disabled = $('new-mode').disabled = !canPick
+  $('new-effort').disabled = !canPick || $('new-effort').dataset.none === '1'
+  $('new-mode').title = fillMode($('new-mode'), canPick ? 'new' : '', '', 'Your default mode') || 'The mode set in your Claude Code settings'
+  const place = where === 'editor' ? 'VS Code' : 'The terminal'
+  // which version that is can be told only from VS Code's own Claude Code, once one of its sessions has been seen
+  const isKnown = own !== '' && (where !== 'editor' || editorVia() !== null || state.mode !== 'live')
+  $('new-engine-hint').textContent = !canPick
+    ? `${place} chooses these itself: it starts with ${isKnown ? `${shortModel(own)}, ${isProject ? "this project's default" : 'your default'}` : 'your default model'}. To use another, ${where === 'editor' ? "click the model's name under its message box before you press Enter, or" : 'type /model there, or'} start the session in Claude Fleet instead.`
+    : [at?.about ? `${nameOfModel(at)}: ${at.about.replace(/^./, c => c.toLowerCase()).replace(/^your\b/, 'your')}.` : '', at?.efforts?.length === 0 ? '' : 'Higher effort thinks longer and uses more of your plan.'].filter(Boolean).join(' ')
+  // a Claude Code too old for the newest models, said with a way to update it
+  const main = modelsFor()
+  const missing = state.mode === 'live' && main.version !== '' && !main.isLimited ? NEEDS.filter(([id, needs]) => isOlder(main.version, needs) && !main.list.some(m => plainId(m.id) === id)) : []
+  $('new-update').hidden = missing.length === 0
+  if (missing.length > 0) $('new-update-text').textContent = `${missing.map(([id]) => shortModel(id)).join(' and ')} ${missing.length > 1 ? 'need' : 'needs'} Claude Code ${missing[0][1]} or newer; yours is ${main.version}.`
+  $('new-update-go').hidden = !/Mac/i.test(navigator.platform)
+}
+let folderTimer = 0
+const readFolderModel = () => {
+  clearTimeout(folderTimer)
+  folderTimer = setTimeout(async () => {
+    const folder = $('new-folder').value.trim()
+    if (folder === newEngine.folder) return
+    newEngine.folder = folder
+    const model = folder !== '' && state.ops?.models ? await state.ops.models.ofFolder(folder).catch(() => '') : ''
+    if (newEngine.folder !== folder) return
+    newEngine.model = model
+    drawNewEngine()
+  }, 250)
+}
+$('new-folder').addEventListener('input', readFolderModel)
+$('new-folder').addEventListener('change', readFolderModel)
+$('new-update-go').addEventListener('click', async () => {
+  const opened = await state.ops?.models?.update().catch(() => false)
+  $('new-update-text').textContent = opened ? 'Terminal is updating Claude Code. When it is done, open New session again to see the new models.' : 'Run "claude update" in a terminal, then open New session again.'
+  $('new-update-go').hidden = true
+  modelsRead.asked.delete('')
+})
 $('new-mode').title = fillMode($('new-mode'), 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings'
 $('new-mode').addEventListener('change', e => { setPick('new', { mode: e.target.value }); e.target.title = fillMode(e.target, 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings' })
-$('new-model').addEventListener('change', e => setPick('new', { model: e.target.value }))
-$('new-effort').addEventListener('change', e => setPick('new', { effort: e.target.value }))
+$('new-model').addEventListener('change', e => { setPick('new', { model: e.target.value }); drawNewEngine() })
+$('new-effort').addEventListener('change', e => { setPick('new', { effort: e.target.value }); drawNewEngine() })
 $('stop').addEventListener('click', async () => {
   const target = state.sessions.find(s => s.id === state.selected)
   if (!target || !state.ops?.stop) return
@@ -5198,6 +5551,7 @@ const drawWhere = () => {
     btn.setAttribute('aria-checked', String(btn.dataset.where === now))
   }
   $('new-where-hint').textContent = WHERE_HINT[now]
+  drawNewEngine()
 }
 $('new-where').addEventListener('click', e => {
   const where = e.target.closest('button')?.dataset.where
@@ -5246,7 +5600,10 @@ const ctxOf = (s, now = Date.now()) => {
   const ttl = CACHE_MS[kind]
   const age = c.at > 0 ? Math.max(0, now - c.at) : Infinity
   const picked = s.id ? pickOf(s.id).model : ''
-  const isOtherModel = Boolean(picked) && familyOf(picked) !== '' && familyOf(c.model) !== '' && familyOf(picked) !== familyOf(c.model)
+  // each version of a model has a cache of its own, so Opus 5.6 does not read what Opus 5.5 left there
+  const pickedId = picked ? fullModel(picked, modelsFor(s.via)) : ''
+  const isOtherModel = Boolean(picked) && (pickedId && /^claude-/.test(c.model ?? '') ? plainId(pickedId) !== plainId(c.model)
+    : familyOf(picked) !== '' && familyOf(c.model) !== '' && familyOf(picked) !== familyOf(c.model))
   const isBusy = s.tone === 'working' || s.tone === 'shell'
   return { tokens: c.tokens, age, ttl, kind, isBusy, isOtherModel, isWarm: (isBusy || age < ttl) && !isOtherModel, left: ttl - age }
 }
@@ -5320,7 +5677,21 @@ const prepareFresh = () => {
     btn.classList.toggle('on', btn.dataset.where === (fresh.where ?? where))
     btn.setAttribute('aria-checked', String(btn.dataset.where === (fresh.where ?? where)))
   }
-  $('fresh-where-hint').textContent = (fresh.where ?? where) === 'editor' ? 'VS Code opens with a short first message that points to the note; press Enter there to start it.'
+  // the new session goes on as this one does, unless something else is picked for it
+  const was = s ? pickOf(s.id) : { model: '', effort: '', mode: '' }
+  const info = modelsFor()
+  const canPick = takesPick(fresh.where ?? where)
+  const mode = modeName(was.mode || s?.permission)
+  if (canPick) {
+    fillPick($('fresh-model'), $('fresh-effort'), 'fresh', { info, model: was.model ? fullModel(was.model, info) || was.model : s?.model ?? '', label: 'as now', unknown: 'The same model', unknownEffort: 'The same effort', effort: was.effort })
+    $('fresh-mode').title = fillMode($('fresh-mode'), 'fresh', mode, mode ? 'as now' : 'The same mode')
+  } else {
+    fillPick($('fresh-model'), $('fresh-effort'), '', { info, model: '', label: '', unknown: 'Your default model', unknownEffort: 'Your default effort', effort: '' })
+    $('fresh-mode').title = fillMode($('fresh-mode'), '', '', 'Your default mode')
+  }
+  $('fresh-model').disabled = $('fresh-mode').disabled = !canPick
+  $('fresh-effort').disabled = !canPick || $('fresh-effort').dataset.none === '1'
+  $('fresh-where-hint').textContent = (fresh.where ?? where) === 'editor' ? 'VS Code opens with a short first message that points to the note; press Enter there to start it. VS Code chooses the model itself: click its name under the message box to change it.'
     : (fresh.where ?? where) === 'terminal' ? 'A Terminal window opens and the new session starts in it at once.'
       : 'The new session runs here in Fleet: it asks you here for permissions, and you can open it in VS Code later from its past conversations.'
 }
@@ -5363,7 +5734,8 @@ const freshStart = async (id, where) => {
   if (why) { say(why); return }
   const next = nextPart(s)
   const label = `${next.base} · part ${next.part}`
-  const run = { phase: 'note', since: Date.now(), text: 'writing its handoff note', label }
+  // what was picked for the new session, kept now: the panel can be opened for another session meanwhile
+  const run = { phase: 'note', since: Date.now(), text: 'writing its handoff note', label, pick: fresh.id === id ? sendPick('fresh', modelsFor(), s.model ?? '') : { model: '', effort: '', mode: '' } }
   fresh.runs.set(id, run)
   fresh.busy.add(id)
   // from here it runs on its own: the panel closes, and the card shows each step
@@ -5391,7 +5763,7 @@ const freshStart = async (id, where) => {
     const record = state.ops.recordPath(s.id, s.cwd)
     const head = `Continuing earlier work, part ${next.part} of «${next.base}» (session ${s.id}).`
     const message = `${head}\n\nThe earlier session wrote the handoff note below at its end, and this session starts from it instead of from that whole conversation. The note is also saved at ${notePath}. The full record of the earlier session is at ${record}; if a detail is missing from the note, search that record, which is long, rather than reading it whole.\n\n${got.note}\n\nCarry on from where it left off. First say in two or three lines what you understand the next step to be, then do it.`
-    const pick = { model: pickOf(s.id).model || s.model || '', effort: pickOf(s.id).effort || '', mode: pickOf(s.id).mode || (/^(acceptEdits|plan|auto|dontAsk)$/.test(s.permission ?? '') ? s.permission : '') }
+    const pick = { model: run.pick.model || pickOf(s.id).model || s.model || '', effort: run.pick.effort || (run.pick.model ? '' : pickOf(s.id).effort) || '', mode: run.pick.mode || pickOf(s.id).mode || (/^(acceptEdits|plan|auto|dontAsk)$/.test(s.permission ?? '') ? s.permission : '') }
     // Done: said where you are, and as a notification when those are on. The old card makes way, unless you are
     // reading its conversation; and you are taken to the new one only if you were still on the old one.
     const done = words => {
@@ -5420,6 +5792,7 @@ const freshStart = async (id, where) => {
     }
     const made = await state.ops.startSession(s.cwd, message, (newId, request) => askApproval({ id: newId, project: s.project }, request), pick)
     if (!made.ok) { stop(made.text); return }
+    if (pick.effort) setPick(made.id, { effort: pick.effort })
     keepLineage(made.id, { part: next.part, base: next.base, fromId: s.id })
     state.sending.add(made.id)
     if (state.selected === s.id) state.wanted = made.id
@@ -5460,12 +5833,14 @@ const noteOwnSpend = (what, got) => {
   if (ownSpend.length > 3000) ownSpend.splice(0, ownSpend.length - 3000)
   try { localStorage.setItem('fleet-own-spend', JSON.stringify(ownSpend)) } catch { /* counted for this run only */ }
 }
+// Which model writes summaries and the brief: Sonnet unless another is picked in the settings
+const summaryModel = () => { const picked = readPref('fleet-summary-model') ?? ''; return /^[\w.[\]-]+$/.test(picked) ? picked : 'sonnet' }
 // A question for Claude from this app: the small run when this Claude Code allows it, else the plain one.
 let isLeanRefused = false
 const askClaude = async (prompt, what, plainOptions = {}) => {
   if (state.ops?.leanAsk && !isLeanRefused) {
     try {
-      const got = await state.ops.leanAsk(prompt)
+      const got = await state.ops.leanAsk(prompt, summaryModel())
       noteOwnSpend(what, got)
       return got
     } catch (error) {
@@ -5499,7 +5874,7 @@ const summarise = async () => {
     const lines = { goal: line('Goal'), done: line('Done'), next: line('Next') }
     if (lines.goal === '' && lines.done === '') throw new Error('no summary came back')
     const name = line('Name').replace(/^["'“”]+|["'“”.]+$/g, '').slice(0, 64)
-    summaries.set(s.id, { size: s.size, ...lines, name })
+    summaries.set(s.id, { size: s.size, ...lines, name, by: /^claude-/.test(reply.model ?? '') ? reply.model : '' })
     keepAiName(s.id, name)
     noteAuth(true)
     try { localStorage.setItem('fleet-summaries-v3', JSON.stringify(Object.fromEntries([...summaries].slice(-80)))) } catch { /* not kept */ }
@@ -5533,12 +5908,12 @@ const summaryOf = s => {
   if (goal !== nameOf(s)) rows.push({ k: 'Goal', v: goal })
   if (ai?.done) rows.push({ k: 'Done', v: ai.done })
   else if (!isWaiting && s.last && !isBusy) rows.push({ k: 'Done', v: s.last })
-  if (isWaiting) rows.push({ k: 'Waiting on you', v: s.last || ai?.next || 'It stopped to ask you something.', cls: 'wait' })
+  if (isWaiting) rows.unshift({ k: 'Waiting on you', v: s.last || ai?.next || 'It stopped to ask you something.', cls: 'wait' })
   else if (ai?.next && !isBusy) rows.push({ k: 'Next', v: ai.next })
   // an old notice that a limit was hit is not what a working session is doing now
   const isNotice = /hit your\b[^.]*\blimit|usage limit|limit reached|^API Error/i.test(s.last ?? '')
   if (isBusy) rows.push({ k: 'Now', v: s.step || (s.doing ? stepFromLine(s.doing) : '') || (isNotice ? '' : s.last) || 'Working…', cls: 'now' })
-  return { rows, isByClaude: Boolean(ai?.goal || ai?.done) }
+  return { rows, isByClaude: Boolean(ai?.goal || ai?.done), by: shortModel(ai?.by) }
 }
 
 const inFlight = new Map()
@@ -6011,7 +6386,7 @@ const renderSheet = now => {
       fresh.hidden = state.mode !== 'live' || !s.cwd
       fresh.addEventListener('click', () => startFresh(s, f))
       // the model it was sent on is used up: the same message again, on the model suggested
-      const retry = el('button', 'md-copy', `Send again with ${MODEL_NAMES[f.retryModel] ?? 'another model'}`)
+      const retry = el('button', 'md-copy', `Send again with ${modelWord(f.retryModel) || 'another model'}`)
       retry.type = 'button'
       retry.title = 'Sends it again on this model, and uses this model for this session from now on. You can change it under the message box.'
       retry.hidden = !f.retryModel || state.mode !== 'live'
@@ -6036,6 +6411,11 @@ const renderSheet = now => {
       time.dateTime = new Date(f.at).toISOString()
       time.title = asDate(f.at) ? fullFormat.format(asDate(f.at)) : ''
       meta.append(time)
+    }
+    if (f.who === 'claude' && f.model && !f.isNote) {
+      const by = el('span', 'msg-model', `· ${shortModel(f.model)}`)
+      by.title = `This reply was written by ${shortModel(f.model)}`
+      meta.append(by)
     }
     if (how) {
       const note = el('span', `sent-how${how.isWarn ? ' warn' : ''}`, how.text)
@@ -6287,9 +6667,21 @@ const makeCol = (s, index) => {
   link.addEventListener('pointerdown', e => e.stopPropagation())
   const branch = el('div', 'card-branch')
   const feed = el('ol', 'feed')
+  const quick = el('div', 'quick')
+  quick.hidden = true
+  for (const word of ['Yes', 'No']) {
+    const btn = el('button', '', word)
+    btn.type = 'button'
+    btn.title = `Send "${word}" to this session`
+    btn.addEventListener('click', e => { e.stopPropagation(); answer(s.id, word) })
+    btn.addEventListener('dblclick', e => e.stopPropagation())
+    btn.addEventListener('pointerdown', e => e.stopPropagation())
+    btn.addEventListener('keydown', e => e.stopPropagation())
+    quick.append(btn)
+  }
   const glow = el('i', 'card-glow')
   // what it is and where, then what is going on with it, then its summary
-  card.append(top, stateRow, branch, where, freshRun, freshBtn, link, bg, wait, feed, glow)
+  card.append(top, stateRow, branch, where, freshRun, freshBtn, link, bg, wait, feed, quick, glow)
   wrap.append(card)
 
   card.addEventListener('pointerdown', e => armDrag(e, s.id))
@@ -6323,7 +6715,7 @@ const makeCol = (s, index) => {
     syncFlow()
   })
   $('fleet').append(wrap)
-  return { wrap, card, key, name, stateWord, since, ctx, ctxN, ctxW, freshBtn, freshRun, link, where, branch, bg, bgText, bgTime, wait, feed, feedKey: null }
+  return { wrap, card, key, name, stateWord, since, ctx, ctxN, ctxW, freshBtn, freshRun, link, where, branch, bg, bgText, bgTime, wait, feed, quick, feedKey: null }
 }
 
 const setHero = (s, now) => {
@@ -6488,6 +6880,7 @@ const drawFilters = cards => {
   }
 }
 const renderNow = () => {
+  document.documentElement.classList.toggle('tool-open', state.tool !== '')
   const all = state.sessions
   const everyCard = cardsAll()
   const sessions = shown()
@@ -6607,7 +7000,8 @@ const renderNow = () => {
       ? [...sum.rows, { k: 'You ran', v: `$ ${oneLine(ran.cmd, 110)}${ran.isRunning ? '  …' : ran.code === 0 ? '' : `  (exit ${ran.code})`}`, cls: 'now' }]
       : sum.rows
     const hasQuick = s.tone === 'attention' && isYesNo(s.last) && state.mode !== 'gate'
-    const feedKey = JSON.stringify([rows, isBusy, sum.isByClaude, hasQuick])
+    if (c.quick.hidden === hasQuick) c.quick.hidden = !hasQuick
+    const feedKey = JSON.stringify([rows, isBusy, sum.isByClaude, sum.by])
     if (feedKey !== c.feedKey) {
       const isUpdate = c.feedKey !== null
       c.feedKey = feedKey
@@ -6622,19 +7016,7 @@ const renderNow = () => {
         typing.append(el('i'), el('i'), el('i'))
         items.push(typing)
       }
-      if (hasQuick) {
-        const quick = el('li', 'quick')
-        for (const word of ['Yes', 'No']) {
-          const btn = el('button', '', word)
-          btn.type = 'button'
-          btn.title = `Send "${word}" to this session`
-          btn.addEventListener('click', e => { e.stopPropagation(); answer(s.id, word) })
-          btn.addEventListener('dblclick', e => e.stopPropagation())
-          quick.append(btn)
-        }
-        items.push(quick)
-      }
-      if (sum.isByClaude) items.push(el('li', 'sum-by', 'Summary written by Claude'))
+      if (sum.isByClaude) items.push(el('li', 'sum-by', `Summary written by ${sum.by || 'Claude'}`))
       c.feed.replaceChildren(...items)
     }
   }
@@ -6722,11 +7104,12 @@ const renderNow = () => {
   $('via').disabled = true
   $('bar-opts').hidden = !target || isShell
   if (target) {
-    fillPick($('pick-model'), $('pick-effort'), target.id, shortModel(target.model), "session's model")
-    const isFixed = state.mode === 'live' && route !== 'turn'
-    $('pick-model').disabled = $('pick-effort').disabled = isFixed
+    fillPick($('pick-model'), $('pick-effort'), target.id, { info: modelsFor(route === 'typed' ? null : target.via), model: target.model ?? '', label: "session's model", unknown: "Session's model", unknownEffort: "Session's effort", effort: '' })
+    const isFixed = state.mode === 'live' && route === 'typed'
+    $('pick-model').disabled = isFixed
+    $('pick-effort').disabled = isFixed || $('pick-effort').dataset.none === '1'
     // the mode can also be changed for a session started here; one in a terminal changes its own
-    const modeWhat = fillMode($('pick-mode'), target.id, modeName(target.permission), modeName(target.permission) ? "session's mode" : 'Its own mode')
+    const modeWhat = fillMode($('pick-mode'), target.id, modeName(target.permission), modeName(target.permission) ? "session's mode" : "Session's mode")
     $('pick-mode').disabled = state.mode === 'live' && route === 'typed'
     $('pick-mode').title = $('pick-mode').disabled ? 'This session runs in a terminal: press Shift+Tab there to change its mode' : modeWhat || 'The mode this session is already in. Pick another for messages you send from here.'
     // how big its conversation is, and what the next message costs because of it
@@ -6737,7 +7120,7 @@ const renderNow = () => {
         : cx.isWarm ? `Context ${fmtTok(cx.tokens)} · cache warm ${ago(cx.left)}` : `Context ${fmtTok(cx.tokens)}`
     $('ctx-chip').title = ctxTip(cx)
     $('ctx-chip').classList.toggle('cold', isCold(cx))
-    $('bar-opts').title = !isFixed ? 'Used for messages you send to this session from here' : route === 'typed' ? 'This session runs in a terminal: type /model there or send it from here to change it' : 'Set when this session was started'
+    $('bar-opts').title = isFixed ? 'This session runs in a terminal: send /model with a name, such as /model opus, to change it' : route === 'pipe' ? 'Used from your next message on' : 'Used for messages you send to this session from here'
   }
   $('via').textContent = { pipe: 'straight in', typed: 'typed in its terminal', turn: target?.app === 'editor' ? 'run from here, ask me here' : 'run from here' }[route] ?? ''
   $('via').title = 'How your message reaches this session'
@@ -6756,7 +7139,7 @@ const renderNow = () => {
       ? `${target.project} runs in the background (claude --bg), and Claude Code lets nothing else write to it. Press "Open in Terminal" to attach a window to it; messages from here are then typed into that window.`
       : target.tty ? `Nothing has been said in ${target.project} yet, and Fleet cannot type into ${termName(target.termApp)}, so a message from here cannot reach it. Write its first message in its own window; then Fleet can carry it on.`
         : `Nothing has been said in ${target.project} yet, so Claude Code has no conversation to carry on from here. Write its first message in its own window, or start a new session from here.`)
-    : limited && extra.length === 0 ? `${MODEL_NAMES[limited.family]} is used up${limited.until ? ` until ${limited.until}` : ''}, so a message to ${target.project} on it would not go through. Pick another model below.`
+    : limited && extra.length === 0 ? `${modelWord(limited.family)} is used up${limited.until ? ` until ${limited.until}` : ''}, so a message to ${target.project} on it would not go through. Pick another model below.`
     : (state.isDemo && !state.note.includes(sampleWord()) ? '' : state.note) || (extra.length > 0 ? `Goes to ${extra.length + 1} sessions, each in its own way. Hold ${isMac ? 'Cmd' : 'Ctrl'} and click a card to add or drop one.`
     : state.mode === 'live'
     ? !target ? ''
@@ -6774,10 +7157,11 @@ const renderNow = () => {
     : state.mode === 'sample' && !state.isDemo ? 'Sample data: a message you send here goes nowhere.' : '')
 }
 
-// ---------- tools: new session, brief, Slack and alerts ----------
+// ---------- tools: new session, brief, settings ----------
 
 const tool = $('tool')
-const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Slack and alerts', doctor: 'Finding sessions', help: 'How it works', fresh: 'Fresh start' }
+// (settings keep the id `slack`, the name they had first)
+const TOOL_NAMES = { new: 'Start a session', brief: 'Brief', slack: 'Settings', doctor: 'Finding sessions', help: 'How it works', fresh: 'Fresh start' }
 const brief = { text: '', at: 0, isBusy: false }
 
 const closeTool = () => {
@@ -6794,6 +7178,7 @@ const openTool = kind => {
     state.open = ''
   }
   state.tool = kind
+  document.documentElement.classList.add('tool-open')
   $('tool-h').textContent = TOOL_NAMES[kind]
   for (const k of Object.keys(TOOL_NAMES)) $(`f-${k}`).hidden = k !== kind
   tool.hidden = true
@@ -6804,7 +7189,11 @@ const openTool = kind => {
   if (kind === 'brief') prepareBrief()
   if (kind === 'slack') prepareSlack()
   if (kind === 'doctor') prepareDoctor()
-  if (kind === 'fresh') { fresh.where = undefined; prepareFresh() }
+  if (kind === 'fresh') {
+    fresh.where = undefined
+    setPick('fresh', { model: '', effort: '', mode: '' })
+    prepareFresh()
+  }
   render()
 }
 $('tools').addEventListener('click', e => {
@@ -6832,7 +7221,7 @@ const drawNewChips = () => {
     const pick = el('button', 'new-chip-pick', project)
     pick.type = 'button'
     pick.title = cwd
-    pick.addEventListener('click', () => { $('new-folder').value = cwd; $('new-task').focus() })
+    pick.addEventListener('click', () => { $('new-folder').value = cwd; readFolderModel(); $('new-task').focus() })
     const drop = el('button', 'new-chip-x', '×')
     drop.type = 'button'
     drop.title = `Remove ${project} from this list. The folder itself is not touched.`
@@ -6848,7 +7237,12 @@ const drawNewChips = () => {
 const prepareNew = () => {
   drawNewChips()
   $('new-out').textContent = ''
+  // Claude Code may have been updated, or a default changed, since it was last asked
+  if (state.mode === 'live' && Date.now() - (modelsRead.asked.get('') ?? 0) > 600000) readModels(null, true)
+  newEngine.folder = ''
+  newEngine.model = ''
   drawWhere()
+  readFolderModel()
   $('new-folder').focus()
 }
 $('f-new').addEventListener('submit', async e => {
@@ -6865,6 +7259,7 @@ $('f-new').addEventListener('submit', async e => {
     const entry = { who: 'you', text: task }
     state.sessions = [...state.sessions, {
       id, app: 'terminal', name: 'new', cwd: folder, project: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, tone: 'working', since: now, startedAt: now,
+      model: fullModel(pickOf('new').model, SAMPLE_MODELS) || SAMPLE_MODELS.own,
       branch: '', title: oneLine(task, 80), last: 'Starting…', feed: [entry], thread: [entry], ask: oneLine(task, 200), doing: '',
     }]
     $('new-task').value = ''
@@ -6880,7 +7275,7 @@ $('f-new').addEventListener('submit', async e => {
     const project = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder
     const where = prefs.where()
     if (where !== 'fleet') {
-      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task, pickOf('new')))
+      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task, sendPick('new', modelsFor(), newEngine.model || modelsFor().own)))
       $('new-out').textContent = opened.text
       if (opened.ok) {
         $('new-task').value = ''
@@ -6888,15 +7283,17 @@ $('f-new').addEventListener('submit', async e => {
       }
       return
     }
-    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request), pickOf('new'))
+    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request), sendPick('new', modelsFor(), newEngine.model || modelsFor().own))
     $('new-out').textContent = made.text
     if (made.ok) {
+      const { effort } = sendPick('new', modelsFor(), newEngine.model || modelsFor().own)
+      if (effort) setPick(made.id, { effort })
       $('new-task').value = ''
       state.sending.add(made.id)
       state.wanted = made.id
       made.first.then(sent => {
         noteAuth(sent.ok, sent.text)
-        state.note = sent.ok ? `${project} finished its first turn.` : `${project} stopped: ${sent.text}`
+        state.note = sent.ok ? `${project} finished its first turn.` : `${project} stopped: ${plainWhy(sent.text).text}`
       }).finally(() => settleTurn(made.id))
       closeTool()
       setTimeout(() => state.rescan?.(), 1500)
@@ -7015,9 +7412,10 @@ const showBrief = text => {
   $('brief-text').replaceChildren(...text.split('\n').filter(line => line.trim() !== '').map(line =>
     el('p', line.startsWith('-') ? '' : 'head', line)))
 }
+const nameOfSummary = () => { const id = fullModel(summaryModel(), modelsFor()); return id ? shortModel(id) : modelWord(summaryModel()) || shortModel(summaryModel()) }
 const prepareBrief = async () => {
   $('brief-hint').textContent = state.mode === 'live'
-    ? 'A plain-English summary of every session whose card is open: what it is about, where it stands and what is waiting on you. Writing it sends the recent part of each conversation to Claude through your Claude account. No session is interrupted.'
+    ? 'A plain-English summary of every session whose card is open: what it is about, where it stands and what is waiting on you. Writing it sends the recent part of each conversation to Claude through your Claude account. No session is interrupted.' + ` ${nameOfSummary()} writes it; pick another model under Settings.`
     : state.isDemo ? 'A summary of every session, put together from the made-up cards.' : 'A summary of every session. With sample data it is put together from the cards; in the app Claude writes it from each conversation.'
   $('brief-out').textContent = brief.at ? `Written ${ago(Date.now() - brief.at)} ago` : ''
   $('brief-slack').disabled = true
@@ -7085,7 +7483,7 @@ $('brief-slack').addEventListener('click', async () => {
   $('brief-out').textContent = 'Sending…'
   let ok = false
   try { ok = await state.ops.postSlack(`:clipboard: *Claude Fleet brief*\n\n${brief.text}`) } catch { /* reported below */ }
-  $('brief-out').textContent = ok ? 'Sent to Slack.' : 'Slack did not accept it. Check the webhook under Slack and alerts.'
+  $('brief-out').textContent = ok ? 'Sent to Slack.' : 'Slack did not accept it. Check the webhook under Settings.'
   $('brief-slack').disabled = false
 })
 
@@ -7197,14 +7595,27 @@ const drawColors = () => {
     return row
   }))
 }
+const drawSummaryModel = () => {
+  const box = $('sum-model')
+  const picked = summaryModel()
+  const items = choicesOf(modelsFor()).now.map(m => [m.value, nameOfModel(m)])
+  if (!items.some(([value]) => value === picked)) items.push([picked, shortModel(picked)])
+  box.replaceChildren(...items.map(([value, label]) => { const o = el('option', '', label); o.value = value; return o }))
+  box.value = picked
+}
+$('sum-model').addEventListener('change', e => {
+  writePref('fleet-summary-model', e.target.value)
+  summing.pausedUntil = 0
+})
 const prepareSlack = async () => {
   const isLive = state.mode === 'live'
-  $('slack-set').disabled = !isLive
+  $('slack-set').disabled = $('computer-set').disabled = !isLive
   $('slack-hint').textContent = isLive
     ? 'These are the same settings the Fleet plugin uses, kept in ~/.claude/fleet on this computer.'
     : state.isDemo ? 'Demo: these work again once demo mode is off. The look, the background and demo mode itself can be changed now.' : 'Sample data: these settings work in the installed app, where they are shared with the Fleet plugin.'
   $('notify').checked = readPref('fleet-notify') === '1'
   $('ai-sum').checked = wantsAiSummary()
+  drawSummaryModel()
   state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
   $('pause-ready').closest('label').hidden = !state.ops?.pause?.isAvailable
   $('awake-row').hidden = !state.ops?.keepAwake?.isAvailable
@@ -7275,7 +7686,10 @@ const drawTheme = () => {
   const motion = readPref('fleet-motion') === 'off' ? 'off' : 'on'
   const bg = readPref('fleet-bg') === 'code' ? 'code' : 'charge'
   const awakeHow = readPref('fleet-awake') ?? ''
-  for (const btn of $('awake-pick').children) btn.setAttribute('aria-checked', String(btn.dataset.awakePick === awakeHow))
+  for (const btn of $('awake-pick').children) {
+    btn.classList.toggle('on', btn.dataset.awakePick === awakeHow)
+    btn.setAttribute('aria-checked', String(btn.dataset.awakePick === awakeHow))
+  }
   $('awake-row').hidden = !state.ops?.keepAwake?.isAvailable
   $('awake-hint').hidden = !state.ops?.keepAwake?.isAvailable
   for (const btn of $('motion-pick').children) {
@@ -7677,17 +8091,17 @@ const deliver = (target, text, isOneOfMany) => {
   }
   // a session this app started is still open on its own pipe: the message goes straight into it
   if (target.owned && state.ops.isOwned(id)) {
-    runTurn('', () => state.ops.ownedSay(id, message, pickOf(id)))
+    runTurn('', () => state.ops.ownedSay(id, message, sendPick(id, modelsFor(target.via), target.model)))
     return
   }
   // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-  const liveTurn = () => state.ops.sendLive(target, message, request => askApproval(target, request), pickOf(id)).then(sent => (sent.isUnsupported
-      ? state.ops.sendTo(target, message, pickOf(id)).then(plain => (plain.ok || !sent.text || plain.text.includes(sent.text) || sent.text.startsWith('Claude Code stopped before') ? plain : { ...plain, text: `${plain.text} (first try: ${sent.text})` }))
+  const liveTurn = () => state.ops.sendLive(target, message, request => askApproval(target, request), sendPick(id, modelsFor(target.via), target.model)).then(sent => (sent.isUnsupported
+      ? state.ops.sendTo(target, message, sendPick(id, modelsFor(target.via), target.model)).then(plain => (plain.ok || !sent.text || plain.text.includes(sent.text) || sent.text.startsWith('Claude Code stopped before') ? plain : { ...plain, text: `${plain.text} (first try: ${sent.text})` }))
       : sent))
   const asTurn = (why, typedWhy = '') => runTurn(why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '', liveTurn, typedWhy)
   // its turn is running here: the message goes into that turn (or, if it ended this instant, starts the next)
   if (runsHere(target)) {
-    runTurn(isOneOfMany ? '' : `Sent to ${project} while it works. Claude reads it at its next step.`, () => state.ops.sayInto(target, message, pickOf(id)) ?? liveTurn())
+    runTurn(isOneOfMany ? '' : `Sent to ${project} while it works. Claude reads it at its next step.`, () => state.ops.sayInto(target, message, sendPick(id, modelsFor(target.via), target.model)) ?? liveTurn())
     return
   }
   if (routeOf(target) !== 'typed') {
@@ -8833,10 +9247,10 @@ const sampleSpend = () => {
   }
   add('s1', 'storefront', 'claude-fable-5-2', 80, { h1: 182000 }, 1)
   add('s1', 'storefront', 'claude-fable-5-2', 79, { read: 182000, out: 900, h1: 2000 }, 60)
-  add('s1', 'storefront', 'claude-sonnet-5-5', 50, { read: 40000, out: 700, h1: 1500 }, 24, { agent: true })
+  add('s1', 'storefront', 'claude-sonnet-5-6', 50, { read: 40000, out: 700, h1: 1500 }, 24, { agent: true })
   add('s2', 'billing-api', 'claude-fable-5-2', 70, { h1: 96000 }, 1)
   add('s2', 'billing-api', 'claude-fable-5-2', 69, { read: 96000, out: 1200, h1: 1500 }, 45)
-  add('s5', 'data-pipeline', 'claude-opus-5-5', 30, { read: 41000, out: 600, h1: 800 }, 20)
+  add('s5', 'data-pipeline', 'claude-opus-5-6', 30, { read: 41000, out: 600, h1: 800 }, 20)
   return { rows, sep: '/' }
 }
 const refreshSpend = async isForced => {
@@ -9219,6 +9633,10 @@ const probeAcctUsage = async isForced => {
 // their next message runs under the account now in use
 const afterSwitch = () => {
   state.ops?.accounts?.renew?.()
+  // another account can have other models
+  state.ops?.models?.forget()
+  modelsRead.asked.clear()
+  readModels(null, true)
   usage.gen += 1
   usage.list = []
   usage.at = 0
@@ -9421,6 +9839,7 @@ const startLive = async desktop => {
   state.readThread = thread
   state.ask = window.claude?.use ? await window.claude.use('sample').catch(() => null) : null
   state.ops = ops
+  readModels(null)
   // which modes this Claude Code has; until its answer comes, every one is offered
   ops.modes?.().then(list => {
     state.modes = list
@@ -9624,7 +10043,7 @@ const behindDemo = sessions => {
     state.note = shown.note
   }
 }
-// Keep awake, as chosen in Slack and alerts: on while a session works (one waiting because you paused does not
+// Keep awake, as chosen in Settings: on while a session works (one waiting because you paused does not
 // count), off as soon as none does.
 const keepAwakeFor = sessions => {
   const ops = state.ops?.keepAwake

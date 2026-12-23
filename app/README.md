@@ -49,7 +49,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Live count and list of sessions, with where each runs | Yes |
 | Start a session (`/fleet new`) | Yes, under New session, in one of three places, remembered: inside Claude Fleet (stays connected to the app, which shows its permission requests), in VS Code (opens the folder with the task filled in), or in a terminal window |
 | Brief (`/fleet brief`) | Yes, under Brief; one button posts it to Slack |
-| Slack alerts: set, test, turn off | Yes, under Slack and alerts |
+| Slack alerts: set, test, turn off | Yes, under Settings |
 | Daily update: time, zone, team channel | Yes, as settings; the plugin does the sending |
 | Quiet warning after 20 minutes | Yes, on the card; while a command or hook is still running it says running instead, and the alert names it |
 | What each session is running | Yes, on its card (the step in hand first, the rest on hover) and in its conversation: the command it waits on, a hook running now (such as checks when a turn ends; found as a shell Claude Code starts, or a script in a hooks folder), an agent, and work going on in the background, including a long command that Claude Code moved there when it ran past its time limit, until Claude Code says it ended |
@@ -59,7 +59,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | A list of every session, and closing a card | Yes: the list is on the left. Closing a card puts the session away without stopping it; it opens again from the list. A closed session can be removed from the list, one at a time or all at once; nothing is stopped or deleted, and it returns if it writes anything new |
 | Answer a session, `/fleet tell` | Yes, from the bar at the bottom, by whichever way reaches the live session. A session in a terminal gets the message typed into that terminal (tmux anywhere; Terminal and iTerm on a Mac). A session in VS Code or another editor is opened in its own tab with the message filled in, through the extension's `vscode://anthropic.claude-code/open` link, and you press Enter there; a switch beside the send button runs it from the app instead, as a separate turn the editor shows only after reopening. A session started in the app takes the message straight in |
 | Permission prompts | Yes: when that turn wants to do something the project's saved permissions do not cover, the app shows what it is with Allow and Deny, and the session shows as needing you until you answer |
-| A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Slack and alerts); otherwise it is put together from the transcript |
+| A summary on each card | Yes: goal, what is done, what is next or waiting. Claude writes it when a session stops (it can be turned off under Settings); otherwise it is put together from the transcript |
 | Shell mode | Yes: a line that starts with `!` is run in that session's folder, as you, like Claude Code's own shell mode. Its output shows in the conversation and is handed to the session with your next message |
 | Slash commands | Yes: type `/` in the bar for the list Claude Code gives for that session's project, its own commands and the ones in your setup |
 | Writing to a session that is working | Yes. If its turn was started from the app, the message goes into that turn and Claude reads it at its next step. If it works in a window of its own that the app cannot type into, the message waits in the conversation, with Edit and Cancel, and is sent the moment the session has finished (the plugin has no equivalent) |
@@ -78,7 +78,7 @@ A session is found in three ways. From Claude Code's session register, as the pl
 
 ## Model, effort and permissions
 
-Under the prompt bar you choose the model and effort for messages you send from the app; each card shows the model its session last used. **Slack and alerts → Ask me here when any session needs permission** adds one `PermissionRequest` hook to `~/.claude/settings.json`, so requests from VS Code and terminal sessions also show in the app as Allow or Deny while its window is open (Mac and Linux). The session's own prompt still shows; whichever is answered first decides. Turning the switch off removes the hook.
+Under the prompt bar you choose the model and effort for messages you send from the app; each card, the list on the left and each reply name the model with its version (see Models). **Settings → Ask me here when any session needs permission** adds one `PermissionRequest` hook to `~/.claude/settings.json`, so requests from VS Code and terminal sessions also show in the app as Allow or Deny while its window is open (Mac and Linux). The session's own prompt still shows; whichever is answered first decides. Turning the switch off removes the hook.
 
 ## For projects with a guard
 
@@ -96,7 +96,7 @@ This record is a file in your home folder, so it is only as trustworthy as what 
 
 ## Themes
 
-Two themes, under Slack and alerts: Paper (the default: flat paper panels outlined in ink, one monospaced face, pastel state pills and a main button on a hard shadow) and Original (glass cards over a moving sky, in the system's own type).
+Two themes, under Settings: Paper (the default: flat paper panels outlined in ink, one monospaced face, pastel state pills and a main button on a hard shadow) and Original (glass cards over a moving sky, in the system's own type).
 
 Colours: System, Light, Dark, Night Watch, Galaxy, Ember, Amber, Pine, Mono and Tide. Light and Dark are each theme's own: with Paper, warm paper and near-black ink; with Original, light and deep blue glass. System picks Light by day and Dark at night. The other colours work with both themes; with Paper, each one's panels, pills and main button are worked out from its own colours. Night Watch (searchlights over a night city, bats) and Galaxy (a turning spiral galaxy, drifting rocks, meteors) bring their own scenes to both.
 
@@ -106,13 +106,27 @@ In the usage panel, Where it went folds to one line (the biggest user and its sh
 
 ## Demo mode
 
-Slack and alerts → On this computer → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Your own sessions keep working behind it: Fleet still reads them every few seconds, out of sight, so a message waiting for a session is sent the moment it finishes, and alerts (Slack, notifications, the count on the Dock icon) still go out. A question a session asks shows in its own window, as usual. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.
+Settings → Look → Demo mode: Fleet shows made-up sessions, conversations and usage instead of yours, for showing it to someone. Your own sessions keep working behind it: Fleet still reads them every few seconds, out of sight, so a message waiting for a session is sent the moment it finishes, and alerts (Slack, notifications, the count on the Dock icon) still go out. A question a session asks shows in its own window, as usual. The Demo tag at the top opens the switch. It switches in place, both ways; sessions running inside Fleet keep running while the demo shows.
 
 ## Pause all
 
 For closing the laptop on the go. Pause all, next to the state filters above the cards, stops every working session before its next step: each one waits there, with nothing left half done, and Resume lets them all carry on where they were. A step already running, like a long check, finishes first; the line next to the button says "Pausing 2 of 3…" until every working session waits, then "Safe to close". A waiting session's card says paused, with how long. Messages waiting for a session to finish are kept until you resume.
 
-It works through one hook in Claude Code's settings (`~/.claude/settings.json`, `PreToolUse`), added the first time you use it, after Fleet asks: before each step a session runs `~/.claude/fleet/pause.sh`, which returns at once unless `~/.claude/fleet/paused` exists, and otherwise waits until it is gone (12 hours at most), leaving a mark in `~/.claude/fleet/held` named by the session. Sessions already running pick the hook up; one that does not, picks it up when restarted. Slack and alerts → On this computer removes it. So it works for every session, in VS Code and any terminal, not only ones started from Fleet. Not on Windows yet.
+It works through one hook in Claude Code's settings (`~/.claude/settings.json`, `PreToolUse`), added the first time you use it, after Fleet asks: before each step a session runs `~/.claude/fleet/pause.sh`, which returns at once unless `~/.claude/fleet/paused` exists, and otherwise waits until it is gone (12 hours at most), leaving a mark in `~/.claude/fleet/held` named by the session. Sessions already running pick the hook up; one that does not, picks it up when restarted. Settings → On this computer removes it. So it works for every session, in VS Code and any terminal, not only ones started from Fleet. Not on Windows yet.
+
+## Models
+
+Wherever a model is picked, it is named with its version: Opus 5.6, not Opus. That is in New session, under the message box, in Fresh start, and under Settings for the model that writes summaries and the brief.
+
+- **Current** is what your Claude Code offers for your account, as it says itself: Fleet asks it once when it starts, again when New session opens after ten minutes, and after a switch of account. No prompt is sent, so nothing is spent. A session in VS Code runs VS Code's own Claude Code, which can be another version, so its list is asked for separately.
+- **Earlier versions** are picked by their full name, such as `claude-opus-5-5`. If your account cannot use one, Claude Code refuses it and Fleet says so.
+- The first line is what runs if you pick nothing: your default (or the project's, when its `.claude/settings.json` sets one), or the session's own model.
+- Effort lists the levels that model has, with the one it starts at first.
+- When your Claude Code is too old for the newest models, New session says which version they need. On a Mac, Update Claude Code runs `claude update` in Terminal.
+- A session started in Fleet changes model and effort from your next message on, without starting again. If the change is refused, the message is held back rather than sent to another model.
+- VS Code, and a terminal on Windows, are opened by a link that carries only the task. They choose the model themselves, so the pickers are off for them. A session running in a terminal takes `/model` typed there or sent from Fleet.
+
+Each version keeps its own cache, so moving a long conversation from Opus 5.5 to Opus 5.6 sends all of it again once; the context note under the message box says so before you send.
 
 ## Accounts
 
@@ -129,7 +143,7 @@ How: a saved account's code is kept in your Mac's Keychain (elsewhere in `~/.cla
 
 ## Keep awake
 
-Slack and alerts → On this computer → Keep the Mac awake while sessions work. Sessions only work while the computer is awake; with this on it does not go to sleep by itself while a session is working (one waiting because you paused does not count), and sleeps as usual once none is. On: the screen can still turn off. On, screen too: it stays on. It runs `caffeinate -i` (with `-d` for the screen) on a Mac, `systemd-inhibit` on Linux, waiting on Fleet's own process so it ends with the app. Closing the lid still puts a Mac on battery to sleep. Not on Windows yet.
+Settings → On this computer → Keep the Mac awake while sessions work. Sessions only work while the computer is awake; with this on it does not go to sleep by itself while a session is working (one waiting because you paused does not count), and sleeps as usual once none is. On: the screen can still turn off. On, screen too: it stays on. It runs `caffeinate -i` (with `-d` for the screen) on a Mac, `systemd-inhibit` on Linux, waiting on Fleet's own process so it ends with the app. Closing the lid still puts a Mac on battery to sleep. Not on Windows yet.
 
 ## Resting
 

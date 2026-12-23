@@ -67,6 +67,8 @@ if (args[0] === 'auth') {
   }
   process.exit(1)
 }
+// the model and effort this run is on, as a request can change them
+const engine = { model: 'claude-sonnet-5-5', effort: args.includes('--effort') ? args[args.indexOf('--effort') + 1] : 'medium' }
 // Which account a run is for, as Claude Code decides it: a code in the user settings comes before one in the
 // environment, unless --setting-sources leaves the user settings out
 const codeInUse = () => {
@@ -192,6 +194,31 @@ process.stdin.on('data', chunk => {
         mode = got.request.mode
         log({ event: 'mode', id, mode })
         out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { mode } } })
+      } else if (got.request?.subtype === 'initialize') {
+        const all = ['low', 'medium', 'high', 'xhigh', 'max']
+        const offer = (value, id, name, about) => ({ value, resolvedModel: id, displayName: name, description: about, supportsEffort: true, supportedEffortLevels: all })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { commands: [], claude_code_version: process.env.FLEET_TEST_VERSION || '2.1.340', models: [
+          offer('default', 'claude-sonnet-5-5', 'Default (recommended)', 'Sonnet 5.5 · Most efficient for simpler tasks'),
+          offer('sonnet', 'claude-sonnet-5-5', 'Sonnet', 'Sonnet 5.5 · Most efficient for simpler tasks'),
+          offer('fable', 'claude-fable-5-2', 'Fable', 'Fable 5.2 · For your toughest challenges'),
+          offer('opus', 'claude-opus-5-5', 'Opus', 'Opus 5.5 · For complex work and everyday tasks'),
+          offer('haiku', 'claude-haiku-5-5', 'Haiku', 'Haiku 5.5 · Fastest for quick answers'),
+        ] } } })
+      } else if (got.request?.subtype === 'get_settings') {
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { effective: {}, sources: [], applied: { model: engine.model, effort: engine.effort, apiProvider: 'firstParty' } } } })
+      } else if (got.request?.subtype === 'set_model') {
+        const asked = got.request.model ?? ''
+        log({ event: 'set-model', id, model: asked })
+        // one name this account may not use, as Claude Code words it
+        if (/fable-5-1/.test(asked)) out({ type: 'control_response', response: { subtype: 'error', request_id: got.request_id, error: `There's an issue with the selected model (${asked}). It may not exist or you may not have access to it.` } })
+        else {
+          engine.model = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2', haiku: 'claude-haiku-5-5' }[asked] ?? asked
+          out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { model: engine.model } } })
+        }
+      } else if (got.request?.subtype === 'apply_flag_settings') {
+        engine.effort = got.request.settings?.effortLevel ?? 'medium'
+        log({ event: 'set-effort', id, effort: got.request.settings?.effortLevel ?? '' })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
       } else if (got.request?.subtype === 'get_usage') {
         // what Claude Code answers for /usage: a plan with its windows. Every settings folder is signed in to the
         // same account, so each gives the same numbers, a moment apart; a folder named "signed-out" has no plan
@@ -230,7 +257,7 @@ process.stdin.on('data', chunk => {
     }
     if (got.type !== 'user') continue
     const text = got.message.content.map(block => block.text).join('')
-    log({ event: 'message', id, pid: process.pid, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, mode, text })
+    log({ event: 'message', id, pid: process.pid, isResume: at >= 0, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR ?? '', model, mode, effort: engine.effort, text })
     // A session whose record holds OTHER-TURN-FIRST has something of its own to finish when it is resumed, as when
     // a background task ended while it was closed: that turn ends with its own result, which names no message,
     // and only then is the message taken up. Closing the process at that first result loses the reply.
