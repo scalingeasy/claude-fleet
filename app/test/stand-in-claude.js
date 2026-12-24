@@ -42,8 +42,26 @@ if (args.includes('--help')) {
   console.log('  --permission-mode <mode>              Permission mode to use for the session\n                                        (choices: "acceptEdits", "auto",\n                                        "bypassPermissions", "manual",\n                                        "dontAsk", "plan")')
   process.exit(0)
 }
+// its version is a file, so that `claude update` can change it; one told to fail says why and changes nothing
+const versionFile = path.join(root, 'stand-in-version')
+const ownVersion = () => { try { return fs.readFileSync(versionFile, 'utf8').trim() } catch { return '2.1.340' } }
 if (args.includes('--version')) {
-  console.log('9.9.9 (stand-in for tests)')
+  console.log(`${ownVersion()} (Claude Code)`)
+  process.exit(0)
+}
+if (args[0] === 'update' || args[0] === 'install') {
+  log({ event: 'update', args })
+  if (fs.existsSync(path.join(root, 'stand-in-no-update'))) {
+    console.error('Error: Failed to install update: no space left on device')
+    process.exit(1)
+  }
+  const was = ownVersion()
+  // the stable channel is behind: only `install latest` brings the newest from there
+  let isStable = false
+  try { isStable = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).autoUpdatesChannel === 'stable' } catch { /* latest */ }
+  const next = args[0] === 'update' && isStable ? '2.1.352' : '2.1.358'
+  fs.writeFileSync(versionFile, next)
+  console.log(`Successfully updated from ${was} to version ${next}`)
   process.exit(0)
 }
 // `claude auth status` and `claude auth logout`. The sign-in is a file, stand-in-login.json; like Claude Code, a code
@@ -68,7 +86,7 @@ if (args[0] === 'auth') {
   process.exit(1)
 }
 // the model and effort this run is on, as a request can change them
-const engine = { model: 'claude-sonnet-5-5', effort: args.includes('--effort') ? args[args.indexOf('--effort') + 1] : 'medium' }
+const engine = { model: Number(ownVersion().split('.')[2]) >= 354 ? 'claude-sonnet-5-6' : 'claude-sonnet-5-5', effort: args.includes('--effort') ? args[args.indexOf('--effort') + 1] : 'medium' }
 // Which account a run is for, as Claude Code decides it: a code in the user settings comes before one in the
 // environment, unless --setting-sources leaves the user settings out
 const codeInUse = () => {
@@ -197,11 +215,13 @@ process.stdin.on('data', chunk => {
       } else if (got.request?.subtype === 'initialize') {
         const all = ['low', 'medium', 'high', 'xhigh', 'max']
         const offer = (value, id, name, about) => ({ value, resolvedModel: id, displayName: name, description: about, supportsEffort: true, supportedEffortLevels: all })
-        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { commands: [], claude_code_version: process.env.FLEET_TEST_VERSION || '2.1.340', models: [
-          offer('default', 'claude-sonnet-5-5', 'Default (recommended)', 'Sonnet 5.5 · Most efficient for simpler tasks'),
-          offer('sonnet', 'claude-sonnet-5-5', 'Sonnet', 'Sonnet 5.5 · Most efficient for simpler tasks'),
+        // 2.1.354 and later have Opus 5.6 and Sonnet 5.6 behind the same names
+        const v = Number(ownVersion().split('.')[2]) >= 354 ? 6 : 5
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { commands: [], models: [
+          offer('default', `claude-sonnet-5-${v}`, 'Default (recommended)', `Sonnet 5.${v} · Most efficient for simpler tasks`),
+          offer('sonnet', `claude-sonnet-5-${v}`, 'Sonnet', `Sonnet 5.${v} · Most efficient for simpler tasks`),
           offer('fable', 'claude-fable-5-2', 'Fable', 'Fable 5.2 · For your toughest challenges'),
-          offer('opus', 'claude-opus-5-5', 'Opus', 'Opus 5.5 · For complex work and everyday tasks'),
+          offer('opus', `claude-opus-5-${v}`, 'Opus', `Opus 5.${v} · For complex work and everyday tasks`),
           offer('haiku', 'claude-haiku-5-5', 'Haiku', 'Haiku 5.5 · Fastest for quick answers'),
         ] } } })
       } else if (got.request?.subtype === 'get_settings') {
@@ -212,7 +232,8 @@ process.stdin.on('data', chunk => {
         // one name this account may not use, as Claude Code words it
         if (/fable-5-1/.test(asked)) out({ type: 'control_response', response: { subtype: 'error', request_id: got.request_id, error: `There's an issue with the selected model (${asked}). It may not exist or you may not have access to it.` } })
         else {
-          engine.model = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2', haiku: 'claude-haiku-5-5' }[asked] ?? asked
+          const v = Number(ownVersion().split('.')[2]) >= 354 ? 6 : 5
+          engine.model = { sonnet: `claude-sonnet-5-${v}`, opus: `claude-opus-5-${v}`, fable: 'claude-fable-5-2', haiku: 'claude-haiku-5-5' }[asked] ?? asked
           out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { model: engine.model } } })
         }
       } else if (got.request?.subtype === 'apply_flag_settings') {

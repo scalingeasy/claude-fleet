@@ -122,11 +122,23 @@ Wherever a model is picked, it is named with its version: Opus 5.6, not Opus. Th
 - **Earlier versions** are picked by their full name, such as `claude-opus-5-5`. If your account cannot use one, Claude Code refuses it and Fleet says so.
 - The first line is what runs if you pick nothing: your default (or the project's, when its `.claude/settings.json` sets one), or the session's own model.
 - Effort lists the levels that model has, with the one it starts at first.
-- When your Claude Code is too old for the newest models, New session says which version they need. On a Mac, Update Claude Code runs `claude update` in Terminal.
+- When your Claude Code is too old for the newest models, New session says which version they need, with a button to update it (see Updating Claude Code).
 - A session started in Fleet changes model and effort from your next message on, without starting again. If the change is refused, the message is held back rather than sent to another model.
 - VS Code, and a terminal on Windows, are opened by a link that carries only the task. They choose the model themselves, so the pickers are off for them. A session running in a terminal takes `/model` typed there or sent from Fleet.
 
 Each version keeps its own cache, so moving a long conversation from Opus 5.5 to Opus 5.6 sends all of it again once; the context note under the message box says so before you send.
+
+## Updating Claude Code
+
+Claude Code updates itself only while it is used in a terminal, and VS Code brings a copy of its own, so the one Fleet runs can fall behind if you mostly work in VS Code. When a newer one is out, an **Update Claude** button shows at the top right, where this app's own update shows (that one comes first). Hover it for the versions and the models it brings; click it to update. Settings → On this computer says which version you have, with **Update now**, and can **keep Claude Code up to date by itself**, which waits until no session is working.
+
+- It runs Claude Code's own command, `claude update`, or `brew upgrade --cask` for a copy Homebrew put there. Nothing needs Terminal; if it fails, the button says why and a click tries it in Terminal.
+- On the slower "stable" channel, which Homebrew's `claude-code` follows too, a new model can need a version that channel does not have yet. Then the button runs `claude install latest`, which moves you to the latest channel. The button's hover text says so first.
+- VS Code, Cursor and Windsurf keep their own copy up to date. Fleet offers to update it only when it is too old for the newest models, with the editor's own `--install-extension anthropic.claude-code --force`; the editor uses it after Restart Extensions.
+- Sessions that are open go on with the version they started with. New ones, and Fleet's own messages, use the new one.
+- To know the newest version Fleet reads one small file from `downloads.claude.ai`, where Claude Code looks too (or the npm registry when that cannot be reached): a little after it starts, then every two hours. Nothing about you or your sessions is sent.
+
+With no Claude Code installed on its own, Fleet uses the copy inside VS Code.
 
 ## Accounts
 

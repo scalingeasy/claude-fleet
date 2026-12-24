@@ -118,7 +118,7 @@ button, textarea { font: inherit; color: inherit; }
 /* the meter takes the place of the note beside it, unless that note is a warning; on a narrow window it drops its bars */
 @media (max-width: 1640px) { .source:has(#usage-btn:not([hidden])) #src-note:not(.alarm) { display: none; } }
 @media (max-width: 1320px) { .usage-btn { gap: 10px; padding: 0 10px; } .usage-btn .um-bar { display: none; } }
-@media (max-width: 1320px) { .source:has(#update:not([hidden])) #src-tag:not(.sample) { display: none; } }
+@media (max-width: 1320px) { .source:has(#update:not([hidden]), #claude-update:not([hidden])) #src-tag:not(.sample) { display: none; } }
 /* Pause all, at the top: amber while sessions are paused */
 .pause-btn::before { content: ""; width: 8px; height: 9px; border-left: 2.5px solid currentColor; border-right: 2.5px solid currentColor; box-sizing: border-box; }
 .pause-btn.on::before { width: 0; height: 0; border: 0; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
@@ -217,7 +217,13 @@ button, textarea { font: inherit; color: inherit; }
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 22px; padding: 14px 24px 0; min-height: 48px; -webkit-app-region: drag; app-region: drag; animation: fade 1.2s var(--ease) both; }
 .mac .top { padding-left: 92px; }
 .top button, .top .seg { -webkit-app-region: no-drag; app-region: no-drag; }
-#update, #signin { padding: 4px 13px; font-size: 13px; }
+#update, #claude-update, #signin { padding: 4px 13px; font-size: 13px; white-space: nowrap; }
+/* one update at a time: this app's first, then Claude Code's */
+.source:has(#update:not([hidden])) #claude-update { display: none; }
+/* while an update is offered the things beside it get shorter, so the top bar stays on one line */
+.source:has(:is(#update, #claude-update):not([hidden])) #src-note:not(.alarm) { display: none; }
+@media (max-width: 1760px) { .source:has(:is(#update, #claude-update):not([hidden])) :is(.um-bar, .acct-name) { display: none; } .source:has(:is(#update, #claude-update):not([hidden])) .acct-btn { padding: 0 4px; } }
+@media (max-width: 1480px) { .source:has(:is(#update, #claude-update):not([hidden])) .um i, #claude-update .upd-to { display: none; } .source:has(:is(#update, #claude-update):not([hidden])) { column-gap: 8px; } :is(#update, #claude-update) { padding: 4px 10px; } }
 .lead { display: flex; align-items: center; gap: 6px 16px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
 .brand b { width: 18px; height: 18px; border-radius: 6px; background: var(--sun); box-shadow: inset 0 0 0 5px var(--sun), inset 0 0 0 9px var(--on-sun); }
@@ -504,6 +510,8 @@ button, textarea { font: inherit; color: inherit; }
 .opt option { color: #111; background: #fff; }
 .field-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .engine-old { font-size: 13px; color: var(--muted); }
+.claude-row { gap: 10px; font-size: 13.5px; justify-content: space-between; }
+.claude-row .btn { padding: 5px 13px; font-size: 12.5px; }
 .sum-row { gap: 10px; font-size: 13.5px; }
 .sum-row label { margin: 0; font-weight: 500; }
 .engine-old .btn { padding: 5px 13px; font-size: 12.5px; }
@@ -1330,6 +1338,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <button id="usage-btn" class="usage-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="usage-pop" hidden></button>
     <button id="help-btn" class="round help-btn" type="button" aria-label="How it works" title="How it works">?</button>
     <button id="update" class="btn" type="button" hidden></button>
+    <button id="claude-update" class="btn" type="button" hidden></button>
   </div>
 </header>
 
@@ -1611,6 +1620,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
             </div>
           </div>
           <p class="hint" id="awake-hint">Sessions only work while the computer is awake. With this on it does not go to sleep by itself while a session is working, and sleeps as usual once they are done. The screen can still turn off unless you pick screen too. Closing the lid still puts a Mac on battery to sleep.</p>
+          <div class="row claude-row"><span id="claude-says">Claude Code</span><button class="btn quiet" type="button" id="claude-check">Check for an update</button></div>
+          <label class="check" for="claude-auto"><input type="checkbox" id="claude-auto"> Keep Claude Code up to date by itself, while no session is working</label>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
           <div class="row sum-row" id="sum-row"><label id="sum-label" for="sum-model">Summaries and the brief are written by</label><select class="opt" id="sum-model"></select></div>
           <p class="hint" id="sum-hint">Haiku uses the least of your plan. Each summary is one short request, made when a session finishes.</p>
@@ -1814,7 +1825,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.72'
+const APP_VERSION = '0.3.73'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2948,7 +2959,105 @@ exit 0
     for (const path of [`${home}/.local/bin/claude`, `${home}/.claude/local/claude`, '/opt/homebrew/bin/claude', '/usr/local/bin/claude']) {
       try { if (await desktop.fs.exists(path)) return path } catch { /* next */ }
     }
-    return 'claude'
+    // elsewhere on the path (an npm install under nvm, say), or else the copy an editor brings; looked for once a minute
+    if (Date.now() - otherClaude.at > 60000) {
+      otherClaude.at = Date.now()
+      const found = ((await run('which', ['claude'], { ms: 5000 })) ?? '').trim()
+      otherClaude.path = found !== '' ? 'claude' : (await editorCopies())[0]?.bin || 'claude'
+    }
+    return otherClaude.path
+  }
+  const otherClaude = { at: 0, path: 'claude' }
+
+  // ---------- Claude Code's own version ----------
+  // Claude Code updates itself only while it is used in a terminal, and an editor's extension brings a copy of its own,
+  // so the one this app runs can fall behind without a word. The newest version is read from where Claude Code itself
+  // looks, and updating is Claude Code's own command (or Homebrew's, for a copy that Homebrew put there).
+  const versionIn = text => /(\d+\.\d+\.\d+)/.exec(String(text ?? ''))?.[1] ?? ''
+  const EDITORS = [
+    { dir: '.vscode', app: 'VS Code', mac: 'Visual Studio Code', cli: 'code' },
+    { dir: '.vscode-insiders', app: 'VS Code Insiders', mac: 'Visual Studio Code - Insiders', cli: platform === 'darwin' ? 'code' : 'code-insiders' },
+    { dir: '.cursor', app: 'Cursor', mac: 'Cursor', cli: 'cursor' },
+    { dir: '.windsurf', app: 'Windsurf', mac: 'Windsurf', cli: 'windsurf' },
+  ]
+  // the Claude Code extension in each editor here, the newest copy first
+  const editorCopies = async () => {
+    const found = []
+    for (const e of EDITORS) {
+      const root = `${home}${sep}${e.dir}${sep}extensions`
+      const names = await desktop.fs.readdir(root).catch(() => [])
+      const mine = names.map(n => String(n?.name ?? n)).filter(n => /^anthropic\.claude-code-\d/.test(n)).sort((a, b) => (isOlder(versionIn(a), versionIn(b)) ? 1 : -1))[0]
+      if (!mine) continue
+      const bin = `${root}${sep}${mine}${sep}resources${sep}native-binary${sep}claude${isWin ? '.exe' : ''}`
+      found.push({ ...e, version: versionIn(mine), bin: (await desktop.fs.exists(bin).catch(() => false)) ? bin : '' })
+    }
+    return found.sort((a, b) => (isOlder(a.version, b.version) ? 1 : -1))
+  }
+  const editorCli = async e => {
+    if (platform !== 'darwin') return e.cli
+    for (const apps of [`${home}/Applications`, '/Applications']) {
+      const path = `${apps}/${e.mac}.app/Contents/Resources/app/bin/${e.cli}`
+      if (await desktop.fs.exists(path).catch(() => false)) return path
+    }
+    return ''
+  }
+  const fetched = async url => (await run(isWin ? 'curl.exe' : 'curl', ['-fsSL', '-m', '15', url], { ms: 20000 })) ?? ''
+  const publishedOn = async channel => {
+    const said = versionIn(await fetched(`https://downloads.claude.ai/claude-code-releases/${channel}`))
+    if (said !== '') return said
+    try { return versionIn(JSON.parse(await fetched('https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags'))?.[channel]) } catch { return '' }
+  }
+  const claudeNow = async () => {
+    const path = await claudePath()
+    const version = versionIn(await run(path, ['--version'], { ms: 15000 }))
+    const real = isWin || path === 'claude' ? path : ((await run('readlink', ['-f', path], { ms: 5000 })) ?? '').trim() || path
+    const cask = /\/Caskroom\/(claude-code(?:@latest)?)\//.exec(real)?.[1] ?? ''
+    const inEditor = /[\\/]extensions[\\/]anthropic\.claude-code/.test(path)
+    let channel = 'latest'
+    try { if ((await readSettings())?.autoUpdatesChannel === 'stable') channel = 'stable' } catch { /* the default */ }
+    const newest = await publishedOn('latest')
+    let ofChannel = newest
+    if (cask !== '') {
+      try { ofChannel = versionIn(JSON.parse(await fetched(`https://formulae.brew.sh/api/cask/${cask}.json`))?.version) } catch { ofChannel = '' }
+    } else if (channel === 'stable') ofChannel = await publishedOn('stable')
+    // The slower channel (Homebrew's claude-code follows it too) is about a week behind and can be too old for a model
+    // that has just come out: only the latest channel brings that model, so that is what is offered then.
+    const needs = NEEDS.map(([, v]) => v).sort((a, b) => (isOlder(a, b) ? 1 : -1))[0]
+    const isSlow = version !== '' && ofChannel !== newest && isOlder(version, needs) && isOlder(ofChannel || '0', needs) && !isOlder(newest || '0', needs)
+    const target = isSlow ? newest : ofChannel
+    const editors = await editorCopies()
+    const old = editors.filter(e => isOlder(e.version, needs))
+    const editor = old[0] ? { app: old[0].app, version: old[0].version, cli: await editorCli(old[0]) } : null
+    return {
+      version, target, newest, isSlow, isOurs: !inEditor && version !== '', path, cask,
+      hasUpdate: !inEditor && version !== '' && target !== '' && isOlder(version, target),
+      // an editor keeps its own extension up to date; it is offered here only when it is too old for the newest models
+      editor: editor?.cli ? editor : null,
+      editors: editors.map(({ app, version }) => ({ app, version })),
+    }
+  }
+  const updateCommand = async now => (now.isSlow ? [now.path, ['install', 'latest']]
+    : now.cask !== '' ? [`${now.path.slice(0, now.path.lastIndexOf('/'))}/brew`, ['upgrade', '--cask', now.cask]]
+      : [now.path, ['update']])
+  // Sessions already open go on with the version they started with; what is started after this uses the new one.
+  const updateClaude = async () => {
+    const was = await claudeNow()
+    const said = []
+    let out = ''
+    if (was.hasUpdate) {
+      const [cmd, args] = await updateCommand(was)
+      out = (await run(cmd, args, { ms: 900000, withErr: true })) ?? ''
+    }
+    if (was.editor) out += (await run(was.editor.cli, ['--install-extension', 'anthropic.claude-code', '--force'], { ms: 300000, withErr: true })) ?? ''
+    otherClaude.at = 0
+    const now = await claudeNow()
+    const isUp = !was.hasUpdate || isOlder(was.version, now.version)
+    if (was.hasUpdate && isUp) said.push(`Claude Code is now ${now.version}. New sessions use it; ones already open keep the old one until you reopen them.`)
+    if (was.editor) said.push(now.editor ? `${was.editor.app}'s Claude Code did not update: in ${was.editor.app}, open Extensions, find Claude Code and click Update.` : `${was.editor.app}'s Claude Code is updated too: in ${was.editor.app}, click Restart Extensions, or close and reopen it.`)
+    // the last line Claude Code wrote that says something, for when it could not
+    const why = out.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? ''
+    if (!isUp) said.unshift(`Claude Code is still ${was.version}. ${oneLine(why, 200) || 'It did not say why.'}`)
+    return { ok: isUp, text: said.join(' '), now }
   }
   // A session held open over Claude Code's stream, the way an editor holds one: messages go in on one pipe,
   // and replies, and requests for permission, come back on it. `onAsk` answers each permission request.
@@ -3377,12 +3486,13 @@ exit 0
     }
     return ''
   }
-  // Claude Code's own update command, in a Terminal window, where it says what it did
-  const updateClaude = async () => {
+  // the same command in a Terminal window, where it can ask or say more, for when it did not work from here
+  const updateInTerminal = async () => {
     if (platform !== 'darwin') return false
+    const [cmd, args] = await updateCommand(await claudeNow())
     const path = `${fleetDir}${sep}update-claude.command`
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Updating Claude Code for Claude Fleet."\n${shQuote(await claudePath())} update\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Updating Claude Code for Claude Fleet."\n${[cmd, ...args].map(shQuote).join(' ')}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) !== null
   }
@@ -4401,7 +4511,8 @@ exit 0
     return lines
   }
   return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
-    models: { ask: models, ofFolder: folderModel, update: updateClaude, forget: () => modelLists.clear() },
+    models: { ask: models, ofFolder: folderModel, forget: () => modelLists.clear() },
+    claude: { now: claudeNow, update: updateClaude, inTerminal: updateInTerminal },
     accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount } } }
 }
 
@@ -5455,12 +5566,19 @@ const drawNewEngine = () => {
   $('new-engine-hint').textContent = !canPick
     ? `${place} chooses these itself: it starts with ${isKnown ? `${shortModel(own)}, ${isProject ? "this project's default" : 'your default'}` : 'your default model'}. To use another, ${where === 'editor' ? "click the model's name under its message box before you press Enter, or" : 'type /model there, or'} start the session in Claude Fleet instead.`
     : [at?.about ? `${nameOfModel(at)}: ${at.about.replace(/^./, c => c.toLowerCase()).replace(/^your\b/, 'your')}.` : '', at?.efforts?.length === 0 ? '' : 'Higher effort thinks longer and uses more of your plan.'].filter(Boolean).join(' ')
-  // a Claude Code too old for the newest models, said with a way to update it
+  // a Claude Code too old for the newest models, said with a way to update it: the one that will run this session
   const main = modelsFor()
-  const missing = state.mode === 'live' && main.version !== '' && !main.isLimited ? NEEDS.filter(([id, needs]) => isOlder(main.version, needs) && !main.list.some(m => plainId(m.id) === id)) : []
+  const editorOld = where === 'editor' ? claudeCode.now?.editor : null
+  const version = where === 'editor' ? editorOld?.version ?? '' : claudeCode.now?.version || main.version
+  const missing = state.mode === 'live' && version !== '' && (editorOld || !main.isLimited || main === UNKNOWN_MODELS) ? NEEDS.filter(([id, needs]) => isOlder(version, needs) && (editorOld || !main.list.some(m => plainId(m.id) === id))) : []
   $('new-update').hidden = missing.length === 0
-  if (missing.length > 0) $('new-update-text').textContent = `${missing.map(([id]) => shortModel(id)).join(' and ')} ${missing.length > 1 ? 'need' : 'needs'} Claude Code ${missing[0][1]} or newer; yours is ${main.version}.`
-  $('new-update-go').hidden = !/Mac/i.test(navigator.platform)
+  if (missing.length > 0) {
+    $('new-update-text').textContent = claudeCode.isBusy ? 'Updating Claude Code. The new models show here when it is done.'
+      : claudeCode.isBad ? claudeCode.said
+        : `${missing.map(([id]) => shortModel(id)).join(' and ')} ${missing.length > 1 ? 'need' : 'needs'} Claude Code ${missing[0][1]} or newer; ${editorOld ? `${editorOld.app}'s is` : 'yours is'} ${version}.`
+  }
+  $('new-update-go').disabled = claudeCode.isBusy
+  $('new-update-go').hidden = claudeCode.isBad
 }
 let folderTimer = 0
 const readFolderModel = () => {
@@ -5477,12 +5595,7 @@ const readFolderModel = () => {
 }
 $('new-folder').addEventListener('input', readFolderModel)
 $('new-folder').addEventListener('change', readFolderModel)
-$('new-update-go').addEventListener('click', async () => {
-  const opened = await state.ops?.models?.update().catch(() => false)
-  $('new-update-text').textContent = opened ? 'Terminal is updating Claude Code. When it is done, open New session again to see the new models.' : 'Run "claude update" in a terminal, then open New session again.'
-  $('new-update-go').hidden = true
-  modelsRead.asked.delete('')
-})
+$('new-update-go').addEventListener('click', () => updateClaudeCode())
 $('new-mode').title = fillMode($('new-mode'), 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings'
 $('new-mode').addEventListener('change', e => { setPick('new', { mode: e.target.value }); e.target.title = fillMode(e.target, 'new', '', 'Your default mode') || 'The mode set in your Claude Code settings' })
 $('new-model').addEventListener('change', e => { setPick('new', { model: e.target.value }); drawNewEngine() })
@@ -7616,6 +7729,9 @@ const prepareSlack = async () => {
   $('notify').checked = readPref('fleet-notify') === '1'
   $('ai-sum').checked = wantsAiSummary()
   drawSummaryModel()
+  $('claude-auto').checked = wantsClaudeAuto()
+  drawClaudeUpdate()
+  if (isLive && Date.now() - claudeCode.at > 600000) checkClaude()
   state.ops?.askHere?.isOn().then(isOn => { $('ask-here').checked = isOn })
   $('pause-ready').closest('label').hidden = !state.ops?.pause?.isAvailable
   $('awake-row').hidden = !state.ops?.keepAwake?.isAvailable
@@ -9136,6 +9252,95 @@ const watchForUpdate = () => {
 }
 watchForUpdate()
 
+// ---------- Claude Code's updates: a button in the same place, or by itself when that is on in the settings ----------
+
+const claudeCode = { now: null, at: 0, isAsking: false, isBusy: false, said: '', isBad: false, tried: '' }
+const wantsClaudeAuto = () => readPref('fleet-claude-auto') === '1'
+const claudeNeeds = () => Boolean(claudeCode.now && (claudeCode.now.hasUpdate || claudeCode.now.editor))
+const newModelsIn = (from, to) => NEEDS.filter(([, needs]) => isOlder(from, needs) && !isOlder(to, needs)).map(([id]) => shortModel(id)).join(' and ')
+const drawClaudeUpdate = () => {
+  const btn = $('claude-update')
+  const now = claudeCode.now
+  btn.hidden = state.mode !== 'live' || state.isDemo || !now || !(claudeNeeds() || claudeCode.isBusy || claudeCode.isBad)
+  if (now) {
+    const brings = newModelsIn(now.hasUpdate ? now.version : now.editor?.version ?? now.version, now.target || now.newest || '0')
+    btn.disabled = claudeCode.isBusy
+    btn.textContent = claudeCode.isBusy ? 'Updating Claude…' : claudeCode.isBad ? 'Claude did not update' : now.hasUpdate ? 'Update Claude' : `Update Claude in ${now.editor?.app ?? 'your editor'}`
+    if (!claudeCode.isBusy && !claudeCode.isBad && now.hasUpdate) btn.append(el('span', 'upd-to', ` to ${now.target}`))
+    btn.title = claudeCode.isBusy ? 'Downloading the new Claude Code. You can keep working.'
+      : claudeCode.isBad ? `${claudeCode.said} Click to try in Terminal.`
+        : `${now.hasUpdate ? `Your Claude Code is ${now.version}; ${now.target} is out.` : ''}${now.editor ? ` ${now.editor.app} has its own copy, ${now.editor.version}, which is updated too.` : ''}${brings ? ` It brings ${brings}.` : ''}${now.isSlow ? ' Yours follows the slower channel, about a week behind: this moves it to the latest one.' : ''} Sessions keep running.`.trim()
+    const has = `Claude Code ${now.version || 'was not found on its own'}${now.editors.length > 0 ? ` · ${now.editors.map(e => `in ${e.app} ${e.version}`).join(', ')}` : ''}`
+    $('claude-says').textContent = claudeCode.isBusy ? 'Updating Claude Code…' : `${has}. ${claudeCode.said || (now.hasUpdate ? `${now.target} is out.` : now.newest === '' ? 'The newest version could not be read.' : now.editor ? `${now.editor.app}'s is too old for the newest models.` : 'Up to date.')}`
+  }
+  $('claude-check').disabled = claudeCode.isBusy || claudeCode.isAsking || state.mode !== 'live'
+  $('claude-check').textContent = claudeCode.isBusy ? 'Updating…' : claudeCode.isAsking ? 'Checking…' : claudeNeeds() ? 'Update now' : 'Check for an update'
+  drawNewEngine()
+}
+const updateClaudeCode = async () => {
+  if (claudeCode.isBusy || !state.ops?.claude) return
+  claudeCode.isBusy = true
+  claudeCode.said = ''
+  claudeCode.isBad = false
+  drawClaudeUpdate()
+  const done = await state.ops.claude.update().catch(error => ({ ok: false, text: String(error?.message ?? error), now: null }))
+  claudeCode.isBusy = false
+  claudeCode.said = done.text
+  claudeCode.isBad = !done.ok
+  if (done.now) claudeCode.now = done.now
+  // asked for once: a version that did not take is not offered by itself again
+  claudeCode.tried = claudeCode.now?.target ?? ''
+  if (done.ok) {
+    // the models it brings; and a session started here that is idle runs its next message on the new version
+    state.ops.models?.forget()
+    state.ops.accounts?.renew?.()
+    modelsRead.asked.clear()
+    readModels(null, true)
+  }
+  state.note = done.text
+  drawClaudeUpdate()
+  render()
+}
+const checkClaude = async () => {
+  if (state.mode !== 'live' && !state.liveSessions || !state.ops?.claude || claudeCode.isAsking || claudeCode.isBusy) return
+  claudeCode.isAsking = true
+  claudeCode.at = Date.now()
+  drawClaudeUpdate()
+  const now = await state.ops.claude.now().catch(() => null)
+  claudeCode.isAsking = false
+  if (now) {
+    // what was said of the last update goes once there is something newer to say
+    if (claudeCode.now && now.target !== claudeCode.now.target) { claudeCode.said = ''; claudeCode.isBad = false }
+    claudeCode.now = now
+    // an editor's copy that did not update when asked is not asked for again and again
+    if (!now.hasUpdate && now.editor && claudeCode.tried === now.target) now.editor = null
+  }
+  drawClaudeUpdate()
+  maybeAutoClaude()
+}
+// by itself only between sessions' work, and once for each version
+const maybeAutoClaude = () => {
+  if (!wantsClaudeAuto() || !claudeNeeds() || claudeCode.isBusy || claudeCode.isBad || claudeCode.tried === claudeCode.now.target) return
+  if ((state.liveSessions ?? state.sessions).some(s => s.tone === 'working' || s.tone === 'shell') || state.sending.size > 0) return
+  updateClaudeCode()
+}
+$('claude-update').addEventListener('click', async () => {
+  if (!claudeCode.isBad) { updateClaudeCode(); return }
+  const opened = await state.ops?.claude?.inTerminal().catch(() => false)
+  if (!opened) { try { await navigator.clipboard.writeText('claude update') } catch { /* said instead */ } }
+  claudeCode.isBad = false
+  claudeCode.said = ''
+  state.note = opened ? 'Terminal is updating Claude Code. When it is done, open Settings and click Check for an update.' : 'Run "claude update" in a terminal: the command is copied.'
+  drawClaudeUpdate()
+  render()
+})
+$('claude-check').addEventListener('click', () => { if (claudeNeeds()) updateClaudeCode(); else { claudeCode.said = ''; checkClaude() } })
+$('claude-auto').addEventListener('change', e => { writePref('fleet-claude-auto', e.target.checked ? '1' : ''); maybeAutoClaude() })
+// a while after sessions first show, then every two hours, and on coming back to the window after half an hour
+setInterval(checkClaude, 7200000)
+setInterval(maybeAutoClaude, 60000)
+addEventListener('focus', () => { if (claudeCode.at > 0 && Date.now() - claudeCode.at > 1800000) checkClaude() })
+
 // ---------- start: the desktop app reads real sessions, any other view shows the sample ----------
 
 const drawIcon = () => {
@@ -9840,6 +10045,7 @@ const startLive = async desktop => {
   state.ask = window.claude?.use ? await window.claude.use('sample').catch(() => null) : null
   state.ops = ops
   readModels(null)
+  setTimeout(checkClaude, 12000)
   // which modes this Claude Code has; until its answer comes, every one is offered
   ops.modes?.().then(list => {
     state.modes = list
@@ -10075,6 +10281,7 @@ const startDemo = () => {
   $('src-note').textContent = ''
   refreshUsage()
   drawAcct()
+  drawClaudeUpdate()
   render()
 }
 // Back to your own sessions: carry on reading them if they were read before the demo, or start now.
@@ -10098,6 +10305,7 @@ const stopDemo = async () => {
     state.sessions = state.liveSessions ?? []
     drawUsage()
     drawAcct()
+    drawClaudeUpdate()
     render()
     await state.rescan?.()
     refreshUsage(true).catch(() => {})

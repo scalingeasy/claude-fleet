@@ -484,6 +484,8 @@ const live = async () => {
   fs.chmodSync(path.join(bin, 'claude'), 0o755)
   fs.writeFileSync(logFile, '')
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  // where the newest version is read from, and VS Code's own command, stood in for too
+  fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nfor a; do u=$a; done\ncase "$u" in\n  *claude-code-releases/latest) echo 2.1.358 ;;\n  *claude-code-releases/stable) echo 2.1.352 ;;\n  *) exec /usr/bin/curl "$@" ;;\nesac\n', { mode: 0o755 })
   const loginFile = path.join(home, '.claude', 'stand-in-login.json')
   fs.writeFileSync(loginFile, JSON.stringify({ email: 'sam@example.com', plan: 'max' }))
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'sam@example.com', organizationName: "sam@example.com's Organization" } }))
@@ -1169,6 +1171,46 @@ const live = async () => {
     check('live: a model the account cannot use holds the message back, and says so', Boolean(heldBack) && !logged().some(r => r.event === 'message' && String(r.text).startsWith('ENGINE-THREE')), (await text('#thread').catch(() => '')).slice(-400))
     await page.keyboard.press('Escape')
     await sleep(600)
+
+    // Claude Code's own updates. A newer one shows as a button at the top, where this app's own update shows; a click
+    // runs Claude Code's update command, and the models it brings are there to pick at once.
+    const versionFile = path.join(home, '.claude', 'stand-in-version')
+    const updates = () => logged().filter(r => r.event === 'update').map(r => r.args.join(' '))
+    const claudeBtn = () => page.evaluate(() => { const b = document.getElementById('claude-update'); return b.hidden || getComputedStyle(b).display === 'none' ? '' : `${b.textContent} | ${b.title}` })
+    const newer = await until(async () => { const t = await claudeBtn(); return t.startsWith('Update Claude to 2.1.358 |') && /Your Claude Code is 2\.1\.340/.test(t) && /brings Opus 5\.6 and Sonnet 5\.6/.test(t) ? t : null }, 40000)
+    check('live: a newer Claude Code shows as an update button at the top, with the models it brings', Boolean(newer), await claudeBtn())
+    await page.click('#claude-update')
+    const updated = await until(async () => ((await claudeBtn()) === '' && /Claude Code is now 2\.1\.358/.test(await text('#bar-note')) ? 'ok' : null), 30000)
+    await page.click('[data-tool="new"]')
+    await page.locator('#new-where [data-where="fleet"]').click()
+    const brought = await until(async () => { const o = await optionsOf('#new-model'); return o[0] === 'Sonnet 5.6 (your default)' && o.includes('Current: Opus 5.6') ? 'ok' : null }, 20000)
+    check('live: one click updates it, and the new models can be picked at once', Boolean(updated) && Boolean(brought) && updates().join() === 'update' && (await page.evaluate(() => document.getElementById('new-update').hidden)), JSON.stringify({ updated, brought, ran: updates(), note: await text('#bar-note'), models: await optionsOf('#new-model') }))
+    await page.keyboard.press('Escape')
+    await sleep(500)
+    // on the slower channel, which is behind the newest models, it moves to the latest one; and one that fails says why
+    const settingsPath = path.join(home, '.claude', 'settings.json')
+    const settingsWere = fs.existsSync(settingsPath) ? fs.readFileSync(settingsPath, 'utf8') : '{}'
+    fs.writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(settingsWere), autoUpdatesChannel: 'stable' }))
+    fs.writeFileSync(versionFile, '2.1.340')
+    const failFile = path.join(home, '.claude', 'stand-in-no-update')
+    fs.writeFileSync(failFile, '')
+    await page.click('[data-tool="slack"]')
+    await page.click('#claude-check')
+    const slow = await until(async () => { const t = await claudeBtn(); return t.startsWith('Update Claude to 2.1.358 |') && /slower channel/.test(t) && /Claude Code 2\.1\.340.*2\.1\.358 is out/.test(await text('#claude-says')) ? 'ok' : null }, 20000)
+    await until(async () => ((await text('#claude-check')) === 'Update now' ? 'ok' : null), 8000)
+    await page.click('#claude-check')
+    const failedNote = await until(async () => { const t = await claudeBtn(); return t.startsWith('Claude did not update |') && /still 2\.1\.340\. Error: Failed to install update: no space left on device/.test(t) ? 'ok' : null }, 30000)
+    check('live: Settings says the version, the slower channel is seen, and an update that fails says why', Boolean(slow) && Boolean(failedNote) && updates().at(-1) === 'install latest', JSON.stringify({ slow, failedNote, ran: updates(), btn: await claudeBtn(), says: await text('#claude-says') }))
+    // by itself, once that is on and nothing is working
+    fs.rmSync(failFile)
+    await page.evaluate(() => { const c = document.getElementById('claude-auto'); if (!c.checked) c.click() })
+    const autoPref = await page.evaluate(() => localStorage.getItem('fleet-claude-auto'))
+    check('live: updating by itself can be turned on', autoPref === '1')
+    await page.evaluate(() => document.getElementById('claude-auto').click())
+    fs.writeFileSync(versionFile, '2.1.358')
+    fs.writeFileSync(settingsPath, settingsWere)
+    await page.keyboard.press('Escape')
+    await sleep(500)
 
     // Accounts: the chip at the top says which account sessions use. More are added as codes from claude setup-token,
     // kept out of Fleet's own storage (in the Keychain on a Mac, a private file elsewhere), and a click on one puts its
