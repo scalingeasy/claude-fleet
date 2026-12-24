@@ -1834,7 +1834,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.76'
+const APP_VERSION = '0.3.77'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2593,7 +2593,9 @@ end run`
   // The newest rows of a transcript, as text, and whether older rows were left out.
   // One row can be several megabytes: a picture Claude read is saved whole, as one line. A few of those at the end
   // would fill everything that is read and leave no words at all, so rows too large to show are dropped, and the
-  // reading goes further back until enough of the conversation is found.
+  // reading goes further back until enough of the conversation is found. So are the notes a newer Claude Code keeps for
+  // itself with every turn (its own instructions again, and the shape of each request), tens of kilobytes at a time:
+  // they pushed what was said, and the start of a command still running, out of what is read.
   const BIG_ROW = 300000
   const readTail = async (path, bytes = TAIL_BYTES, rows = 80, size = 0) => {
     if (isWin) {
@@ -2601,13 +2603,13 @@ end run`
       const text = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-Content -LiteralPath '${quoted}' -Tail ${rows} -Encoding UTF8 | Where-Object { $_.Length -le ${BIG_ROW} }`], 12000)
       return { text, isCut: true }
     }
-    for (const raw of [bytes * 4, 50331648]) {
-      const text = await run('sh', ['-c', `tail -c "$1" "$2" | LC_ALL=C cut -b 1-${BIG_ROW + 1} | LC_ALL=C awk 'length($0) <= ${BIG_ROW}' | tail -c "$3"`, 'sh', String(raw), path, String(bytes)], 15000)
+    for (const raw of [bytes * 4, bytes * 32, 50331648]) {
+      const text = await run('sh', ['-c', `tail -c "$1" "$2" | LC_ALL=C cut -b 1-${BIG_ROW + 1} | LC_ALL=C awk 'length($0) <= ${BIG_ROW} && index($0, "{\\"type\\":\\"api-request") != 1 && index(substr($0, 1, 400), "\\"attachment\\":{\\"type\\":\\"prompt_snapshot") == 0' | tail -c "$3"`, 'sh', String(raw), path, String(bytes)], 15000)
       if (text === null) break
       const isWhole = size > 0 && raw >= size
       // counting the bytes of a megabyte of text is slow: its length in characters, or the file's size, says so first
       const isFull = text.length >= bytes - 8 || (!(isWhole && size < bytes - 8) && new TextEncoder().encode(text).length >= bytes - 8)
-      if (isFull || isWhole || raw > bytes * 4) return { text, isCut: isFull || !isWhole }
+      if (isFull || isWhole || raw > bytes * 32) return { text, isCut: isFull || !isWhole }
     }
     return { text: await run('tail', ['-c', String(bytes), path], 8000), isCut: size === 0 || size > bytes }
   }
@@ -5791,7 +5793,7 @@ $('stop').addEventListener('click', async () => {
   if (done.canStopWork) {
     stopBtn.dataset.work = target.id
     setTimeout(() => { if (stopBtn.dataset.work === target.id) stopBtn.dataset.work = '' }, 8000)
-    state.note = `${workOf(target).map(workName).join(', ') || 'Background work'} is still running in ${target.project}. Click Stop again to stop it before it ends.`
+    state.note = `${busyHere().find(x => x.id === target.id)?.work.join(', ') || workOf(target).map(workName).join(', ') || 'Background work'} is still running in ${target.project}. Click Stop again to stop it before it ends.`
     render()
     return
   }
@@ -6198,7 +6200,7 @@ const summaryOf = s => {
   const isWaiting = s.tone === 'attention'
   const isBusy = s.tone === 'working' || s.tone === 'shell'
   const rows = []
-  const goal = ai?.goal || s.title || s.ask || 'No request read yet.'
+  const goal = ai?.goal || s.title || s.ask || s.firstAsk || 'No request read yet.'
   // a goal that only repeats the card's own name adds nothing
   if (goal !== nameOf(s)) rows.push({ k: 'Goal', v: goal })
   if (ai?.done) rows.push({ k: 'Done', v: ai.done })
