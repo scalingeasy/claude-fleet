@@ -52,7 +52,9 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | Slack alerts: set, test, turn off | Yes, under Settings |
 | Daily update: time, zone, team channel | Yes, as settings; the plugin does the sending |
 | Quiet warning after 20 minutes | Yes, on the card; while a command or hook is still running it says running instead, and the alert names it |
-| What each session is running | Yes, on its card (the step in hand first, the rest on hover) and in its conversation: the command it waits on, a hook running now (such as checks when a turn ends; found as a shell Claude Code starts, or a script in a hooks folder), an agent, and work going on in the background, including a long command that Claude Code moved there when it ran past its time limit, until Claude Code says it ended |
+| What each session is running | Yes, on its card (the step in hand first, the rest on hover) and in its conversation: the command it waits on, a hook running now (such as checks when a turn ends; found as a shell Claude Code starts, or a script in a hooks folder), an agent, and work going on in the background, including a long command that Claude Code moved there when it ran past its time limit, until Claude Code says it ended. While such work runs after a reply, the card says running, not done |
+| Whether gates started from Fleet finish | Yes. A message sent from Fleet runs in a Claude Code that Fleet opens; when Claude leaves gates (or an agent) running after its reply, that Claude Code stays open until they have ended and Claude has taken the outcome up, and messages meanwhile go into it. Stop, pressed twice, stops the gates themselves. Closing, quitting or updating Fleet does stop them, so the first try is held back and says so |
+| Gates that were cut off | Yes: when a session's Claude Code was closed while something ran in the background, its card says "Stopped early" with the name, and its conversation has a Carry on button, which asks Claude to check how far it got and run the rest |
 | Toast when a session finishes or needs you | Yes, as desktop notifications |
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
 | Full conversation of one session | Yes, expand a card (the plugin has no equivalent) |
@@ -163,7 +165,7 @@ When Fleet is not the window in front (for 5 seconds), or nobody has touched it 
 
 While minimized, Fleet still reads your sessions every 30 seconds at most (a minute when it has been minimized a while), so waiting messages are sent and alerts go out, without drawing anything.
 
-Memory: only the six conversations read most lately are kept (a long one takes a few MB, and each card's summary reads one); a session started here gives back its Claude Code process (a few hundred MB) after 10 idle minutes, and its next message runs it again as a turn from here; the background's canvas is not kept while nothing moves on it.
+Memory: only the six conversations read most lately are kept (a long one takes a few MB, and each card's summary reads one); a session started here gives back its Claude Code process (a few hundred MB) after 10 idle minutes (never while it has work running in the background), and its next message runs it again as a turn from here; the background's canvas is not kept while nothing moves on it.
 
 ## Speed
 

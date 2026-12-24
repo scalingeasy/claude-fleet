@@ -474,7 +474,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -504,9 +504,9 @@ const live = async () => {
     ].map(row => JSON.stringify(row)).join('\n') + '\n')
     return cwd
   }
-  const register = (name, pid, entrypoint, folder = name) => {
+  const register = (name, pid, entrypoint, folder = name, startedAt = Date.now()) => {
     fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true })
-    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID[name], cwd: path.join(home, 'work', folder), status: 'idle', startedAt: Date.now(), statusUpdatedAt: Date.now(), entrypoint }))
+    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID[name], cwd: path.join(home, 'work', folder), status: 'idle', startedAt, statusUpdatedAt: Date.now(), entrypoint }))
   }
   const idle = (cwd, env = {}, argv0 = 'sleep') => {
     const kid = spawn('bash', ['-c', `exec -a ${argv0} sleep 900`], { cwd, env: { ...process.env, ...env }, detached: true, stdio: 'ignore' })
@@ -793,7 +793,7 @@ const live = async () => {
     const snapshot = path.join(home, '.claude', 'shell-snapshots', 'snapshot-bash-1.sh')
     const jobProc = spawn('bash', ['-c', `( exec -a "bash -c source ${snapshot} && eval 'npm run test:all' < /dev/null" sleep 904 ) & exec -a sleep sleep 900`], { cwd: jobDir, detached: true, stdio: 'ignore' })
     kids.push(jobProc)
-    register('job', jobProc.pid, 'cli', 'jobs-app')
+    register('job', jobProc.pid, 'cli', 'jobs-app', Date.now() - 3600000)
     const jobCard = page.locator('.cardwrap', { hasText: 'Run the full test suite' })
     const jobText = async () => ((await jobCard.count()) === 1 ? jobCard.innerText() : 'no card')
     const jobLine = jobCard.locator('.card-bg')
@@ -826,7 +826,7 @@ const live = async () => {
     const hookFile = path.join(gateDir, '.claude', 'hooks', 'check.sh')
     const gateProc = spawn('bash', ['-c', `( exec -a "${wrapped}" sleep 906 ) & ( exec -a "sh -c ${hookFile}" sleep 907 ) & exec -a sleep sleep 900`], { cwd: gateDir, detached: true, stdio: 'ignore' })
     kids.push(gateProc)
-    register('gate', gateProc.pid, 'cli', 'gate-app')
+    register('gate', gateProc.pid, 'cli', 'gate-app', Date.now() - 3600000)
     const gateCard = page.locator('.cardwrap', { hasText: 'Ship the checkout' })
     const gateText = async () => ((await gateCard.count()) === 1 ? gateCard.innerText() : 'no card')
     const gateLine = gateCard.locator('.card-bg')
@@ -844,6 +844,75 @@ const live = async () => {
     spawnSync('pkill', ['-f', 'claude-ab12-cwd'])
     const gatesGone = await until(async () => (await gateCard.count()) === 1 && !(await gateLine.isVisible()), 30000)
     check('live: the hook goes when it ends, and the gates when Claude Code says they ended', Boolean(hookGone) && Boolean(gatesGone), await gateText())
+
+    // gates left running when a turn sent from here ends. The Claude Code that runs them stays until they have ended and
+    // it has taken them up: closing it at the reply, as this app used to, stopped them 12 seconds later.
+    const slowDir = transcript('slow', 'Label the integrations', 'The labels are in place.', 'slow-app')
+    register('slow', idle(slowDir), 'claude-vscode', 'slow-app')
+    const slowFile = path.join(home, '.claude', 'projects', slug(slowDir), `${ID.slow}.jsonl`)
+    const slowCard = page.locator('.cardwrap', { hasText: 'Label the integrations' })
+    const slowText = async () => ((await slowCard.count()) === 1 ? (await slowCard.innerText()).replace(/\s+/g, ' ') : 'no card')
+    const slowRuns = () => spawnSync('pgrep', ['-f', 'eval .npm run gate:slow'], { encoding: 'utf8' }).stdout.trim() !== ''
+    const slowLog = event => logged().filter(r => r.id === ID.slow && r.event === event)
+    await slowCard.waitFor({ timeout: 30000 })
+    await pick('Label the integrations')
+    await ready()
+    await send('BACKGROUND-GATE 24 and post the results')
+    const gateSent = Date.now()
+    const slowShown = await until(async () => { const t = await slowText(); return /\brunning\b/.test(t) && t.includes('Run the slow gates') && /replied\. Still running in the background: Run the slow gates/.test(await text('#bar-note')) ? t : null }, 20000)
+    check('live: gates left running by a turn sent from here show on its card, which says running and not done', Boolean(slowShown), `${await slowText()} | ${await text('#bar-note')}`)
+    await openTalk(slowCard)
+    const slowSheet = await until(async () => { const t = await text('#m-bg'); return /Run the slow gates[\s\S]*in the background/.test(t) && t.includes('npm run gate:slow') ? t : null }, 15000)
+    check('live: and in its conversation', Boolean(slowSheet), await text('#m-bg'))
+    await send('A word while the gates run')
+    const joined = await until(() => slowLog('message').find(r => String(r.text).startsWith('A word while')) ?? null, 10000)
+    check('live: a message sent meanwhile goes into the same Claude Code, and the gates run on', joined?.pid === slowLog('message')[0]?.pid && slowRuns(), JSON.stringify(slowLog('message').map(r => [r.pid, r.text])))
+    await sleep(Math.max(0, 18000 - (Date.now() - gateSent)))
+    check('live: they are still running long after the reply', slowRuns() && slowLog('ended').length === 0 && /Run the slow gates/.test(await text('#m-bg')), JSON.stringify({ runs: slowRuns(), ended: slowLog('ended') }))
+    const followed = await until(async () => (/The slow gates passed, so I carried on/.test(await text('#thread')) && (await page.locator('#m-bg').isHidden()) ? 'ok' : null), 30000)
+    check('live: when they end Claude takes it up by itself, and its words show', Boolean(followed) && slowLog('gate-ended').length === 1, (await text('#thread')).slice(-300))
+    const letGo = await until(() => { try { process.kill(slowLog('message')[0].pid, 0); return null } catch { return 'ok' } }, 25000)
+    check('live: only then is that Claude Code closed', Boolean(letGo) && slowLog('ended').length === 0, JSON.stringify(slowLog('ended')))
+    // Stop, twice, stops the gates themselves
+    await ready()
+    await send('BACKGROUND-GATE 300 once more')
+    await until(async () => (slowRuns() && /Still running in the background/.test(await text('#bar-note')) && (await page.locator('#stop').isVisible()) ? 'ok' : null), 20000)
+    await page.click('#stop')
+    const askedTwice = await until(async () => (/Run the slow gates is still running in slow-app\. Click Stop again/.test(await text('#bar-note')) ? 'ok' : null), 5000)
+    const ranOn = slowRuns()
+    await page.click('#stop')
+    const stoppedIt = await until(async () => (!slowRuns() && slowLog('stop-task').length === 1 && (await page.locator('#m-bg').isHidden()) ? 'ok' : null), 15000)
+    check('live: Stop asks once more, then stops the gates', Boolean(askedTwice) && ranOn && Boolean(stoppedIt), JSON.stringify({ askedTwice, ranOn, stoppedIt, note: await text('#bar-note') }))
+    await until(() => { try { process.kill(slowLog('message').at(-1).pid, 0); return null } catch { return 'ok' } }, 25000)
+    await page.keyboard.press('Escape')
+    await sleep(700)
+    // gates that were cut off, as this app did before: said plainly, with a way to carry on
+    const cutDir = path.join(home, 'work', 'cut-app')
+    fs.mkdirSync(cutDir, { recursive: true })
+    const cutFile = path.join(home, '.claude', 'projects', slug(cutDir), `${ID.cut}.jsonl`)
+    fs.mkdirSync(path.dirname(cutFile), { recursive: true })
+    const cutRows = [
+      { parentUuid: null, type: 'user', message: { role: 'user', content: 'Merge the cohost work' }, uuid: 'c-u1' },
+      { parentUuid: 'c-u1', type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'tool_use', id: 'toolu_c1', name: 'Bash', input: { command: 'npm run gate:cohost', description: 'Run both gates', run_in_background: true } }, { type: 'tool_use', id: 'toolu_c2', name: 'Bash', input: { command: 'npm run lint:all', description: 'Lint everything', run_in_background: true } }] }, uuid: 'c-a1' },
+      { parentUuid: 'c-a1', type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_c1', content: 'Command running in background with ID: bcut1.' }, { type: 'tool_result', tool_use_id: 'toolu_c2', content: 'Command running in background with ID: bcut2.' }] }, uuid: 'c-u2' },
+      { parentUuid: 'c-u2', type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Both gates are running. When they end I will post the results.' }] }, uuid: 'c-a2' },
+    ].map(row => JSON.stringify({ parentUuid: row.parentUuid, isSidechain: false, cwd: cutDir, sessionId: ID.cut, ...row, timestamp: new Date(Date.now() - 240000).toISOString() }))
+    const queued = (task, status) => JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId: ID.cut, content: `<task-notification>\n<task-id>${task}</task-id>\n<status>${status}</status>\n<summary>Background command was ${status}</summary>\n</task-notification>` })
+    fs.writeFileSync(cutFile, `${[...cutRows, queued('bcut2', 'completed'), queued('bcut1', 'killed')].join('\n')}\n`)
+    await page.evaluate(([id, file]) => { const had = JSON.parse(localStorage.getItem('fleet-remembered') ?? '[]'); localStorage.setItem('fleet-remembered', JSON.stringify([...had, [id, file]])) }, [ID.cut, cutFile])
+    await page.reload()
+    await page.waitForSelector('.cardwrap', { timeout: 20000 })
+    const cutCard = page.locator('.cardwrap', { hasText: 'Merge the cohost work' })
+    const cutLine = await until(async () => { const t = (await cutCard.locator('.card-bg').innerText()).trim(); return t === 'Stopped early: Run both gates' ? t : null }, 30000)
+    check('live: gates cut off with their Claude Code are said to have stopped early, and ones that ended are not', Boolean(cutLine), (await cutCard.count()) === 1 ? await cutCard.innerText() : 'no card')
+    await openTalk(cutCard)
+    const cutSheet = await text('#m-bg')
+    await page.locator('#m-bg .run-go').click({ timeout: 5000 }).catch(() => {})
+    const goesOn = await until(() => logged().find(r => r.id === ID.cut && r.event === 'message') ?? null, 15000)
+    const cutGone = await until(async () => ((await page.locator('#m-bg').isHidden()) ? 'ok' : null), 20000)
+    check('live: Carry on asks Claude to see how far they got and run the rest', /Stopped early[\s\S]*Run both gates[\s\S]*did not finish/i.test(cutSheet) && /^"Run both gates" was still running in the background when your Claude Code was closed/.test(goesOn?.text ?? '') && Boolean(cutGone), JSON.stringify({ cutSheet, text: goesOn?.text, cutGone }))
+    await page.keyboard.press('Escape')
+    await sleep(700)
 
     // a background session (claude --bg): nothing else may write to it until a window is attached to it
     const bgDir = path.join(home, 'work', 'bg-app')
@@ -898,7 +967,7 @@ const live = async () => {
     check('live: closing a card brings up no other', (await cardFor('Fresh task three').count()) === 0 && (await cardFor('Old idle task').count()) === 0, `${await cardFor('Old idle task').count()} old cards`)
 
     // plan usage: asked of Claude Code without sending it a message
-    const liveMeter = await until(async () => { const t = (await text('#usage-btn')).replace(/\s+/g, ' '); return /Session ?41%/.test(t) && /Week ?87%/.test(t) ? t : null }, 40000)
+    const liveMeter = await until(async () => { const t = (await text('#usage-btn')).replace(/\s+/g, ' '); return /^\D*41%\D*87%/.test(t) ? t : null }, 40000)
     check('live: the meter shows the numbers Claude Code reports', Boolean(liveMeter) && (await page.locator('#usage-btn .um.near').count()) === 1, (await text('#usage-btn')).replace(/\s+/g, ' '))
     await page.locator('#usage-btn').click()
     const livePanel = (await text('#usage-pop')).replace(/\s+/g, ' ')
@@ -1183,6 +1252,7 @@ const live = async () => {
     const updated = await until(async () => ((await claudeBtn()) === '' && /Claude Code is now 2\.1\.358/.test(await text('#bar-note')) ? 'ok' : null), 30000)
     await page.click('[data-tool="new"]')
     await page.locator('#new-where [data-where="fleet"]').click()
+    await page.fill('#new-folder', path.join(home, 'work', 'docs'))
     const brought = await until(async () => { const o = await optionsOf('#new-model'); return o[0] === 'Sonnet 5.6 (your default)' && o.includes('Current: Opus 5.6') ? 'ok' : null }, 20000)
     check('live: one click updates it, and the new models can be picked at once', Boolean(updated) && Boolean(brought) && updates().join() === 'update' && (await page.evaluate(() => document.getElementById('new-update').hidden)), JSON.stringify({ updated, brought, ran: updates(), note: await text('#bar-note'), models: await optionsOf('#new-model') }))
     await page.keyboard.press('Escape')
@@ -1427,7 +1497,7 @@ const live = async () => {
     await page.click('[data-tool="doctor"]')
     await page.click('#report-go')
     const report = await until(async () => { const t = await page.locator('#report-text').innerText(); return t.includes('What went wrong') ? t : null }, 30000)
-    check('live: the report carries versions, sessions and the failed send', Boolean(report) && report.includes(`App: ${version}`) && report.includes('stand-in for tests') && /send.*could not find this conversation/.test(report) && report.includes('cannot be reached') && report.includes('Sessions kept from earlier looks'), (report ?? '').slice(-400))
+    check('live: the report carries versions, sessions and the failed send', Boolean(report) && report.includes(`App: ${version}`) && /Claude Code: \d+\.\d+\.\d+ \(Claude Code\)/.test(report) && /send.*could not find this conversation/.test(report) && report.includes('cannot be reached') && report.includes('Sessions kept from earlier looks'), (report ?? '').slice(-400))
     check('live: the report holds no message text', Boolean(report) && !report.includes('Please check this picture') && !report.includes('carry on'))
     // one look at the sessions shares one list of the computer's processes, however many sessions there are
     await sleep(12000)

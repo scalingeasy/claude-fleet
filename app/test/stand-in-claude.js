@@ -4,6 +4,8 @@
 // transcripts where Claude Code would. Every message it gets is logged to $FLEET_TEST_LOG, one JSON line each.
 //
 // Words in a message make it act: NEEDS-PERMISSION asks to run a tool first, SLOW takes 60 seconds,
+// BACKGROUND-GATE with a number leaves a command running for that many seconds, answers at once, and takes a turn of
+// its own when the command ends, as Claude Code does; ended before that, it stops the command, as Claude Code does,
 // FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation, LIMIT-HIT the way it does
 // when the Fable allowance is used up (unless the turn runs on Opus).
 const fs = require('node:fs')
@@ -120,6 +122,49 @@ if (!args.includes('stream-json')) {
   return
 }
 
+// A command left running in the background. What is written and said is what Claude Code 2.1.358 writes and says.
+let gate = null
+const noticeOf = (g, status, summary) => `<task-notification>\n<task-id>${g.task}</task-id>\n<tool-use-id>${g.use}</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`
+const queue = (operation, content) => fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date().toISOString(), sessionId: id, content })}\n`)
+const saysTasks = () => out({ type: 'system', subtype: 'background_tasks_changed', session_id: id, tasks: gate ? [{ task_id: gate.task, task_type: 'local_bash', description: 'Run the slow gates', start_time: gate.at }] : [] })
+const startGate = (text, secs) => {
+  const g = { task: `bgate${process.pid}`, use: `toolu_gate${Date.now()}`, at: Date.now() }
+  add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: g.use, name: 'Bash', input: { command: 'npm run gate:slow', description: 'Run the slow gates', run_in_background: true } }] } })
+  g.kid = require('node:child_process').spawn('bash', ['-c', `exec -a "bash -c source ${root}/shell-snapshots/snapshot-bash-1.sh && eval 'npm run gate:slow' && pwd -P" sleep ${secs}`], { stdio: 'ignore' })
+  g.kid.on('exit', () => {
+    if (gate !== g || g.isKilled) return
+    gate = null
+    log({ event: 'gate-ended', id, pid: process.pid })
+    const notice = noticeOf(g, 'completed', 'Background command "Run the slow gates" completed (exit code 0)')
+    out({ type: 'system', subtype: 'task_notification', session_id: id, task_id: g.task, status: 'completed' })
+    saysTasks()
+    queue('enqueue', notice)
+    add({ type: 'user', message: { role: 'user', content: notice } })
+    out({ type: 'system', subtype: 'init', session_id: id })
+    out({ type: 'assistant', session_id: id, message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: 'The slow gates passed, so I carried on.' }] } })
+    setTimeout(() => {
+      add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The slow gates passed, so I carried on.' }] } })
+      out({ type: 'result', subtype: 'success', is_error: false, session_id: id, num_turns: 1, result: 'The slow gates passed, so I carried on.' })
+      if (isInputOver) process.exit(0)
+    }, 1500)
+  })
+  gate = g
+  add({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: g.use, content: `Command running in background with ID: ${g.task}. You will be notified when it completes.` }] } })
+  saysTasks()
+  out({ type: 'system', subtype: 'task_started', session_id: id, task_id: g.task, tool_use_id: g.use, description: 'Run the slow gates', is_backgrounded: true, task_type: 'local_bash' })
+  timer = setTimeout(() => finish(text), 500)
+}
+const endGate = summary => {
+  const g = gate
+  if (!g) return
+  g.isKilled = true
+  gate = null
+  g.kid.kill()
+  queue('enqueue', noticeOf(g, 'killed', summary))
+  saysTasks()
+}
+process.on('SIGTERM', () => { log({ event: 'ended', id, pid: process.pid, hadGate: Boolean(gate) }); endGate('Background command "Run the slow gates" was stopped'); process.exit(143) })
+let isInputOver = false
 let pending = null
 let timer = null
 // Like Claude Code, it says which message each result belongs to, and says when it takes a message up, unless the
@@ -172,7 +217,9 @@ const take = (got, text) => {
     result()
     return
   }
-  if (text.includes('NEEDS-PERMISSION')) {
+  if (text.includes('BACKGROUND-GATE')) {
+    startGate(text, Number(/BACKGROUND-GATE (\d+)/.exec(text)?.[1] ?? 20))
+  } else if (text.includes('NEEDS-PERMISSION')) {
     pending = text
     out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
   } else if (text.includes('[Fleet: fresh start]')) {
@@ -208,6 +255,10 @@ process.stdin.on('data', chunk => {
         log({ event: 'interrupt', id })
         out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
         result({ subtype: 'error_during_execution', is_error: true })
+      } else if (got.request?.subtype === 'stop_task') {
+        log({ event: 'stop-task', id, task: got.request.task_id })
+        if (gate?.task === got.request.task_id) endGate('Task "Run the slow gates" was stopped by the user or by the app connected to this session')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: {} } })
       } else if (got.request?.subtype === 'set_permission_mode') {
         mode = got.request.mode
         log({ event: 'mode', id, mode })
@@ -293,4 +344,4 @@ process.stdin.on('data', chunk => {
     take(got, text)
   }
 })
-process.stdin.on('end', () => process.exit(0))
+process.stdin.on('end', () => { isInputOver = true; if (!gate) process.exit(0) })
