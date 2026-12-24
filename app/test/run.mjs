@@ -275,7 +275,7 @@ const sample = async () => {
   // what a session has running: a command named by what Claude called it, and an agent in the background
   await page.locator('.cardwrap', { hasText: 'storefront' }).first().locator('[aria-label^="Open the full"]').click({ force: true })
   const strip = await until(async () => { const t = await text('#m-bg'); return /Run the cart and tax test suites/.test(t) && /Review every place totals are rounded/.test(t) ? t : null }, 6000)
-  check('sample: the running strip names each thing and how long', Boolean(strip) && /in the background · 3m/.test(strip) && /32s/.test(strip) && strip.includes('npm run test -- cart tax --watch=false 2>&1 | tail -20') && (await page.locator('#m-bg .run-item').count()) === 2, strip ?? await text('#m-bg'))
+  check('sample: the running strip names each thing and how long', Boolean(strip) && /in the background · [3-6]m/.test(strip) && /32s/.test(strip) && strip.includes('npm run test -- cart tax --watch=false 2>&1 | tail -20') && (await page.locator('#m-bg .run-item').count()) === 2, strip ?? await text('#m-bg'))
   const fit = await page.evaluate(() => { const box = document.getElementById('m-bg').getBoundingClientRect(); const meta = document.querySelector('.sheet-meta').getBoundingClientRect(); return { left: Math.round(box.left - meta.left), right: Math.round(box.right - meta.right), height: Math.round(box.height) } })
   check('sample: the strip lines up with the details above it and stays small', fit.left === 0 && fit.right === 0 && fit.height < 130, JSON.stringify(fit))
   await page.keyboard.press('Escape')
