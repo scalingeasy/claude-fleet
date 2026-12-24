@@ -538,8 +538,10 @@ const live = async () => {
 
   const port = 9400 + Math.floor(Math.random() * 400)
   const electron = require('electron')
+  // UV_USE_IO_URING: on Linux, Electron's page now and then dies in libuv's own use of io_uring (it gives up when a file
+  // it was to watch has just been closed). Macs and Windows have no io_uring, so it is off here to check the app itself.
   const app = spawn(electron, [appDir, '--no-sandbox', `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'electron-data')}`], {
-    env: { ...process.env, HOME: home, TMUX_TMPDIR: home, SHELL: '/bin/bash', FLEET_TEST_LOG: logFile, FLEET_UPDATE_URL: 'http://127.0.0.1:9/none', PATH: `${bin}:${process.env.PATH}` },
+    env: { ...process.env, UV_USE_IO_URING: '0', HOME: home, TMUX_TMPDIR: home, SHELL: '/bin/bash', FLEET_TEST_LOG: logFile, FLEET_UPDATE_URL: 'http://127.0.0.1:9/none', PATH: `${bin}:${process.env.PATH}` },
     stdio: 'ignore',
   })
   const stop = () => {
@@ -1502,7 +1504,9 @@ const live = async () => {
     check('live: the report carries versions, sessions and the failed send', Boolean(report) && report.includes(`App: ${version}`) && /Claude Code: \d+\.\d+\.\d+ \(Claude Code\)/.test(report) && /send.*could not find this conversation/.test(report) && report.includes('cannot be reached') && report.includes('Sessions kept from earlier looks'), (report ?? '').slice(-400))
     check('live: the report holds no message text', Boolean(report) && !report.includes('Please check this picture') && !report.includes('carry on'))
     // one look at the sessions shares one list of the computer's processes, however many sessions there are
+    // (the first look after a reload reads everything, so the four that count come after it)
     await sleep(12000)
+    await until(async () => ((await page.evaluate(() => globalThis.fleetScans.length)) >= 6 ? 'ok' : null), 40000)
     const looks = await page.evaluate(() => globalThis.fleetScans.slice(-4))
     check('live: reading many sessions does not list the processes once for each', looks.length === 4 && looks.every(x => x.sessions >= 12 && (x.by.ps ?? 0) <= 8 && x.runs <= 20), JSON.stringify(looks))
     check('live: the report says how long reading the sessions takes', /Reading the sessions: \d+ ms usually, \d+ ms at most/.test(report ?? ''), (report ?? '').split('\n').find(l => l.startsWith('Reading the sessions')) ?? 'not in the report')
