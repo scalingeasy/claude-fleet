@@ -1834,7 +1834,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.75'
+const APP_VERSION = '0.3.76'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -4349,11 +4349,18 @@ exit 0
       const status = raw.status ?? 'unknown'
       if (raw.fleetRoot !== root) foundAt.set(raw.sessionId, [raw.fleetRoot, 'projects', slug(cwd), `${raw.sessionId}.jsonl`].join(sep))
       const seen = await peek(raw.sessionId, cwd)
-      const running = await commandsUnder(raw.pid)
+      const ownRunning = await commandsUnder(raw.pid)
       // work an earlier run of this session left in its record ended with that run
-      const background = (seen.background ?? []).filter(t => !t.isBackground || t.at === 0 || !raw.startedAt || t.at >= raw.startedAt - 2000)
+      const ownBackground = (seen.background ?? []).filter(t => !t.isBackground || t.at === 0 || !raw.startedAt || t.at >= raw.startedAt - 2000)
       const said = toneOf(status, seen.asks)
-      const tone = said === 'ready' && waitsOnWork(background, running) ? 'shell' : said
+      // A session open in its own window can have a turn run from here as well. Its window's Claude Code then knows
+      // nothing of what that turn left running: the one Fleet holds open does.
+      const held = streamOf(raw.sessionId)
+      const running = held ? [...await commandsUnder(held.pid), ...ownRunning] : ownRunning
+      const heldList = held ? heldWork(held, ownBackground) : []
+      const background = held ? [...heldList, ...ownBackground.filter(t => !heldList.includes(t) && waitsOnWork([t], ownRunning))] : ownBackground
+      const tone = said === 'ready' && held?.isTurn && held.isAtWork() ? 'working'
+        : said === 'ready' && ((held && heldList.some(t => t.isBackground && !isServer(t))) || waitsOnWork(background, running)) ? 'shell' : said
       const isBackground = /^(bg|background)$/.test(String(raw.kind ?? '')) || (!ttys.get(raw.pid) && await isJob(raw.sessionId))
       const attached = isBackground ? await attachOf(raw.sessionId, typeof raw.name === 'string' ? raw.name : '') : { tty: '', pid: 0 }
       const app = ((turnStreams.has(raw.sessionId) || plainTurns.has(raw.sessionId)) && /^sdk/.test(raw.entrypoint ?? '') ? 'a turn from this app' : '') || (isBackground ? 'background session' : '') || appOf(raw.entrypoint ?? '') || appOf(seen.entrypoint) || await whereRuns(raw.pid, ttys.get(raw.pid) ?? '', raw.entrypoint ?? seen.entrypoint ?? '')
