@@ -1238,6 +1238,9 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 :root[data-look="flat"] .run-count { background: var(--work-fill); color: var(--work-text); box-shadow: inset 0 0 0 1px var(--work-line); }
 :root[data-look="flat"] .run-tag { border-color: var(--work-line); color: var(--work-text); background: var(--work-fill); }
 :root[data-look="flat"] .run-dot { background: var(--work); }
+:root[data-look="flat"] .m-bg.cut { border-color: color-mix(in srgb, var(--sun-ink) 34%, var(--line)); background: color-mix(in srgb, var(--sun-ink) 7%, transparent); }
+:root[data-look="flat"] :is(.m-bg, .card-bg).cut .run-dot { background: var(--sun-ink); }
+:root[data-look="flat"] .card-bg.cut { color: var(--sun-ink); }
 
 /* tools and settings */
 :root[data-look="flat"] .tool:not([hidden]) { animation: rise-flat .3s var(--ease) both; }
@@ -1831,7 +1834,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.74'
+const APP_VERSION = '0.3.75'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120

@@ -845,6 +845,7 @@ const live = async () => {
     const gatesGone = await until(async () => (await gateCard.count()) === 1 && !(await gateLine.isVisible()), 30000)
     check('live: the hook goes when it ends, and the gates when Claude Code says they ended', Boolean(hookGone) && Boolean(gatesGone), await gateText())
 
+    {
     // gates left running when a turn sent from here ends. The Claude Code that runs them stays until they have ended and
     // it has taken them up: closing it at the reply, as this app used to, stopped them 12 seconds later.
     const slowDir = transcript('slow', 'Label the integrations', 'The labels are in place.', 'slow-app')
@@ -913,6 +914,7 @@ const live = async () => {
     check('live: Carry on asks Claude to see how far they got and run the rest', /Stopped early[\s\S]*Run both gates[\s\S]*did not finish/i.test(cutSheet) && /^"Run both gates" was still running in the background when your Claude Code was closed/.test(goesOn?.text ?? '') && Boolean(cutGone), JSON.stringify({ cutSheet, text: goesOn?.text, cutGone }))
     await page.keyboard.press('Escape')
     await sleep(700)
+    }
 
     // a background session (claude --bg): nothing else may write to it until a window is attached to it
     const bgDir = path.join(home, 'work', 'bg-app')
