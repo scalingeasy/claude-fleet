@@ -1834,7 +1834,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.77'
+const APP_VERSION = '0.3.78'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -1922,6 +1922,15 @@ const ago = ms => {
 const closingQuestion = text => {
   const close = text.trim().split(/\n\s*\n/).pop() ?? ''
   return close.includes('?') ? close : ''
+}
+// A message written while Claude is in the middle of a turn is handed to it at its next step. Claude Code does not save
+// it as a message of its own: it notes it as something queued, at the place in the conversation where Claude read it.
+// Here it is read as the message it is. Its own notices to Claude come the same way, and stay notices.
+const asTyped = row => {
+  const a = row.type === 'attachment' ? row.attachment : null
+  if (a?.type !== 'queued_command' || (a.commandMode ?? 'prompt') !== 'prompt' || a.isMeta === true || !a.prompt) return row
+  if (a.origin?.kind && a.origin.kind !== 'human' && a.origin.kind !== 'peer') return row
+  return { ...row, type: 'user', isMid: true, origin: a.origin, message: { role: 'user', content: a.prompt } }
 }
 const isCheckIn = row => {
   if (row.type !== 'user') return false
@@ -2169,7 +2178,7 @@ const parseTail = (text, isCut) => {
     const isTitle = line.startsWith('{"type":"ai-title"')
     if (!isTitle && !line.startsWith('{"parentUuid"')) continue
     try {
-      const row = JSON.parse(line)
+      const row = asTyped(JSON.parse(line))
       if (isTitle) {
         if (typeof row.aiTitle === 'string') title = oneLine(row.aiTitle, 80)
         continue
@@ -2274,7 +2283,7 @@ const parseThread = (text, isCut) => {
     const line = lines[i] ?? ''
     if (!line.startsWith('{"parentUuid"')) continue
     try {
-      const row = JSON.parse(line)
+      const row = asTyped(JSON.parse(line))
       if ((row.type !== 'assistant' && row.type !== 'user') || row.isSidechain === true) continue
       if (isCheckIn(row)) isInCheckIn = true
       else if (isPrompt(row)) isInCheckIn = false
@@ -2283,7 +2292,7 @@ const parseThread = (text, isCut) => {
       if (row.type === 'user') {
         const typed = promptOf(row)
         if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
-        entries.push({ who: 'you', text: cap(typed), at: Date.parse(row.timestamp) || 0 })
+        entries.push({ who: 'you', text: cap(typed), at: Date.parse(row.timestamp) || 0, ...(row.isMid ? { isMid: true } : {}) })
         continue
       }
       const isStandIn = row.message?.model === '<synthetic>' || /^No response requested\.?$/.test(words.trim())
@@ -6582,11 +6591,14 @@ const howLine = (d, entries, n) => {
   const way = d.how === 'pipe' ? 'straight into it' : `as a separate turn${d.typedWhy ? `, because it could not be typed into its terminal (${d.typedWhy})` : ''}`
   const from = d.typedWhy ? 'Sent from Fleet as a separate turn' : 'Sent from Fleet'
   if (d.state === 'sending') return quiet('Sending…', `Sending from Fleet (${at})…`)
+  // still on its way into a turn that was running: Claude has not read it yet
+  if (d.state === 'running' && entries[n]?.isWaiting) return quiet(`${from} · Claude reads it when this step ends`, `Sent from Fleet at ${at} while Claude was in the middle of a step. It reads your message as soon as that step ends.`)
   if (d.state === 'running') return quiet(`${from} · Claude is working on it`, `Sent from Fleet at ${at} ${way}. Claude is working on it (${ago(Date.now() - d.at)}).`)
   if (d.state === 'failed') return warn(`Sent from Fleet at ${at} ${way}. It did not go through: ${d.why}`)
   if (d.state === 'stopped') return quiet(`${from} · you stopped it`, `Sent from Fleet at ${at} ${way}. You stopped it.`)
-  // its reply is what Claude wrote before the next message, not the answer to some later one
-  const next = entries.findIndex((e, i) => i > n && e.who === 'you')
+  // its reply is what Claude wrote before the next message, not the answer to some later one. A message written into
+  // the same turn does not end it.
+  const next = entries.findIndex((e, i) => i > n && e.who === 'you' && !e.isMid)
   const hasReply = entries.slice(n + 1, next < 0 ? undefined : next).some(e => e.who === 'claude' && !e.isNote)
   return hasReply ? quiet(from, `Sent from Fleet at ${at} ${way}.`) : warn(`Sent from Fleet at ${at} ${way}. That turn finished${d.endedAt ? ` at ${clock(d.endedAt)}` : ''} without Claude writing a reply.`)
 }
@@ -6662,14 +6674,20 @@ const renderSheet = now => {
     else merged.splice(at, 0, entry)
   }
   // What was just sent shows at once, and gives way to the session's own record of it when that arrives.
-  const said = (justSaid.get(s.id) ?? []).filter(m => m.failed ? true : Date.now() - m.at < 120000 && !read.entries.some(f => f.who === 'you' && (f.at ?? 0) >= m.at - 5000 && f.text.trim().startsWith(m.text.trim().slice(0, 60))))
+  // One written while Claude was in the middle of a step is recorded only when that step ends, which can take long: it
+  // stays until then.
+  const isOnItsWay = m => {
+    const d = (deliveries[s.id] ?? []).find(x => x.at === m.at)
+    return d?.state === 'sending' || d?.state === 'running' || (d?.state === 'typed' && isBusy && Date.now() - m.at < 3600000)
+  }
+  const said = (justSaid.get(s.id) ?? []).filter(m => m.failed ? true : (Date.now() - m.at < 120000 || isOnItsWay(m)) && !read.entries.some(f => f.who === 'you' && (f.at ?? 0) >= m.at - 5000 && f.text.trim().startsWith(m.text.trim().slice(0, 60))))
   if (said.length > 0) justSaid.set(s.id, said)
   else justSaid.delete(s.id)
   merged.push(...said)
   merged.push(...queuedFor(s.id).map(q => ({ who: 'you', text: q.text, at: 0, queued: q })))
   const found = { entries: merged, isCut: read.isCut }
   const lastShell = (shellLog.get(s.id) ?? []).slice(-1)[0]
-  const key = [lastShell ? `${lastShell.at}${lastShell.isRunning}` : '', s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, found.isCut, isBusy].join('|')
+  const key = [lastShell ? `${lastShell.at}${lastShell.isRunning}` : '', s.id, found.entries.length, found.entries[found.entries.length - 1]?.text ?? '', found.entries.filter(f => f.who === 'you').length, said.length, found.isCut, isBusy].join('|')
   if (key === sheetKey) { if (isBusy) drawLive(s, now); return }
   const list = $('thread')
   const isSame = sheetKey.split('|')[1] === s.id
@@ -8415,7 +8433,7 @@ const stillOn = id => {
 const deliver = (target, text, isOneOfMany) => {
   const { id, project } = target
   const message = withShellNotes(id, text)
-  const echo = { who: 'you', text, at: Date.now() }
+  const echo = { who: 'you', text, at: Date.now(), isWaiting: target.tone === 'working' }
   justSaid.set(id, [...(justSaid.get(id) ?? []).filter(m => !m.failed), echo])
   noteDelivery(id, echo.at, { text: oneLine(text, 300), how: routeOf(target), state: 'sending' })
   const runTurn = (why, turn, typedWhy = '') => {

@@ -889,6 +889,27 @@ const live = async () => {
     await until(() => { try { process.kill(slowLog('message').at(-1).pid, 0); return null } catch { return 'ok' } }, 25000)
     await page.keyboard.press('Escape')
     await sleep(700)
+    // a message written while Claude is in the middle of a step: it waits at the end, saying so, and once Claude has read
+    // it it stands where Claude read it, with the answer below it
+    await pick('Label the integrations')
+    await ready()
+    await openTalk(slowCard)
+    await send('TWO-STEPS through the list')
+    await until(async () => (/Run the first step/.test(await text('#thread')) ? 'ok' : null), 15000)
+    await send('Print the report first, then go on')
+    const rowsNow = () => page.evaluate(() => [...document.querySelectorAll('#thread > li')].filter(li => !li.classList.contains('live')).map(li => li.innerText.replace(/\s+/g, ' ').trim()).slice(-7))
+    const waits = await until(async () => { const r = await rowsNow(); return /Print the report first/.test(r.at(-1) ?? '') && /Claude reads it when this step ends/.test(r.at(-1)) ? r : null }, 6000)
+    check('live: a message written during a step waits at the end and says Claude has not read it yet', Boolean(waits), JSON.stringify(await rowsNow()))
+    const placed = await until(async () => {
+      const r = await rowsNow()
+      const at = r.findIndex(t => t.includes('Print the report first')), answer = r.findIndex(t => t.includes('Here is the report you asked for')), first = r.findIndex(t => t.includes('Run the first step')), second = r.findIndex(t => t.includes('Run the second step'))
+      return first >= 0 && first < at && at < answer && answer < second && r.filter(t => t.includes('Print the report first')).length === 1 && !/reads it when/.test(r[at]) ? r : null
+    }, 11000)
+    check('live: once read it stands above the answer, once, while Claude goes on', Boolean(placed), JSON.stringify(await rowsNow()))
+    const both = await until(async () => { const r = await rowsNow(); return /Stand-in reply to: TWO-STEPS/.test(r.at(-1) ?? '') ? r : null }, 25000)
+    check('live: and when the turn ends neither message is said to have had no reply', Boolean(both) && !both.some(t => /without Claude writing a reply/.test(t)) && both.filter(t => t.includes('Print the report first')).length === 1, JSON.stringify(await rowsNow()))
+    await page.keyboard.press('Escape')
+    await sleep(700)
     // gates that were cut off, as this app did before: said plainly, with a way to carry on
     const cutDir = path.join(home, 'work', 'cut-app')
     fs.mkdirSync(cutDir, { recursive: true })

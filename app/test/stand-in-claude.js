@@ -25,7 +25,7 @@ const add = row => {
   count += 1
   const uuid = `${String(count).padStart(8, '0')}-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.appendFileSync(file, `${JSON.stringify({ parentUuid: parent, isSidechain: false, cwd: process.cwd(), sessionId: id, ...row, uuid, timestamp: new Date().toISOString() })}\n`)
+  fs.appendFileSync(file, `${JSON.stringify({ parentUuid: parent, isSidechain: false, cwd: process.cwd(), sessionId: id, timestamp: new Date().toISOString(), ...row, uuid })}\n`)
   parent = uuid
 }
 const out = message => process.stdout.write(`${JSON.stringify(message)}\n`)
@@ -182,7 +182,18 @@ const result = (extra = {}) => {
   turnIds = []
   folded = []
 }
+// A message written while a turn runs is queued, and noted as queued at the point where the turn takes it up, not as a
+// message: as Claude Code 2.1.358 saves it.
+let waiting = []
+const takeUp = () => {
+  for (const w of waiting) {
+    fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation: 'remove', timestamp: new Date().toISOString(), sessionId: id, reason: 'absorbed_mid_turn', commandUuid: w.uuid })}\n`)
+    add({ type: 'attachment', timestamp: w.at, attachment: { type: 'queued_command', prompt: [{ type: 'text', text: w.text }], source_uuid: w.uuid, commandMode: 'prompt', rowSource: 'local', timestamp: w.at } })
+  }
+  waiting = []
+}
 const finish = text => {
+  takeUp()
   const reply = `Stand-in reply to: ${text.slice(0, 60)}${folded.length > 0 ? `, and to: ${folded.join('; ')}` : ''}`
   add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: reply }] } })
   result({ num_turns: 1, result: reply })
@@ -195,7 +206,8 @@ const take = (got, text) => {
     // a turn is running: this message joins it
     if (uuid) { turnIds.push(uuid); current = uuid }
     folded.push(text.slice(0, 60))
-    add({ type: 'user', message: { role: 'user', content: text } })
+    waiting.push({ uuid: uuid || got.uuid || '', text, at: new Date().toISOString() })
+    fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId: id })}\n`)
     return
   }
   isBusy = true
@@ -229,6 +241,17 @@ const take = (got, text) => {
       add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: note }] } })
       result({ num_turns: 1, result: note })
     }, 7000)
+  } else if (text.includes('TWO-STEPS')) {
+    // a turn of two steps: what is written during the first is taken up when it ends, and answered before the second
+    const step = (n, words, about) => add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [...(words ? [{ type: 'text', text: words }] : []), { type: 'tool_use', id: `toolu_step${n}`, name: 'Bash', input: { command: `npm run step-${n}`, description: about } }] } })
+    const ends = n => add({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_step${n}`, content: 'ok' }] } })
+    step(1, '', 'Run the first step')
+    timer = setTimeout(() => {
+      ends(1)
+      takeUp()
+      step(2, 'Here is the report you asked for.', 'Run the second step')
+      timer = setTimeout(() => { ends(2); finish(text) }, 12000)
+    }, 8000)
   } else if (text.includes('TAKES-A-WHILE')) {
     // a turn with a step in it: Claude reads a file, and answers some seconds later
     add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_read1', name: 'Read', input: { file_path: `${process.cwd()}/src/checkout.ts` } }] } })
