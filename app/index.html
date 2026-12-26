@@ -1837,7 +1837,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.81'
+const APP_VERSION = '0.3.82'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3158,7 +3158,8 @@ mkdir -p "$d" && mkfifo "$d/in" || exit 97
 : > "$d/out"; : > "$d/err"; : > "$d/sent"
 (
   trap '' HUP
-  "$@" < "$d/in" >> "$d/out" 2>> "$d/err" &
+  # through cat: on a Mac, Claude Code reading a named pipe itself is never told that its input has ended
+  cat "$d/in" | "$@" >> "$d/out" 2>> "$d/err" &
   echo $! > "$d/pid"
   wait $!
   echo $? > "$d/code"
@@ -3207,7 +3208,6 @@ done
     const sizeOf = async name => (await desktop.fs.stat(at(name)).catch(() => null))?.size ?? -1
     const letGo = async () => {
       const holder = Number((await readLive(at('hold'))).trim())
-      // (at once: the Mac's shell would first wait out its sleep, and the session would stay open that long)
       if (holder > 1) await run('kill', ['-KILL', String(holder)])
     }
     const finish = async () => {
@@ -3368,6 +3368,8 @@ done
       for (const done of stream.idWaiters.splice(0)) done('')
       for (const done of [...answers.values()]) done(null)
       owned.delete(stream.id)
+      // whether it still runs is looked up afresh
+      procChecks.delete(stream.id)
     }
     const onLine = async line => {
       let got = null
