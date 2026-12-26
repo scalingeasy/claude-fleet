@@ -1837,7 +1837,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.79'
+const APP_VERSION = '0.3.80'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3207,7 +3207,8 @@ done
     const sizeOf = async name => (await desktop.fs.stat(at(name)).catch(() => null))?.size ?? -1
     const letGo = async () => {
       const holder = Number((await readLive(at('hold'))).trim())
-      if (holder > 1) await run('kill', [String(holder)])
+      // (at once: the Mac's shell would first wait out its sleep, and the session would stay open that long)
+      if (holder > 1) await run('kill', ['-KILL', String(holder)])
     }
     const finish = async () => {
       if (isOver) return
@@ -4299,7 +4300,7 @@ done
       const isRunning = info && !(await desktop.fs.exists(`${dir}${sep}code`)) && isSame(info.pid, info.startedAt)
       if (!isRunning) {
         const holder = Number((await readLive(`${dir}${sep}hold`)).trim())
-        if (info && holder > 1 && isSame(holder, info.startedAt)) await run('kill', [String(holder)])
+        if (info && holder > 1 && isSame(holder, info.startedAt)) await run('kill', ['-KILL', String(holder)])
         await run('rm', ['-rf', dir])
         return null
       }
