@@ -1684,7 +1684,52 @@ const live = async () => {
   }
 }
 
+// The two small shells that let a session outlive the window, tried on this system by themselves: with a stand-in that
+// only waits for its input to end, and on a build machine with the real Claude Code, which needs no sign-in for this.
+const outlives = async () => {
+  const page = fs.readFileSync(path.join(appDir, 'index.html'), 'utf8')
+  const script = name => new Function(`return ${new RegExp(`const ${name} = (\`[\\s\\S]*?\\n\`)`).exec(page)[1]}`)()
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-keep-')))
+  fs.writeFileSync(path.join(dir, 'run.sh'), script('KEEP_SCRIPT'))
+  fs.writeFileSync(path.join(dir, 'hold.sh'), script('HOLD_SCRIPT'))
+  fs.writeFileSync(path.join(dir, 'waits.js'), "process.stdin.on('data', d => console.log('got ' + d)); process.stdin.on('end', () => { console.log('end'); process.exit(0) })")
+  const isAlive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+  const one = async (label, cmd, say) => {
+    const at = path.join(dir, label)
+    fs.writeFileSync(path.join(dir, 'alive'), String(Math.floor(Date.now() / 1000)))
+    const pid = Number(spawnSync('sh', [path.join(dir, 'run.sh'), at, path.join(dir, 'alive'), path.join(dir, 'hold.sh'), ...cmd], { cwd: dir, env: { ...process.env, HOME: dir }, encoding: 'utf8', timeout: 20000 }).stdout.trim())
+    const read = file => { try { return fs.readFileSync(path.join(at, file), 'utf8') } catch { return '' } }
+    spawnSync('sh', ['-c', 'cat > "$1/in"', 'sh', at], { input: `${say}\n`, timeout: 15000 })
+    const heard = await until(() => (read('out').length > 0 ? 'ok' : null), 30000)
+    const shown = spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim().slice(0, 120)
+    const stayed = isAlive(pid)
+    const hold = Number(read('hold').trim())
+    const t = Date.now()
+    try { process.kill(hold, 'SIGKILL') } catch { /* gone */ }
+    const ended = await until(() => (read('code') !== '' ? 'ok' : null), 9000)
+    const ms = Date.now() - t
+    const left = spawnSync('sh', ['-c', `ps -axo pid,ppid,args | grep '${dir}' | grep -v grep | cut -c1-150; command -v lsof > /dev/null && lsof '${at}/in' 2>/dev/null`], { encoding: 'utf8' }).stdout
+    if (!ended) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+    return { ok: pid > 1 && Boolean(heard) && stayed && Boolean(ended), pid, hold, heard, stayed, ended, ms, code: read('code').trim(), shown, out: read('out').slice(0, 90), err: read('err').slice(0, 200), left: ended ? '' : left }
+  }
+  const plain = await one('plain', [process.execPath, path.join(dir, 'waits.js')], 'hello')
+  console.log(`NOTE  ${JSON.stringify(plain)}`)
+  check('a session runs on its own, hears what is written to it, and ends when its input does', plain.ok, `${plain.ms} ms`)
+  if (process.env.CI) {
+    const got = spawnSync('npm', ['install', '--prefix', path.join(dir, 'cc'), '--no-audit', '--no-fund', '@anthropic-ai/claude-code'], { encoding: 'utf8', timeout: 240000 })
+    const bin = path.join(dir, 'cc', 'node_modules', '.bin', 'claude')
+    if (!fs.existsSync(bin)) console.log(`NOTE  the real Claude Code could not be fetched: ${String(got.stderr).slice(0, 200)}`)
+    else {
+      const real = await one('real', [bin, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio'], JSON.stringify({ type: 'control_request', request_id: 'r1', request: { subtype: 'initialize' } }))
+      console.log(`NOTE  ${JSON.stringify(real)}`)
+      check('and so does the real Claude Code', real.ok, `${real.ms} ms, listed as "${real.shown}"`)
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
 try {
+  if (!isWin) await outlives()
   await sample()
   if (!isWin) await live()
   else console.log('SKIP  the live checks: on Windows only the page itself is checked')

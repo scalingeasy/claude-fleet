@@ -1837,7 +1837,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.80'
+const APP_VERSION = '0.3.81'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -3168,13 +3168,13 @@ mkdir -p "$d" && mkfifo "$d/in" || exit 97
   exec 3> "$d/in"
   exec sh "$hold" "$d" "$alive"
 ) < /dev/null > /dev/null 2>&1 &
-echo $! > "$d/hold"
 i=0
-while [ ! -s "$d/pid" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+while { [ ! -s "$d/pid" ] || [ ! -s "$d/hold" ]; } && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
 cat "$d/pid"
 `
   const HOLD_SCRIPT = `# Claude Fleet: holds one session's input open while Fleet is there, and a quarter of an hour longer.
 d=$1; alive=$2; n=0
+echo $$ > "$d/hold"
 while [ -e "$d/in" ] && [ ! -e "$d/code" ]; do
   sleep 30 3>&-
   at=0
