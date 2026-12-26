@@ -474,7 +474,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -538,8 +538,10 @@ const live = async () => {
 
   const port = 9400 + Math.floor(Math.random() * 400)
   const electron = require('electron')
-  // UV_USE_IO_URING: on Linux, Electron's page now and then dies in libuv's own use of io_uring (it gives up when a file
-  // it was to watch has just been closed). Macs and Windows have no io_uring, so it is off here to check the app itself.
+  // On Linux, Electron's page now and then dies in libuv's own use of io_uring (it gives up when a file it was to watch
+  // has just been closed). Macs and Windows have no io_uring, so on a build machine it is switched off to check the app
+  // itself. The variable covers only a part of it; the rest is a setting of the system.
+  if (process.platform === 'linux' && process.env.CI) spawnSync('sudo', ['-n', 'sysctl', '-w', 'kernel.io_uring_disabled=2'], { stdio: 'ignore', timeout: 10000 })
   const app = spawn(electron, [appDir, '--no-sandbox', `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'electron-data')}`], {
     env: { ...process.env, UV_USE_IO_URING: '0', HOME: home, TMUX_TMPDIR: home, SHELL: '/bin/bash', FLEET_TEST_LOG: logFile, FLEET_UPDATE_URL: 'http://127.0.0.1:9/none', PATH: `${bin}:${process.env.PATH}` },
     stdio: 'ignore',
@@ -547,6 +549,11 @@ const live = async () => {
   const stop = () => {
     try { app.kill() } catch { /* gone */ }
     for (const kid of kids) { try { process.kill(-kid.pid) } catch { /* gone */ } }
+    // sessions run on their own now, and would go on for a while without the app
+    try {
+      const liveDir = path.join(home, '.claude', 'fleet', 'live')
+      for (const name of fs.readdirSync(liveDir)) for (const file of ['pid', 'hold']) { try { process.kill(Number(fs.readFileSync(path.join(liveDir, name, file), 'utf8'))) } catch { /* gone */ } }
+    } catch { /* none was started */ }
     if (hasTmux) spawnSync('tmux', ['kill-server'], { env: tmuxEnv })
   }
   try {
@@ -632,7 +639,7 @@ const live = async () => {
     check('live: the shortcut picks every card', new RegExp(`and ${expected - 1} more`).test(await text('#target')), await text('#target'))
     await send('Please check this picture')
     const turns = await until(() => { const rows = logged().filter(r => r.event === 'message'); return rows.length === 4 ? rows : null }, 15000)
-    check('live: each editor session got one turn', Boolean(turns) && new Set(turns.map(r => r.id)).size === 4, `${logged().length} logged`)
+    check('live: each editor session got one turn', Boolean(turns) && new Set(turns.map(r => r.id)).size === 4, logged().filter(r => r.event === 'message').map(r => r.id.slice(0, 4)).join(', '))
     check('live: the message names the saved file', Boolean(turns) && turns.every(r => r.text.includes('Please check this picture') && r.text.includes(path.join(attachDir, String(saved)))))
     check('live: no turn borrowed another process\'s settings folder', Boolean(turns) && turns.every(r => r.config === ''), JSON.stringify((turns ?? []).map(r => r.config)))
     if (hasTmux) {
@@ -907,9 +914,97 @@ const live = async () => {
     }, 11000)
     check('live: once read it stands above the answer, once, while Claude goes on', Boolean(placed), JSON.stringify(await rowsNow()))
     const both = await until(async () => { const r = await rowsNow(); return /Stand-in reply to: TWO-STEPS/.test(r.at(-1) ?? '') ? r : null }, 25000)
-    check('live: and when the turn ends neither message is said to have had no reply', Boolean(both) && !both.some(t => /without Claude writing a reply/.test(t)) && both.filter(t => t.includes('Print the report first')).length === 1, JSON.stringify(await rowsNow()))
+    check('live: and when the turn ends neither message is said to have had no reply', Boolean(both) && !both.some(t => /without Claude writing a reply/.test(t)) && both.filter(t => /^You: Print the report first/.test(t)).length === 1, JSON.stringify(await rowsNow()))
+    // a command Claude is waiting on: it moves to the background, and the message is read at once
+    await ready()
+    await send('LONG-COMMAND 25 and then the notes')
+    await until(async () => (/Run the slow gates/.test((await rowsNow()).at(-1) ?? '') ? 'ok' : null), 15000)
+    const wroteAt = Date.now()
+    await send('What is the state of the labels?')
+    const readAt = await until(() => (fs.readFileSync(slowFile, 'utf8').includes('and to: What is the state of the labels?') ? Date.now() : null), 12000)
+    const runsOn = await until(async () => { const t = await text('#m-bg'); return slowRuns() && /Run the slow gates[\s\S]*in the background/.test(t) ? t : null }, 12000)
+    check('live: a message written while a command runs is read at once, and the command runs on in the background', Boolean(readAt) && readAt - wroteAt < 9000 && Boolean(runsOn) && slowLog('interrupt').length === 0, JSON.stringify({ ms: readAt ? readAt - wroteAt : null, runs: slowRuns(), strip: await text('#m-bg'), moves: slowLog('move').length, interrupts: slowLog('interrupt').length }))
+    await until(async () => (!slowRuns() && (await page.locator('#m-bg').isHidden()) ? 'ok' : null), 40000)
+    // something that cannot be moved: Send now breaks it off, from the message or with the keys
+    for (const way of ['the button under the message', 'Cmd or Ctrl and Enter']) {
+      await ready()
+      const n = slowLog('interrupt').length
+      const words = way.startsWith('the') ? 'Stop that and list the labels' : 'Forget it and count the labels'
+      await send('TWO-STEPS once again')
+      await until(async () => (/Run the first step/.test((await rowsNow()).at(-1) ?? '') ? 'ok' : null), 15000)
+      if (way.startsWith('the')) {
+        await send(words)
+        await page.locator('#thread .md-copy.now').last().click({ timeout: 6000 }).catch(() => {})
+      } else {
+        await page.fill('#prompt', words)
+        await page.press('#prompt', 'Control+Enter')
+      }
+      const answered = await until(() => (fs.readFileSync(slowFile, 'utf8').includes(`Stand-in reply to: ${words}`) ? 'ok' : null), 7000)
+      const drawn = await until(async () => { const r = await rowsNow(); return r.some(t => t.includes(`Stand-in reply to: ${words}`)) && r.some(t => /TWO-STEPS once again[\s\S]*broken off for your next message/.test(t)) ? r : null }, 10000)
+      const cuts = slowLog('interrupt').slice(n)
+      check(`live: Send now, by ${way}, breaks off what cannot wait and Claude answers the message`, Boolean(answered) && Boolean(drawn) && cuts.length === 1 && cuts[0].isAll === false && !(await rowsNow()).some(t => /Not delivered/.test(t)), JSON.stringify({ answered, cuts, rows: await rowsNow(), note: await text('#bar-note') }))
+    }
+    // Stop takes back what Claude has not read, and says so
+    await ready()
+    await send('TWO-STEPS and stop')
+    await until(async () => (/Run the first step/.test((await rowsNow()).at(-1) ?? '') ? 'ok' : null), 15000)
+    await send('Never read')
+    await page.click('#stop')
+    const unread = await until(async () => { const r = await rowsNow(); return r.some(t => /Never read[\s\S]*Not delivered: you pressed Stop before Claude read it/.test(t)) ? r : null }, 10000)
+    check('live: Stop ends the turn, and a message Claude had not read is said not to be delivered', Boolean(unread) && slowLog('interrupt').at(-1)?.isAll === true, JSON.stringify(await rowsNow()))
+    await page.locator('#thread .fail-row button', { hasText: 'Dismiss' }).first().click().catch(() => {})
     await page.keyboard.press('Escape')
     await sleep(700)
+    // an update reloads the page while sessions are at work: they go on, and are taken back as they were
+    if (!isWin) {
+      await pick('Label the integrations')
+      await ready()
+      await send('BACKGROUND-GATE 40 through the update')
+      await until(async () => (slowRuns() && /Still running in the background/.test(await text('#bar-note')) ? 'ok' : null), 20000)
+      await send('NEEDS-PERMISSION after the update')
+      await until(async () => ((await page.locator('#approve').isVisible()) ? 'ok' : null), 15000)
+      const beforePid = slowLog('message').at(-1).pid
+      const passedTimes = () => fs.readFileSync(slowFile, 'utf8').split('The slow gates passed, so I carried on').length
+      const passedBefore = passedTimes()
+      const reloadsOk = await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return !e.defaultPrevented })
+      await page.reload()
+      await page.waitForSelector('.cardwrap', { timeout: 20000 })
+      const asksAgain = await until(async () => ((await page.locator('#approve').isVisible()) && /slow-app/.test(await text('#approve')) ? 'ok' : null), 20000)
+      check('live: an update while sessions work is not held back, and what a session asked is asked again after it', reloadsOk && Boolean(asksAgain) && slowRuns() && slowLog('ended').length === 0, JSON.stringify({ reloadsOk, asksAgain, runs: slowRuns(), ended: slowLog('ended'), ask: await text('#approve') }))
+      await page.click('#approve-yes')
+      const allowed = await until(() => slowLog('permission').at(-1)?.answer === 'allow' ? 'ok' : null, 10000)
+      await slowCard.waitFor({ timeout: 30000 })
+      await openTalk(slowCard)
+      const heldAgain = await until(async () => { const t = await text('#m-bg'); return /Run the slow gates[\s\S]*in the background/.test(t) && (await page.evaluate(id => globalThis.fleetHeld().some(h => h.id === id && h.isKept), ID.slow.slice(0, 8))) ? t : null }, 20000)
+      await send('Still there?')
+      const samePid = await until(() => { const m = slowLog('message').at(-1); return m.text === 'Still there?' ? m.pid : null }, 10000)
+      check('live: the session is taken back after an update: its gates show, the answer reaches it, and so does a message', Boolean(allowed) && Boolean(heldAgain) && samePid === beforePid, JSON.stringify({ allowed, strip: await text('#m-bg'), app: await text('#m-app'), samePid, beforePid }))
+      const onAfter = await until(() => (passedTimes() > passedBefore ? 'ok' : null), 70000)
+      const closedAfter = await until(() => { try { process.kill(beforePid, 0); return null } catch { return 'ok' } }, 25000)
+      const liveOf = () => { const dir = path.join(home, '.claude', 'fleet', 'live'); return fs.readdirSync(dir).filter(n => n.includes('-')).map(n => { try { return `${fs.readFileSync(path.join(dir, n, 'info.json'), 'utf8')} ${fs.readdirSync(path.join(dir, n)).join(',')}` } catch { return n } }) }
+      const liveLeft = await until(() => (liveOf().some(t => t.includes(ID.slow)) ? null : 'ok'), 8000)
+      check('live: its gates end, Claude takes them up, and only then does it close and clear up after itself', Boolean(onAfter) && Boolean(closedAfter) && Boolean(liveLeft) && slowLog('ended').length === 0, JSON.stringify({ onAfter, closedAfter, liveLeft, held: await page.evaluate(() => globalThis.fleetHeld()) }))
+      await page.keyboard.press('Escape')
+      await sleep(700)
+      // one Fleet started before it kept its sessions: it is known as Fleet's, and can be stopped
+      const lostDir = transcript('lost', 'Count the lost ones', 'Counting them.', 'lost-app')
+      const lostProc = spawn('bash', ['-c', 'exec -a "claude -p --input-format stream-json --output-format stream-json --verbose --replay-user-messages --permission-prompt-tool stdio" sleep 600'], { cwd: lostDir, detached: true, stdio: 'ignore' })
+      kids.push(lostProc)
+      fs.writeFileSync(path.join(home, '.claude', 'sessions', `${lostProc.pid}.json`), JSON.stringify({ pid: lostProc.pid, sessionId: ID.lost, cwd: lostDir, status: 'busy', startedAt: Date.now(), statusUpdatedAt: Date.now(), entrypoint: 'sdk-cli', kind: 'interactive' }))
+      const lostCard = page.locator('.cardwrap', { hasText: 'Count the lost ones' })
+      await lostCard.waitFor({ timeout: 30000 })
+      await openTalk(lostCard)
+      await until(async () => ((await page.locator('#stop').isVisible()) ? 'ok' : null), 10000)
+      const lostApp = await text('#m-app')
+      await page.click('#stop')
+      const lostSaid = await until(async () => (/Fleet started .* and lost hold of it/.test(await text('#bar-note')) ? 'ok' : null), 5000)
+      const wasAlive = (() => { try { process.kill(lostProc.pid, 0); return true } catch { return false } })()
+      await page.click('#stop')
+      const lostEnded = await until(() => { try { process.kill(lostProc.pid, 0); return null } catch { return 'ok' } }, 10000)
+      check('live: a session Fleet started and lost hold of is said to be Fleet\'s, and Stop ends it when pressed twice', /^Claude Fleet, before/.test(lostApp) && Boolean(lostSaid) && wasAlive && Boolean(lostEnded), JSON.stringify({ lostApp, lostSaid, wasAlive, lostEnded, note: await text('#bar-note') }))
+      await page.keyboard.press('Escape')
+      await sleep(700)
+    }
     // gates that were cut off, as this app did before: said plainly, with a way to carry on
     const cutDir = path.join(home, 'work', 'cut-app')
     fs.mkdirSync(cutDir, { recursive: true })
@@ -1116,7 +1211,7 @@ const live = async () => {
     // the conversation keeps the rows it already shows: only what is new gets drawn
     await page.evaluate(() => { const first = document.querySelector('#thread li'); if (first) first.dataset.kept = 'yes' })
     // its turn runs from here, so a message written meanwhile goes into that same turn
-    check('live: a session working in a turn run from here can be written to', !(await page.locator('#send').isDisabled()) && /your message goes straight in, and Claude reads it at its next step/.test(await text('#bar-note')), await text('#bar-note'))
+    check('live: a session working in a turn run from here can be written to', !(await page.locator('#send').isDisabled()) && /your message goes straight in and Claude reads it right away/.test(await text('#bar-note')), await text('#bar-note'))
     await send('also check the totals')
     const both = () => logged().filter(r => r.event === 'message' && r.id === ID.busy)
     const joined = await until(() => (both().length === 2 ? both() : null), 6000)
@@ -1132,7 +1227,7 @@ const live = async () => {
     check('live: and the session is free again afterwards', !(await page.locator('#stop').isVisible()) && (await page.locator('#thread .typing').count()) === 0)
 
     // a session working in a window of its own cannot be written into: there the message waits
-    const busyReg = fs.readdirSync(path.join(home, '.claude', 'sessions')).map(name => path.join(home, '.claude', 'sessions', name)).find(file => fs.readFileSync(file, 'utf8').includes(ID.busy))
+    let busyReg = fs.readdirSync(path.join(home, '.claude', 'sessions')).map(name => path.join(home, '.claude', 'sessions', name)).find(file => fs.readFileSync(file, 'utf8').includes(ID.busy))
     const setStatus = status => fs.writeFileSync(busyReg, JSON.stringify({ ...JSON.parse(fs.readFileSync(busyReg, 'utf8')), status, statusUpdatedAt: Date.now() }))
     setStatus('busy')
     const elsewhere = await until(async () => ((await page.locator('#stop').isVisible()) && !(await page.locator('#send').isDisabled()) ? 'ok' : null), 20000)
@@ -1143,6 +1238,11 @@ const live = async () => {
     await send('second thought')
     const heldNote = await until(async () => { const t = (await page.locator('#thread li.queued').allInnerTexts()).join(' | ').replace(/\s+/g, ' '); return /second thought/.test(t) && /Waiting · sent when tillwork has finished/.test(t) && !/drop this one/.test(t) ? t : null }, 5000)
     check('live: a message to it waits, and one cancelled is taken out', Boolean(heldNote) && !logged().some(r => r.event === 'message' && /second thought|drop this one/.test(r.text)), (await page.locator('#thread li.queued').allInnerTexts()).join(' | ').replace(/\s+/g, ' '))
+    // Send now asks once more before it ends a turn in another window: one press does nothing yet
+    const nowBtn = page.locator('#thread li.queued', { hasText: 'second thought' }).locator('button.now')
+    await nowBtn.click()
+    const nowAsks = await until(async () => (/Sending now stops that turn and/.test(await text('#bar-note')) && /Stop it there and send/.test(await nowBtn.innerText()) ? 'ok' : null), 5000)
+    check('live: Send now for a session at work in its own window asks before it stops that turn', Boolean(nowAsks) && !logged().some(r => r.event === 'message' && r.text === 'second thought'), await text('#bar-note'))
     await page.keyboard.press('Escape')
     await sleep(700)
     const onCard = await until(async () => { const t = await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').innerText().catch(() => ''); return /Your message is waiting/.test(t) ? t : null }, 5000)
@@ -1172,6 +1272,33 @@ const live = async () => {
     check('live: the waiting message is sent when the session has finished, even with demo mode on, and the cancelled one never', stillHeld && demoOn === 'Demo' && Boolean(sentLater) && JSON.stringify(order) === JSON.stringify(['TAKES-A-WHILE first job', 'also check the totals', 'second thought']), JSON.stringify({ order, demoOn }))
     check('live: meanwhile the demo shows nothing of your own sessions, and turns off again', demoClean.tag === 'Demo' && demoClean.real.length === 0 && !/tillwork/.test(demoClean.note) && demoOff === 'This computer', JSON.stringify({ ...demoClean, demoOff }))
     const waitGone = await until(async () => ((await page.locator('.cardwrap', { hasText: 'tillwork' }).first().locator('.card-wait').isVisible()) ? null : 'gone'), 10000)
+    // and pressed twice it ends that turn and sends the message from here
+    setStatus('busy')
+    await until(async () => ((await page.locator('#stop').isVisible()) && !(await page.locator('#send').isDisabled()) ? 'ok' : null), 20000)
+    await openTalk(page.locator('.cardwrap', { hasText: 'tillwork' }).first())
+    await until(async () => (/working in its own window/.test(await text('#bar-note')) || /its own window/.test(await page.locator('#bar-note').textContent()) ? 'ok' : null), 15000)
+    await send('this one now')
+    const urgent = page.locator('#thread li.queued', { hasText: 'this one now' }).locator('button.now')
+    const steps = [await text('#bar-note'), String(await urgent.count())]
+    await urgent.click({ timeout: 6000 }).catch(error => steps.push(String(error).slice(0, 80)))
+    await sleep(500)
+    steps.push(await text('#bar-note'))
+    await urgent.click({ timeout: 6000 }).catch(error => steps.push(String(error).slice(0, 80)))
+    await sleep(300)
+    steps.push(await text('#bar-note'))
+    const wentNow = await until(() => (fs.readFileSync(busyFile, 'utf8').includes('Stand-in reply to: this one now') ? 'ok' : null), 15000)
+    const pidOfBusy = JSON.parse(fs.readFileSync(busyReg, 'utf8')).pid
+    const isLeft = !(await until(() => { try { process.kill(pidOfBusy, 0); return null } catch { return 'gone' } }, 5000))
+    const noneLeft = await until(async () => ((await page.locator('#thread li.queued').count()) === 0 ? 'ok' : null), 6000)
+    check('live: pressed again, it ends that turn and Claude answers here at once', Boolean(wentNow) && !isLeft && Boolean(noneLeft), JSON.stringify({ wentNow, isLeft, steps }).slice(0, 290))
+    // opened again in a window of its own, for the checks that follow
+    await until(() => { const m = logged().findLast(r => r.event === 'message' && r.id === ID.busy); try { process.kill(m.pid, 0); return null } catch { return 'ok' } }, 20000)
+    const again = idle(busyDir)
+    register('busy', again, 'cli', 'tillwork')
+    busyReg = path.join(home, '.claude', 'sessions', `${again}.json`)
+    await until(async () => { const t = await page.locator('.cardwrap', { hasText: 'tillwork' }).first().innerText(); return /terminal/.test(t) ? 'ok' : null }, 20000)
+    await page.keyboard.press('Escape')
+    await sleep(700)
     check('live: and nothing is left waiting', Boolean(waitGone) && (await page.evaluate(() => localStorage.getItem('fleet-queued'))) === '{}', await page.evaluate(() => localStorage.getItem('fleet-queued')))
 
     // Pause all: one hook in Claude Code's settings holds every session before its next step while paused, and lets

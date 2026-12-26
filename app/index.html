@@ -664,6 +664,8 @@ li:hover > .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .msg-meta .sent-how.warn { flex-basis: 100%; color: var(--sun-ink); font-size: 12.5px; font-weight: 600; }
 .msg-meta .sent-how.warn::before { content: none; }
 .msg-meta .md-copy { padding: 0 9px; font-size: 11px; }
+.msg-meta .md-copy.now { color: var(--ink); font-weight: 600; opacity: 1; }
+#send-now { white-space: nowrap; }
 .msg-meta .msg-copy { opacity: 0; transition: opacity .25s var(--ease), color .3s var(--ease), background .3s var(--ease); }
 .thread li:hover .msg-copy, .thread li:focus-within .msg-copy { opacity: .8; }
 .thread .claude { padding-right: 12%; }
@@ -1533,7 +1535,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
         <div class="help-tile"><b>Put away</b><span>× hides a card. The session keeps running.</span></div>
         <div class="help-tile"><b>Filter</b><span>Needs you, Working or Done, above the cards.</span></div>
         <div class="help-tile"><b>Modes</b><span>Manual, Accept edits, Plan, Auto, Don't ask.</span></div>
-        <div class="help-tile"><b>While it works</b><span>Write anyway. Claude reads it at its next step.</span></div>
+        <div class="help-tile"><b>While it works</b><span>Write anyway. Claude reads it right away.</span></div>
         <div class="help-tile"><b>Fresh start</b><span>A long session hands off to a new part.</span></div>
         <div class="help-tile"><b>Context</b><span>Each card shows its size. Amber costs more.</span></div>
         <div class="help-tile"><b>Usage</b><span>Top right: your plan, this session and week.</span></div>
@@ -1744,6 +1746,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <input id="attach-file" type="file" multiple hidden>
     <button id="via" class="via" type="button" hidden></button>
     <button id="stop" class="btn stop-btn" type="button" aria-label="Stop" title="Stop what this session is doing now" hidden><span aria-hidden="true"></span></button>
+    <button id="send-now" class="via more" type="button" hidden>Send now</button>
     <button id="send" class="btn" type="submit" aria-label="Send"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"></path></svg></button>
   </div>
   <div class="bar-opts" id="bar-opts" hidden>
@@ -1834,7 +1837,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.78'
+const APP_VERSION = '0.3.79'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2017,7 +2020,8 @@ const backgroundOf = (turns, notes = []) => {
         if (!task) continue
         // A command that ran past its time limit is moved to the background, as its result says, and runs on
         // there until Claude Code's notice that it ended. Long checks, such as a project's gates, often do.
-        if (!task.isBackground && task.kind === 'command' && b.is_error !== true && /\bmoved to the background\b/i.test(textOfResult(b))) {
+        // So does one moved there for a message that was waiting.
+        if (!task.isBackground && task.kind === 'command' && b.is_error !== true && /\b(moved to the background|backgrounded by)\b/i.test(textOfResult(b))) {
           task.isBackground = true
           task.isMoved = true
         }
@@ -2292,6 +2296,8 @@ const parseThread = (text, isCut) => {
       if (row.type === 'user') {
         const typed = promptOf(row)
         if (!isPrompt(row) || typed === '' || row.isMeta === true || row.origin?.kind === 'peer') continue
+        // Claude Code's own mark that a turn was broken off, by Stop or by Send now: not something you wrote
+        if (/^\[Request interrupted by user/.test(typed)) { entries.push({ who: 'claude', text: '*Stopped here.*', at: Date.parse(row.timestamp) || 0, isNote: true }); continue }
         entries.push({ who: 'you', text: cap(typed), at: Date.parse(row.timestamp) || 0, ...(row.isMid ? { isMid: true } : {}) })
         continue
       }
@@ -2462,14 +2468,20 @@ const makeLive = async desktop => {
   // Turns run the plain way (an older Claude Code, or when the stream way could not start), so they count as running.
   const plainTurns = new Map()
   const isJob = id => desktop.fs.exists(`${root}${sep}jobs${sep}${id.slice(0, 8)}`).catch(() => false)
+  // Started by Fleet, and no longer held by it: one from before Fleet kept its sessions through an update.
+  const LOST = 'Claude Fleet, before it last reloaded'
   const whereRuns = async (pid, tty, entrypoint) => {
     if (tty) return 'terminal'
-    const map = await parentsOf()
+    let map = await parentsOf()
+    // one that started since the last look
+    if (!map.has(pid)) { family.at = 0; map = await parentsOf() }
     let at = map.get(pid)
+    if (/^sdk/.test(entrypoint) && /--replay-user-messages --permission-prompt-tool stdio/.test(at?.args ?? '')) return LOST
     for (let depth = 0; at && depth < 8; depth += 1) {
+      if (/^sdk/.test(entrypoint) && /Claude Fleet/.test(at.args)) return LOST
       if (/Visual Studio Code|Code Helper|\.vscode|vscode-server|Cursor|Windsurf|JetBrains|IntelliJ|PyCharm|WebStorm|Zed\.app/i.test(at.args)) return 'editor'
       if (/Claude\.app|Claude Helper/i.test(at.args)) return 'desktop'
-      if (/Terminal\.app|iTerm|tmux|Warp|kitty|alacritty|ghostty|wezterm|screen/i.test(at.args)) return 'terminal'
+      if (/Terminal\.app|iTerm|tmux|Warp|kitty|alacritty|ghostty|wezterm|(^|\/)screen( |$)/i.test(at.args)) return 'terminal'
       at = map.get(at.ppid)
     }
     return /^sdk/.test(entrypoint) ? 'a script' : entrypoint ? `background (${entrypoint})` : 'background, no window'
@@ -3128,12 +3140,160 @@ exit 0
     }).catch(() => {})
     return sentQueue
   }
-  const openStream = async ({ cwd, resumeId = '', via = null, permission = '', pick = null }, onAsk) => {
+  // ---- a Claude Code that outlives this page ----
+  // A Claude Code started as this page's own child is lost to it when the page reloads, as every update of Fleet does:
+  // it worked on, but could no longer be written to, stopped, or asked for permission. So on a Mac and Linux each one
+  // runs on its own, with a folder in ~/.claude/fleet/live that only you can read: a pipe for what goes in, a file for
+  // what comes out. A page that loads finds those folders and takes its sessions back where they were.
+  // The pipe is held open by a small shell. It lets go when Fleet closes the session, or when Fleet has been gone for
+  // more than a quarter of an hour; Claude Code then finishes what it has in hand, gates included, and leaves.
+  const liveDir = `${fleetDir}${sep}live`
+  const liveBeat = `${liveDir}${sep}alive`
+  const beatLive = () => desktop.fs.writeFile(liveBeat, `${Math.floor(Date.now() / 1000)}\n`, 'utf8').catch(() => {})
+  const KEEP_SCRIPT = `set -m 2>/dev/null
+umask 077
+# Claude Fleet: starts one Claude Code that outlives Fleet's window. See openStream in the app's page.
+d=$1; alive=$2; hold=$3; shift 3
+mkdir -p "$d" && mkfifo "$d/in" || exit 97
+: > "$d/out"; : > "$d/err"; : > "$d/sent"
+(
+  trap '' HUP
+  "$@" < "$d/in" >> "$d/out" 2>> "$d/err" &
+  echo $! > "$d/pid"
+  wait $!
+  echo $? > "$d/code"
+) < /dev/null > /dev/null 2>&1 &
+(
+  trap '' HUP
+  exec 3> "$d/in"
+  exec sh "$hold" "$d" "$alive"
+) < /dev/null > /dev/null 2>&1 &
+echo $! > "$d/hold"
+i=0
+while [ ! -s "$d/pid" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+cat "$d/pid"
+`
+  const HOLD_SCRIPT = `# Claude Fleet: holds one session's input open while Fleet is there, and a quarter of an hour longer.
+d=$1; alive=$2; n=0
+while [ -e "$d/in" ] && [ ! -e "$d/code" ]; do
+  sleep 30 3>&-
+  at=0
+  read at < "$alive"
+  now=$(date +%s 3>&-)
+  if [ $((now - at)) -gt 900 ]; then n=$((n + 1)); else n=0; fi
+  [ $n -ge 6 ] && break
+done
+`
+  const KEPT_NAME = /^[a-z0-9]{6,12}-[a-z0-9]{4,8}$/
+  const readLive = path => desktop.fs.readFile(path, 'utf8').catch(() => '')
+  const kept = new Set()
+  // the same handles a child process has, for one that runs on its own
+  const attachKept = (dir, pid) => {
+    const on = { out: [], err: [], close: [] }
+    const at = name => `${dir}${sep}${name}`
+    let got = 0
+    let errSize = 0
+    let isOver = false
+    let checkedAt = Date.now()
+    const encoder = new TextEncoder()
+    const tail = desktop.childProcess.spawn('tail', ['-n', '+1', '-f', at('out')])
+    // what comes before anyone listens is kept for the first that does
+    const early = []
+    tail.stdout.on('data', chunk => {
+      got += encoder.encode(chunk).length
+      if (on.out.length === 0) early.push(chunk)
+      for (const listener of on.out) listener(chunk)
+    })
+    const sizeOf = async name => (await desktop.fs.stat(at(name)).catch(() => null))?.size ?? -1
+    const letGo = async () => {
+      const holder = Number((await readLive(at('hold'))).trim())
+      if (holder > 1) await run('kill', [String(holder)])
+    }
+    const finish = async () => {
+      if (isOver) return
+      isOver = true
+      clearInterval(timer)
+      kept.delete(self)
+      // what it wrote last is read before it counts as ended
+      const size = await sizeOf('out')
+      for (let i = 0; i < 40 && got < size; i += 1) await new Promise(done => setTimeout(done, 100))
+      const said = await readLive(at('err'))
+      if (said) for (const listener of on.err) listener(said.slice(-4000))
+      tail.kill()
+      await letGo()
+      await run('rm', ['-rf', dir])
+      for (const listener of on.close) listener()
+    }
+    const timer = setInterval(async () => {
+      if (isOver) return
+      if (await desktop.fs.exists(at('code'))) return finish()
+      const size = await sizeOf('err')
+      if (size > errSize) { errSize = size; const said = await readLive(at('err')); for (const listener of on.err) listener(said.slice(-4000)) }
+      // the shell that notes its end can be gone too, as after a restart of the computer
+      if (Date.now() - checkedAt > 30000) {
+        checkedAt = Date.now()
+        const out = await run('ps', ['-o', 'pid=', '-p', String(pid)])
+        if (out !== null && out.trim() === '' && !(await desktop.fs.exists(at('code')))) finish()
+      }
+    }, 1000)
+    // One write at a time, each noted once it is in the pipe, so a page that takes the session back knows what was said.
+    let writes = Promise.resolve()
+    const put = (data, note) => new Promise(resolve => {
+      const child = desktop.childProcess.spawn('sh', ['-c', 'cat > "$1/in" && { [ -z "$2" ] || printf "%s\\n" "$2" >> "$1/sent"; }', 'sh', dir, note])
+      const late = setTimeout(() => { child.kill(); resolve(false) }, 15000)
+      child.on('error', () => { clearTimeout(late); resolve(false) })
+      child.on('close', () => { clearTimeout(late); resolve(true) })
+      child.stdin.write(data).then(() => child.stdin.end())
+    })
+    const self = {
+      isKept: true, dir, sizeOf,
+      pid: Promise.resolve(pid),
+      read: () => got,
+      stdout: { on: (_event, listener) => { on.out.push(listener); for (const chunk of early.splice(0)) listener(chunk) } },
+      stderr: { on: (_event, listener) => on.err.push(listener) },
+      stdin: { write: (data, note = '') => { writes = writes.then(() => (isOver ? false : put(data, note))); return writes }, end: () => writes.then(letGo) },
+      on: (event, listener) => { if (event === 'close') on.close.push(listener) },
+      kill: () => run('kill', ['-TERM', String(pid)]),
+      // this page is going: only its own reader stops
+      leave: () => { clearInterval(timer); tail.kill() },
+    }
+    kept.add(self)
+    return self
+  }
+  addEventListener('pagehide', () => { for (const one of kept) one.leave() })
+  let keptReady = null
+  const spawnKept = async (bin, args, { cwd, env }, info) => {
+    if (isWin) return null
+    try {
+      const scripts = [`${liveDir}${sep}run.sh`, `${liveDir}${sep}hold.sh`]
+      keptReady ??= (async () => {
+        await desktop.fs.mkdir(liveDir, { recursive: true })
+        await run('chmod', ['700', liveDir])
+        await desktop.fs.writeFile(scripts[0], KEEP_SCRIPT, 'utf8')
+        await desktop.fs.writeFile(scripts[1], HOLD_SCRIPT, 'utf8')
+        await beatLive()
+      })().catch(error => { keptReady = null; throw error })
+      await keptReady
+      const dir = `${liveDir}${sep}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8).padEnd(4, '0')}`
+      const pid = Number(((await run('sh', [scripts[0], dir, liveBeat, scripts[1], bin, ...args], { cwd, env, ms: 12000 })) ?? '').trim())
+      if (!(pid > 1)) { run('rm', ['-rf', dir]); return null }
+      await desktop.fs.writeFile(`${dir}${sep}info.json`, JSON.stringify({ ...info, pid, cwd, startedAt: Date.now() }), 'utf8')
+      return attachKept(dir, pid)
+    } catch { return null }
+  }
+
+  const openStream = async ({ cwd, resumeId = '', via = null, permission = '', pick = null, kind = '', task = '', back = null }, onAsk) => {
     const bin = via?.bin && (await desktop.fs.exists(via.bin).catch(() => false)) ? via.bin : await claudePath()
     const stream = { id: resumeId, cwd, pid: 0, isClosed: false, hasSpoken: false, speaksIds: false, wasStopped: false, errors: '', waiters: [], idWaiters: [], emptyWaiters: [], freeWaiters: [], tasks: new Map(), listsTasks: false, isTurn: false, startedAt: Date.now(), heardAt: Date.now() }
     let buffer = ''
     let child = null
-    const write = message => child.stdin.write(`${JSON.stringify(message)}\n`).catch(() => {})
+    // what is written is noted beside a session that outlives this page: the messages, and which questions were answered
+    const noteOf = message => (message.type === 'user' ? JSON.stringify({ uuid: message.uuid, at: Date.now(), text: String(message.message?.content?.[0]?.text ?? '').slice(0, 60000) })
+      : message.type === 'control_response' ? JSON.stringify({ answered: message.response?.request_id }) : '')
+    const write = message => Promise.resolve(child?.isKept ? child.stdin.write(`${JSON.stringify(message)}\n`, noteOf(message)) : child?.stdin.write(`${JSON.stringify(message)}\n`)).catch(() => {})
+    // Taking a session back, its record is read from the start: nothing is asked or announced until that has caught up.
+    stream.isCatchingUp = Boolean(back)
+    const openAsks = new Map()
     // a request to Claude Code itself rather than to Claude, and its answer; null when none comes
     const answers = new Map()
     stream.request = (request, ms = 20000) => new Promise(resolve => {
@@ -3178,16 +3338,17 @@ exit 0
     stream.whenFree = () => new Promise(resolve => { stream.freeWaiters.push(resolve); checkFree() })
     const noteWork = got => {
       stream.heardAt = Date.now()
+      stream.lastKinds = [...(stream.lastKinds ?? []), `${got.type}${got.subtype ? ` ${got.subtype}` : ''}`].slice(-6)
       // what runs has changed: the list of processes is read again
       if (got.type === 'system' && /^(background_tasks_changed|task_started|task_notification)$/.test(got.subtype ?? '')) family.at = 0
       if (got.type === 'system' && got.subtype === 'background_tasks_changed' && Array.isArray(got.tasks)) {
         stream.listsTasks = true
-        stream.tasks = new Map(got.tasks.filter(t => typeof t?.task_id === 'string').map(t => [t.task_id, { id: t.task_id, kind: /agent|workflow|teammate/.test(t.task_type ?? '') ? 'agent' : 'command', what: oneLine(String(t.description ?? ''), 120), at: Number(t.start_time) || stream.tasks.get(t.task_id)?.at || Date.now() }]))
+        stream.tasks = new Map(got.tasks.filter(t => typeof t?.task_id === 'string' && t.ambient !== true).map(t => [t.task_id, { id: t.task_id, kind: /agent|workflow|teammate/.test(t.task_type ?? '') ? 'agent' : 'command', what: oneLine(String(t.description ?? ''), 120), at: Number(t.start_time) || stream.tasks.get(t.task_id)?.at || Date.now() }]))
       } else if (got.type === 'system' && !stream.listsTasks && got.subtype === 'task_started' && got.is_backgrounded === true && typeof got.task_id === 'string') {
         stream.tasks.set(got.task_id, { id: got.task_id, kind: /agent|workflow|teammate/.test(got.task_type ?? '') ? 'agent' : 'command', what: oneLine(String(got.description ?? ''), 120), at: Date.now() })
       } else if (got.type === 'system' && !stream.listsTasks && (got.subtype === 'task_notification' || /^(completed|failed|killed|stopped)$/.test(got.patch?.status ?? ''))) stream.tasks.delete(got.task_id)
       if (stream.tasks.size > 0) hadTasks = true
-      if (got.type === 'system' && got.subtype === 'background_tasks_changed') setTimeout(() => state.rescan?.(), 300)
+      if (got.type === 'system' && got.subtype === 'background_tasks_changed' && !stream.isCatchingUp) setTimeout(() => state.rescan?.(), 300)
       // a turn of the session's own, not a step of an agent working in the background
       if ((got.type === 'assistant' || got.type === 'stream_event' || (got.type === 'system' && got.subtype === 'init')) && !got.parent_tool_use_id) stream.isTurn = true
       if (got.type === 'result') stream.isTurn = false
@@ -3217,6 +3378,8 @@ exit 0
         answers.get(got.response?.request_id)?.(got.response)
         return
       }
+      if (got.type === 'control_cancel_request') { openAsks.delete(got.request_id); return }
+      if (stream.isCatchingUp && got.type === 'control_request') { openAsks.set(got.request_id, line); return }
       noteWork(got)
       const mine = stream.waiters[0]
       // anything Claude Code says shows it is still at work: the wait for silence after another turn starts over
@@ -3259,7 +3422,16 @@ exit 0
         if (stream.isStopping) {
           stream.isStopping = false
           stream.wasStopped = true
-          for (const waiter of [...stream.waiters]) { mark(waiter, 'stopped'); settle(waiter, { ok: true, text: 'Stopped.' }) }
+          // one Claude had not read yet goes with it, and is said not to have been read
+          const isPart = waiter => !stream.speaksIds || waiter.isTaken || waiter === mine
+          for (const waiter of [...stream.waiters]) { mark(waiter, 'stopped'); settle(waiter, isPart(waiter) ? { ok: true, text: 'Stopped.' } : { ok: false, text: 'you pressed Stop before Claude read it.' }) }
+          return
+        }
+        // broken off for a message that waits: that one's turn comes next
+        if (stream.isCutting && (got.is_error || /abort|interrupt/.test(String(got.terminal_reason ?? '')))) {
+          stream.isCutting = false
+          const left = ids.length > 0 ? stream.waiters.filter(w => ids.includes(w.uuid)) : stream.speaksIds ? stream.waiters.filter(w => w.isTaken) : stream.waiters.slice(0, stream.waiters.length > 1 ? 1 : 0)
+          for (const waiter of left) { mark(waiter, 'broken off for the next message'); settle(waiter, { ok: true, text: 'Stopped.', isCut: true }) }
           return
         }
         // a turn of its own, such as the one after background work ended
@@ -3285,10 +3457,19 @@ exit 0
         for (const waiter of ended) settle(waiter, failed)
       }
     }
+    // the messages a session taken back was still answering
+    if (back) back.waiters = []
+    for (const m of back?.said ?? []) {
+      const waiter = value => waiter.done?.(value)
+      back.waiters.push(waiter)
+      waiter.ends = new Promise(resolve => { waiter.done = value => { waiter.isEnded = true; resolve(value) } })
+      stream.waiters.push(Object.assign(waiter, { uuid: m.uuid, at: m.at, text: m.text, isWritten: true, isTaken: false, hasReply: false, isSettling: false, timer: 0, trace: ['taken back'] }))
+    }
     try {
-      child = desktop.childProcess.spawn(bin,
-        ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission, pick }), ...engineArgs(pick)],
-        { cwd, env: { FLEET_TURN: '1', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) } })
+      const args = ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission, pick }), ...engineArgs(pick)]
+      const env = { FLEET_TURN: '1', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) }
+      child = back ? back.child : await spawnKept(bin, args, { cwd, env }, { kind, id: resumeId, task }) ?? desktop.childProcess.spawn(bin, args, { cwd, env })
+      stream.isKept = child.isKept === true
       Promise.resolve(child.pid).then(pid => { if (pid) { stream.pid = pid; ownPids.add(pid) } }, () => {})
       child.stdout.on('data', chunk => {
         buffer += chunk
@@ -3303,6 +3484,23 @@ exit 0
       child.stderr.on('data', chunk => { stream.errors = `${stream.errors}${chunk}`.slice(-4000) })
       child.on('error', error => { stream.errors = `the claude command did not run (${oneLine(error?.message ?? '', 120)}).`; end() })
       child.on('close', end)
+      if (back) {
+        // caught up once all that was written before now has been read; then what is still being asked is asked again
+        stream.caughtUp = (async () => {
+          const size = await child.sizeOf('out')
+          for (let i = 0; i < 300 && child.read() < size && !stream.isClosed; i += 1) await new Promise(done => setTimeout(done, 50))
+          await new Promise(done => setTimeout(done, 150))
+          stream.isCatchingUp = false
+          stream.heardAt = Date.now()
+          // Messages are read in the order they were sent: one never read, with a later one that was, had been taken back
+          const lastRead = back.waiters.findLastIndex(w => w.isTaken || w.isEnded)
+          for (const w of back.waiters.slice(0, Math.max(0, lastRead))) if (!w.isTaken && !w.isEnded) settle(w, { ok: true, text: '' })
+          for (const id of back.answered) openAsks.delete(id)
+          for (const line of openAsks.values()) onLine(line)
+          openAsks.clear()
+          checkFree()
+        })()
+      }
     } catch (error) {
       stream.errors = String(error?.message ?? error)
       end()
@@ -3341,13 +3539,53 @@ exit 0
       const uuid = globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
       Object.assign(resolve, { uuid, at: Date.now(), isTaken: false, hasReply: false, isSettling: false, timer: 0, trace: [] })
       stream.waiters.push(resolve)
-      noteSent(text, stream.id).then(() => write({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } }))
+      noteSent(text, stream.id).then(() => {
+        write({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })
+        resolve.isWritten = true
+        hurry(resolve)
+      })
     })
+    const wait = ms => new Promise(done => setTimeout(done, ms))
+    // Whether Claude Code still holds a message that Claude has not read: a turn is running, and it is not in it yet.
+    const isUnread = waiter => !stream.isClosed && !waiter.isTaken && stream.waiters.includes(waiter)
+    // A message written while Claude runs a command would be read when that command ends, which for a project's gates
+    // can be half an hour. So the command is moved to the background, as Claude Code does by itself in its own window:
+    // it runs on, Claude reads the message at once, and hears when the command has ended. Claude Code counts a command
+    // as one it can move only some seconds after it starts, so it is asked again while the message is unread.
+    const hurry = async waiter => {
+      for (const ms of [250, 1200, 2000, 3000, 5000, 8000]) {
+        await wait(ms)
+        if (!isUnread(waiter) || !(stream.isTurn || stream.waiters.length > 1) || stream.isStopping || stream.isCutting) return
+        const got = await stream.request({ subtype: 'background_tasks' }, 5000)
+        // an older Claude Code cannot, or background work is switched off: it is read when the step ends
+        if (got && got.subtype !== 'success') return
+      }
+    }
+    // Breaks off what Claude is doing so that a message still waiting is read now. Claude Code keeps what waits and
+    // starts on it at once. When Claude read the message just as it was broken off, that is said (isMissed), as its
+    // answer was cut with the rest.
+    stream.cutIn = async since => {
+      const find = () => stream.waiters.find(w => w.at >= since - 5)
+      for (let i = 0; i < 120 && !stream.isClosed && !find()?.isWritten; i += 1) await wait(50)
+      const waiter = find()
+      if (!waiter || stream.isClosed) return { ok: true, isRead: true }
+      // a command that can move to the background is not lost: only what cannot move is broken off
+      await stream.request({ subtype: 'background_tasks' }, 3000)
+      for (let i = 0; i < 24 && isUnread(waiter); i += 1) await wait(50)
+      if (!isUnread(waiter)) return { ok: true, isRead: true }
+      if (!stream.isTurn && stream.waiters.length < 2) return { ok: true, isRead: true }
+      stream.isCutting = true
+      const got = await stream.request({ subtype: 'interrupt' }, 8000)
+      setTimeout(() => { stream.isCutting = false }, 4000)
+      if (got?.subtype !== 'success') { stream.isCutting = false; return { ok: false, text: 'Claude Code did not answer.' } }
+      const kept = got.response?.still_queued
+      return Array.isArray(kept) && !kept.includes(waiter.uuid) && !isUnread(waiter) ? { ok: false, isMissed: true } : { ok: true }
+    }
     // Asks Claude Code to break off the turn in hand, as Esc does in its own window. The session stays usable.
     stream.stop = () => {
       if (stream.isClosed || (stream.waiters.length === 0 && !stream.isTurn)) return false
       stream.isStopping = true
-      write({ type: 'control_request', request_id: `fleet-stop-${Date.now()}`, request: { subtype: 'interrupt' } })
+      write({ type: 'control_request', request_id: `fleet-stop-${Date.now()}`, request: { subtype: 'interrupt', cancel_queued: true } })
       return true
     }
     // Stops the work left running in the background itself, as Claude Code's own list of tasks does.
@@ -3384,7 +3622,7 @@ exit 0
     else if (/^~[\\/]/.test(cwd)) cwd = `${home}${sep}${cwd.slice(2)}`
     else if (!(cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(cwd))) cwd = `${home}${sep}${cwd}`
     if (!(await desktop.fs.exists(cwd).catch(() => false))) return { ok: false, text: `There is no folder at ${cwd}.` }
-    const stream = await openStream({ cwd, pick }, (request, self) => onAsk(self.id, request))
+    const stream = await openStream({ cwd, pick, kind: 'owned', task: oneLine(task, 80) }, (request, self) => onAsk(self.id, request))
     const first = stream.say(task)
     const id = await stream.whenId(30000)
     if (id === '') {
@@ -4034,20 +4272,73 @@ exit 0
   // Sends a message the way an editor does: one more turn of the session over Claude Code's own stream, with
   // permission requests routed back here. When Claude wants to do something its saved permissions do not
   // cover, `onAsk` is called and its answer decides; without that the turn would simply be refused.
+  const letGoWhenFree = (id, stream) => stream.whenFree().then(() => {
+    if (turnStreams.get(id) === stream) turnStreams.delete(id)
+    stream.close(stream.wasStopped)
+  })
+  // Sessions this app was running when its page last closed, for an update or because Fleet was quit: taken back as
+  // they are, with the messages Claude is still on. Folders of ones that have ended are cleared away.
+  const takeBack = async onAsk => {
+    if (isWin) return []
+    // readers left by a Fleet that was cut off
+    await run('pkill', ['-f', `^tail -n .1 -f ${liveDir}/`])
+    let names = []
+    try { names = (await desktop.fs.readdir(liveDir)).filter(f => f.isDirectory && KEPT_NAME.test(f.name)).map(f => f.name) } catch { return [] }
+    if (names.length === 0) return []
+    await beatLive()
+    // Each is known by its number and the time it started, as a number is used again after a restart of the computer.
+    const listed = await run('ps', ['-axo', 'pid=,etime='])
+    if (listed === null) return []
+    const now = Date.now()
+    const began = new Map(listed.split('\n').map(line => /^\s*(\d+)\s+([\d:-]+)/.exec(line)).filter(Boolean).map(m => [Number(m[1]), now - secsOf(m[2]) * 1000]))
+    const isSame = (pid, startedAt) => began.has(pid) && Math.abs(began.get(pid) - startedAt) < 90000
+    const found = await Promise.all(names.map(async name => {
+      const dir = `${liveDir}${sep}${name}`
+      let info = null
+      try { info = JSON.parse(await desktop.fs.readFile(`${dir}${sep}info.json`, 'utf8')) } catch { /* it was only starting */ }
+      const isRunning = info && !(await desktop.fs.exists(`${dir}${sep}code`)) && isSame(info.pid, info.startedAt)
+      if (!isRunning) {
+        const holder = Number((await readLive(`${dir}${sep}hold`)).trim())
+        if (info && holder > 1 && isSame(holder, info.startedAt)) await run('kill', [String(holder)])
+        await run('rm', ['-rf', dir])
+        return null
+      }
+      const sent = (await readLive(`${dir}${sep}sent`)).split('\n').filter(Boolean).map(line => { try { return JSON.parse(line) } catch { return {} } })
+      const project = String(info.cwd).split(/[\\/]/).filter(Boolean).pop() ?? info.cwd
+      const stream = await openStream({ cwd: info.cwd, resumeId: info.id ?? '', back: { child: attachKept(dir, info.pid), said: sent.filter(m => m.uuid), answered: sent.map(m => m.answered).filter(Boolean) } }, (request, self) => onAsk(self.id, request, project))
+      stream.startedAt = info.startedAt ?? Date.now()
+      await stream.caughtUp
+      if (stream.isClosed || !stream.id) return null
+      if (info.kind === 'owned') {
+        owned.set(stream.id, { stream, cwd: info.cwd, startedAt: stream.startedAt, task: info.task ?? '' })
+        for (const waiter of stream.waiters) waiter.ends.finally(() => closeWhenIdle(stream.id))
+        closeWhenIdle(stream.id)
+      } else {
+        turnStreams.set(stream.id, stream)
+        letGoWhenFree(stream.id, stream)
+      }
+      return { id: stream.id, project, waits: stream.waiters.map(w => ({ at: w.at, text: w.text, isTaken: w.isTaken, ends: w.ends })) }
+    }))
+    return found.filter(Boolean)
+  }
+  // a session's Claude Code takes a moment to start: whatever is asked of it meanwhile waits for that
+  const opening = new Map()
   const sendLive = async (s, text, onAsk, pick = null) => {
     // one is already open on this conversation: a second would break it
+    await opening.get(s.id)?.catch(() => {})
     if (isRunningHere(s.id)) return sayInto(s, text, pick)
-    if (!s.cwd || !(await desktop.fs.exists(s.cwd).catch(() => false))) return { ok: false, text: 'its project folder was not found on this computer.' }
-    const stream = await openStream({ cwd: s.cwd, resumeId: s.id, via: { ...(s.via ?? {}), config: configFor(s.id, s.via?.config ?? '') }, permission: s.permission, pick }, request => onAsk(request))
-    turnStreams.set(s.id, stream)
+    // (noted before anything is waited for: two messages sent together must not open two)
+    const opened = (s.cwd ? desktop.fs.exists(s.cwd).catch(() => false) : Promise.resolve(false)).then(isThere => !isThere ? null : openStream({ cwd: s.cwd, resumeId: s.id, via: { ...(s.via ?? {}), config: configFor(s.id, s.via?.config ?? '') }, permission: s.permission, pick, kind: 'turn' }, request => onAsk(request)).then(stream => { turnStreams.set(s.id, stream); return stream })).finally(() => opening.delete(s.id))
+    opening.set(s.id, opened)
+    const stream = await opened
+    if (!stream) return { ok: false, text: 'its project folder was not found on this computer.' }
+    // Send now shows as soon as there is a turn here to break into
+    setTimeout(render, 0)
     // No time limit: a long task can run for hours. Stop is there to break one off.
     const sent = await stream.say(text)
     // More messages may have been written into this turn meanwhile, and Claude may have left work running in the
     // background: the process stays until each message has its answer and that work has ended.
-    stream.whenFree().then(() => {
-      if (turnStreams.get(s.id) === stream) turnStreams.delete(s.id)
-      stream.close(stream.wasStopped)
-    })
+    letGoWhenFree(s.id, stream)
     return isMissing(sent) ? { ...sent, text: await whyMissing(s) } : sent
   }
   // A session whose turn this app is running can be written to while it works: the message goes into that same
@@ -4075,7 +4366,9 @@ exit 0
   }
   // What this app would cut off by closing: sessions with a reply on its way or work running in the background.
   const atWork = () => [...new Set([...owned.keys(), ...turnStreams.keys()])].map(id => ({ id, stream: streamOf(id) })).filter(x => x.stream && (x.stream.waiters.length > 0 || x.stream.isAtWork()))
-    .map(({ id, stream }) => ({ id, isReply: stream.waiters.length > 0 || stream.isTurn, work: [...stream.tasks.values()].map(t => t.what || 'a command') }))
+    .map(({ id, stream }) => ({ id, isKept: stream.isKept === true, isReply: stream.waiters.length > 0 || stream.isTurn, work: [...stream.tasks.values()].map(t => t.what || 'a command') }))
+  // the state of each Claude Code held here, for the problem report and the checks
+  const held = () => [...new Set([...owned.keys(), ...turnStreams.keys()])].map(id => ({ id, stream: streamOf(id) })).filter(x => x.stream).map(({ id, stream }) => ({ id: id.slice(0, 8), pid: stream.pid, isKept: stream.isKept === true, isOwned: owned.has(id), waits: stream.waiters.length, tasks: stream.tasks.size, isTurn: stream.isTurn, isFreeWaited: stream.freeWaiters.length, quiet: Math.round((Date.now() - stream.heardAt) / 1000), last: stream.lastKinds }))
   // Whether a command Claude Code started still runs though that Claude Code is gone, as after a crash.
   const runsAlone = async task => {
     if (isWin || task.kind !== 'command' || !task.command) return false
@@ -4118,6 +4411,10 @@ exit 0
   }
   const turnStreams = new Map()
   const stop = async s => {
+    const isOpening = opening.has(s.id)
+    await opening.get(s.id)?.catch(() => {})
+    // the message that opened it is written a moment later
+    for (let i = 0; isOpening && i < 40 && !turnStreams.get(s.id)?.waiters.some(w => w.isWritten); i += 1) await new Promise(done => setTimeout(done, 50))
     const stream = isOwned(s.id) ? owned.get(s.id).stream : turnStreams.get(s.id)
     if (stream) {
       if (!stream.stop()) return stream.tasks.size > 0 ? { ok: false, canStopWork: true, text: 'only background work is running there.' } : { ok: false, text: 'nothing is running there now.' }
@@ -4135,10 +4432,18 @@ exit 0
       }
       return { ok: false, text: 'press Esc in its terminal. This app can send Esc to tmux and iTerm only.' }
     }
+    if (s.app === LOST) return { ok: false, canEnd: true, isLost: true, text: 'Fleet started it, and lost hold of it when it last reloaded.' }
     if (s.isBackground || /^background|^a script/.test(s.app ?? '')) return { ok: false, canEnd: true, text: 'it runs in the background with no window.' }
     return { ok: false, text: s.app === 'editor' ? 'this turn was started in the editor, so stop it there. Turns you send from here can be stopped here.' : 'it was not started from here, so stop it in its own window.' }
   }
 
+  // A message on its way into a turn that is running here, read now: what Claude is doing is broken off.
+  const cutIn = async (id, since) => {
+    await opening.get(id)?.catch(() => {})
+    for (let i = 0; i < 40 && !streamOf(id); i += 1) await new Promise(done => setTimeout(done, 50))
+    const stream = streamOf(id)
+    return stream ? stream.cutIn(since) : { ok: true, isRead: true }
+  }
   // Stops the work a session held open here has running in the background, such as its gates. The session stays.
   const stopWork = async s => {
     const stream = streamOf(s.id)
@@ -4413,7 +4718,10 @@ exit 0
       }
     }))).filter(Boolean)
     try {
-      sessions.push(...await strays(new Set(valid.map(r => r.pid)), new Set(valid.map(r => r.sessionId)), now))
+      // An entry whose process has gone without taking it away, as after a crash or a restart of the computer, says
+      // nothing of the session: that is looked for like any other, and stays in the list.
+      const standing = valid.filter(r => !isChecked(r) || alive.has(r.pid))
+      sessions.push(...await strays(new Set(standing.map(r => r.pid)), new Set(standing.map(r => r.sessionId)), now))
     } catch { /* the register's sessions still show */ }
     const one = new Map()
     for (const s of sessions) {
@@ -4688,7 +4996,7 @@ exit 0
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, stop, stopWork, atWork, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, takeBack, beatLive, stop, stopWork, cutIn, atWork, held, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
     models: { ask: models, ofFolder: folderModel, forget: () => modelLists.clear() },
     claude: { now: claudeNow, update: updateClaude, inTerminal: updateInTerminal },
     accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount } } }
@@ -5544,9 +5852,13 @@ const editorShort = s => {
   const bin = String(s.via?.bin ?? '')
   return /\.cursor\//.test(bin) ? 'Cursor' : /\.windsurf\//.test(bin) ? 'Windsurf' : /\.vscode-insiders\//.test(bin) ? 'VS Code Insiders' : /\.vscode\//.test(bin) ? 'VS Code' : 'editor'
 }
+// started here before Fleet kept its sessions through an update, and no longer held
+const isLost = s => /^Claude Fleet, before/.test(s?.app ?? '')
+// the place a session works in, when that is not here
+const itsWindow = s => (s.app === 'editor' ? editorName(s) : isLost(s) ? 'the run Fleet lost hold of' : 'its own window')
 const whereShort = s => {
   const app = s.app ?? ''
-  return app === 'this app' || app === 'a turn from this app' ? 'Fleet'
+  return app === 'this app' || app === 'a turn from this app' || isLost(s) ? 'Fleet'
     : app === 'not running now' ? 'closed'
     : /^ended mid-task/.test(app) ? 'ended mid-task'
     : /^background/.test(app) ? 'background'
@@ -5809,7 +6121,9 @@ $('stop').addEventListener('click', async () => {
   if (done.canEnd) {
     stopBtn.dataset.end = target.id
     setTimeout(() => { if (stopBtn.dataset.end === target.id) stopBtn.dataset.end = '' }, 8000)
-    state.note = `${nameOf(target)} runs in the background with no window. Click Stop again to end it; its conversation is kept.`
+    const on = workOf(target).map(workName)
+    state.note = done.isLost ? `Fleet started ${nameOf(target)} and lost hold of it when it last reloaded, so it can only be ended as a whole${on.length > 0 ? `, with ${oneLine(on.join(', '), 90)}` : ''}. Click Stop again to end it; its conversation is kept, and you can go on with it here.`
+      : `${nameOf(target)} runs in the background with no window. Click Stop again to end it; its conversation is kept.`
     render()
     return
   }
@@ -6360,7 +6674,7 @@ let sheetRowsId = ''
 const rowSig = (f, how, isHeld) => f.who === 'shell'
   ? ['shell', f.at ?? 0, f.cmd ?? '', f.isRunning ? 1 : 0, f.code ?? '', (f.out ?? '').length].join('\u0001')
   : [f.who, f.at ?? 0, (f.text ?? '').length, (f.text ?? '').slice(0, 60), (f.text ?? '').slice(-60), f.cmd ?? '', f.failed ?? '', f.retryModel ?? '',
-    f.queued ? `queued ${f.queued.at ?? ''} ${isHeld ? 1 : 0}` : '', f.isNote ? 'note' : '', how ? `${how.isWarn ? 1 : 0} ${how.text} ${how.full}` : ''].join('\u0001')
+    f.queued ? `queued ${f.queued.at ?? ''} ${isHeld ? 1 : 0} ${nowAsk}` : '', how?.isUnread ? 'unread' : '', f.isNote ? 'note' : '', how ? `${how.isWarn ? 1 : 0} ${how.text} ${how.full}` : ''].join('\u0001')
 let isClosing = false
 const EXPAND_ICON = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 2H12v3.5M12 2 8 6M5.5 12H2V8.5M2 12l4-4"></path></svg>'
 
@@ -6592,9 +6906,13 @@ const howLine = (d, entries, n) => {
   const from = d.typedWhy ? 'Sent from Fleet as a separate turn' : 'Sent from Fleet'
   if (d.state === 'sending') return quiet('Sending…', `Sending from Fleet (${at})…`)
   // still on its way into a turn that was running: Claude has not read it yet
-  if (d.state === 'running' && entries[n]?.isWaiting) return quiet(`${from} · Claude reads it when this step ends`, `Sent from Fleet at ${at} while Claude was in the middle of a step. It reads your message as soon as that step ends.`)
+  if (d.state === 'running' && entries[n]?.isCutting) return quiet(`${from} · breaking off what Claude is doing…`, `Sent from Fleet at ${at}. What Claude is doing is being broken off, so it reads this now.`)
+  if (d.state === 'running' && entries[n]?.isWaiting) return quiet(`${from} · Claude reads it when this step ends`, `Sent from Fleet at ${at} while Claude was in the middle of a step. A command goes on in the background, and Claude reads your message at once; anything else it finishes first. Send now breaks it off.`)
   if (d.state === 'running') return quiet(`${from} · Claude is working on it`, `Sent from Fleet at ${at} ${way}. Claude is working on it (${ago(Date.now() - d.at)}).`)
+  // Fleet closed while it was on its way, and what became of it is in the conversation itself
+  if (d.state === 'gone') return quiet(from, `Sent from Fleet at ${at} ${way}.`)
   if (d.state === 'failed') return warn(`Sent from Fleet at ${at} ${way}. It did not go through: ${d.why}`)
+  if (d.state === 'stopped' && d.isCut) return quiet(`${from} · broken off for your next message`, `Sent from Fleet at ${at} ${way}. You sent another message right away, so Claude left this for that one.`)
   if (d.state === 'stopped') return quiet(`${from} · you stopped it`, `Sent from Fleet at ${at} ${way}. You stopped it.`)
   // its reply is what Claude wrote before the next message, not the answer to some later one. A message written into
   // the same turn does not end it.
@@ -6713,7 +7031,12 @@ const renderSheet = now => {
       cancel.title = 'Takes it out of the queue. It is not sent.'
       cancel.addEventListener('click', () => { unqueue(s.id, f.queued); render() })
       const held = (justSaid.get(s.id) ?? []).some(m => m.failed)
-      meta.append(el('span', 'queued-note', held ? 'Waiting: the message above did not go through. Send it again or dismiss it first.' : `Waiting · sent when ${s.project} has finished`), edit, cancel)
+      const isSure = nowAsk === `${s.id}|${f.queued.at}`
+      const go = el('button', 'md-copy now', isSure ? 'Stop it there and send' : 'Send now')
+      go.type = 'button'
+      go.title = `Ends ${s.project}'s turn in ${itsWindow(s)} and sends this from here right away`
+      go.addEventListener('click', () => sendQueuedNow(s.id, f.queued))
+      meta.append(el('span', 'queued-note', held ? 'Waiting: the message above did not go through. Send it again or dismiss it first.' : `Waiting · sent when ${s.project} has finished`), ...(held ? [] : [go]), edit, cancel)
       li.append(meta)
       return li
     }
@@ -6774,6 +7097,14 @@ const renderSheet = now => {
       note.title = how.full
       meta.append(note)
     }
+    // sent, and Claude has not read it yet: it can be made to now
+    if (how?.isUnread) {
+      const go = el('button', 'md-copy now', 'Send now')
+      go.type = 'button'
+      go.title = `Breaks off what Claude is doing so that it reads this right away (${isMac ? '⌘' : 'Ctrl '}Enter)`
+      go.addEventListener('click', () => sendNow(s.id, f))
+      meta.append(go)
+    }
     if (f.who !== 'tool' && f.text && !f.isNote && !f.failed) {
       const copy = el('button', 'md-copy msg-copy', 'Copy')
       copy.type = 'button'
@@ -6801,6 +7132,7 @@ const renderSheet = now => {
   found.entries.forEach((f, n) => {
     const d = f.who === 'you' && !f.failed ? deliveryFor(s.id, f) : null
     const how = d ? howLine(d, found.entries, n) : null
+    if (how && f.isWaiting && !f.isCutting && d.state === 'running' && cutsIn(s)) how.isUnread = true
     take(rowSig(f, how, isHeld), () => make(f, n, how))
   })
   if (found.entries.length === 0 && !found.isCut && !read.isMissing) note('Nothing has been said in this session yet.')
@@ -7485,6 +7817,7 @@ const renderNow = () => {
   const isUnreachable = Boolean(target) && cannotReach(target) && !isShell
   $('open-attach').hidden = !(isUnreachable && target.isBackground && !target.tty) || extra.length > 0 || !/Mac/i.test(navigator.platform)
   $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBlocked || (isBusy && !canQueue(target) && !runsHere(target)))) || isUnreachable))
+  $('send-now').hidden = !(target && extra.length === 0 && !isShell && target.tone === 'working' && cutsIn(target))
   $('stop').hidden = !(target && state.mode === 'live' && (target.tone === 'working' || (target.tone === 'shell' && (target.owned || runsHere(target)))))
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
@@ -7502,9 +7835,10 @@ const renderNow = () => {
       : target.tty && canTypeInto(target) ? `Typed straight into ${target.project}'s ${target.isBackground ? 'attached window' : 'terminal'}, so it shows in that window too${isBusy ? '; it is working, so it takes this next' : ''}.`
       : target.tty ? `Fleet cannot type into ${termName(target.termApp)}, so a message runs as a separate turn from here, and that window will not show it.`
       : target.tone === 'shell' && runsHere(target) ? `${target.project} has work running in the background, and Fleet stays with it until it ends. You can write to it meanwhile.`
-      : isBusy && runsHere(target) ? `${target.project} is working. Write anyway: your message goes straight in, and Claude reads it at its next step.`
+      : isBusy && runsHere(target) ? `${target.project} is working. Write anyway: your message goes straight in and Claude reads it right away. A command it is running goes on in the background.`
       : isBusy && canQueue(target) ? (queuedFor(target.id).length > 0
         ? `${queuedFor(target.id).length === 1 ? 'One message is' : `${queuedFor(target.id).length} messages are`} waiting for ${target.project}, and ${queuedFor(target.id).length === 1 ? 'is' : 'are'} sent in order when it has finished. You can add more.`
+        : isLost(target) ? `Fleet started ${target.project} and lost hold of it when it last reloaded. It works on; your message waits here and is sent the moment it has finished, or press Send now under it.`
         : `${target.project} is working in its own window, which Fleet cannot write into. Write anyway: your message waits here and is sent the moment it has finished.`)
       : isBusy ? `${target.project} is working. You can write to it when it has finished.`
       : target.app === 'editor' ? `Runs from here: the reply shows here and Claude asks you here for permission. ${editorName(target)} shows this exchange after you reopen the conversation there.`
@@ -7738,6 +8072,8 @@ const buildReport = async () => {
   }
   // the last messages sent from here and what Claude Code's stream said of each; never the words of a message
   const sends = Object.entries(deliveries).flatMap(([id, list]) => list.map(d => ({ id, ...d }))).sort((a, b) => b.at - a.at).slice(0, 12)
+  const held = state.ops?.held?.() ?? []
+  lines.push(`Claude Code held open here: ${held.length === 0 ? 'none' : ''}`, ...held.map(h => `- session ${h.id}, ${h.isOwned ? 'started here' : 'a turn from here'}, ${h.isKept ? 'runs on its own' : 'ends with Fleet'}, ${h.waits} waiting, ${h.tasks} in the background, ${h.isTurn ? 'in a turn' : 'idle'}, quiet ${h.quiet}s [${(h.last ?? []).join(', ')}]`))
   lines.push(`Last messages sent from here: ${sends.length === 0 ? 'none recorded' : ''}`, ...sends.map(d =>
     `- ${new Date(d.at).toISOString()} session ${d.id.slice(0, 8)}, ${d.how ?? '?'}, ${d.state ?? '?'}${d.endedAt ? ` after ${Math.round((d.endedAt - d.at) / 1000)}s` : ''}${d.why ? `: ${oneLine(d.why, 160)}` : ''}${d.trace ? ` [${d.trace}]` : ''}`))
   return lines.join('\n')
@@ -8361,7 +8697,10 @@ promptBox.addEventListener('blur', syncFlow)
 promptBox.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
-    $('bar').requestSubmit()
+    // held with Cmd (Ctrl on Windows): Send now, where there is something to break into
+    const to = recipients()
+    if ((e.metaKey || e.ctrlKey) && to.length === 1 && to[0].tone === 'working' && cutsIn(to[0]) && !promptBox.value.trimStart().startsWith('!')) $('send-now').click()
+    else $('bar').requestSubmit()
   }
 })
 // A session that is working and can only be reached by running a turn of it cannot take a message yet.
@@ -8390,6 +8729,63 @@ const unqueue = (id, item) => {
   if (waiting[id].length === 0) delete waiting[id]
   saveWaiting()
   sheetKey = ''
+}
+// ---------- a message Claude reads now ----------
+// Into a turn run from here a message goes at once, and a command Claude is waiting on moves to the background so that
+// it is read at once too (hurry, in the stream). Where Claude is in the middle of something that cannot be moved, such
+// as a long answer, Send now breaks that off. A session at work in its own window cannot be written into; there Send
+// now ends its turn in that window, after asking once more, and the message carries it on from here.
+const cutsIn = s => state.mode === 'live' && Boolean(s) && (runsHere(s) || Boolean(s.owned && state.ops?.isOwned?.(s.id)))
+const sendNow = async (id, m) => {
+  const project = state.sessions.find(x => x.id === id)?.project ?? 'The session'
+  m.isCutting = true
+  // what it is asking to do is part of what is broken off
+  while (approvals.some(a => a.id === id && !a.ask)) approvals.splice(approvals.findIndex(a => a.id === id && !a.ask), 1)[0].resolve(false)
+  drawApproval()
+  sheetKey = ''
+  state.note = `Breaking off what ${project} is doing, so Claude reads your message now.`
+  render()
+  const got = await state.ops.cutIn(id, m.at).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  m.isCutting = false
+  sheetKey = ''
+  const s = state.sessions.find(x => x.id === id)
+  if (got.isMissed && s) {
+    // Claude had just read it, so its answer was broken off with the rest: it is asked again
+    deliver(s, m.text, false)
+    state.note = `Claude had just read your message when it was broken off, so it was sent to ${project} again.`
+  } else state.note = got.ok ? `Claude is on your message to ${project} now.` : `Could not break off what ${project} is doing: ${got.text} Your message is read when this step ends.`
+  render()
+}
+let nowAsk = ''
+const sendQueuedNow = async (id, item) => {
+  const s = state.sessions.find(x => x.id === id)
+  if (!s || !queuedFor(id).includes(item)) return
+  const where = itsWindow(s)
+  const key = `${id}|${item.at}`
+  if (nowAsk !== key) {
+    nowAsk = key
+    setTimeout(() => { if (nowAsk === key) { nowAsk = ''; sheetKey = ''; render() } }, 12000)
+    const on = workOf(s).filter(w => w.isBg).map(workName)
+    state.note = `${s.project} is working in ${where}. Sending now stops that turn${on.length > 0 ? `, and ${oneLine(on.join(', '), 90)} with it,` : ''} and Claude carries on here with your message. The conversation is kept. Click once more to do it.`
+    sheetKey = ''
+    render()
+    return
+  }
+  nowAsk = ''
+  state.note = `Stopping ${s.project} in ${where}…`
+  sheetKey = ''
+  render()
+  const ended = await state.ops.end(s).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  if (!ended.ok) {
+    state.note = `${s.project} could not be stopped from here: ${ended.text} Stop it in ${where}, and your message is sent right after.`
+    render()
+    return
+  }
+  if (!queuedFor(id).includes(item)) return
+  unqueue(id, item)
+  deliver(state.sessions.find(x => x.id === id) ?? s, item.text, false)
+  state.note = isLost(s) ? 'Stopped, and Claude is on your message now.' : `Stopped in ${where}. Claude is on your message here now; reopen the conversation there to go on in that window.`
+  render()
 }
 const QUEUE_KEEP_MS = 12 * 3600000
 const freeSince = new Map()
@@ -8430,6 +8826,47 @@ const stillOn = id => {
   stillSaid.work = oneLine(work.join(', '), 120)
   return work.length === 0 ? '' : ` Still running in the background: ${oneLine(work.join(', '), 120)}. Claude carries on when ${work.length === 1 ? 'it ends' : 'they end'}.`
 }
+// How a message on its way comes out: said in the bar, and kept with the message.
+const follow = (target, echo, ending, typedWhy = '') => {
+  const { id, project } = target
+  inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
+  state.sending.add(id)
+  ending.then(
+    sent => {
+      noteAuth(sent.ok, sent.text)
+      const why = plainWhy(sent.text)
+      const family = familyOf(pickOf(id).model || target.model)
+      if (sent.ok && family && limits[family]) noteLimit(family, null)
+      if (!sent.ok && why.family) noteLimit(why.family, why.until ?? '')
+      state.note = sent.isCut ? `${project}: Claude left that for your next message.` : sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.${stillOn(id)}`) : `${project} could not take the message: ${why.text}`
+      // a message that did not get through says so under itself, and stays until it is sent again or dismissed
+      // when typing into its terminal failed first, both reasons are said
+      if (!sent.ok && typedWhy) state.note = `${project} could not take the message: it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text}`
+      if (sent.trace) noteDelivery(id, echo.at, { trace: sent.trace })
+      noteDelivery(id, echo.at, sent.ok ? { state: sent.text === 'Stopped.' ? 'stopped' : 'done', isCut: Boolean(sent.isCut), endedAt: Date.now() } : { state: 'failed', endedAt: Date.now(), why: typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given' })
+      if (!sent.ok) { echo.failed = typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given'; echo.retryModel = why.model ?? ''; sheetKey = ''; noteProblem('send', sent.text || 'no reason was given', `${target.app || 'session'}, ${routeOf(target)}`) }
+    },
+    error => { noteDelivery(id, echo.at, { state: 'failed', endedAt: Date.now(), why: String(error?.message ?? error) }); state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) },
+  ).finally(() => settleTurn(id))
+}
+// Sessions Fleet was running when its page last closed, taken back on start: what they still ask is asked again, and the
+// messages Claude is still on are followed as before.
+const takeBackSessions = async () => {
+  const back = await state.ops.takeBack((id, request, project) => askApproval({ id, project }, request)).catch(() => [])
+  for (const one of back) {
+    for (const w of one.waits) {
+      const typed = promptOf({ type: 'user', message: { role: 'user', content: w.text } }) || w.text
+      const d = (deliveries[one.id] ?? []).filter(x => Math.abs(x.at - w.at) < 60000 && oneLine(typed, 400).startsWith(String(x.text ?? '').slice(0, 60))).at(-1)
+      const echo = { who: 'you', text: typed, at: d?.at ?? w.at, isWaiting: !w.isTaken }
+      if (!w.isTaken) justSaid.set(one.id, [...(justSaid.get(one.id) ?? []), echo])
+      noteDelivery(one.id, echo.at, { text: oneLine(typed, 300), how: 'pipe', state: 'running' })
+      follow({ id: one.id, project: one.project, app: 'this app', owned: true }, echo, w.ends)
+    }
+  }
+  // one that was on its way and is nowhere now is not left saying Claude is working on it
+  for (const [id, list] of Object.entries(deliveries)) for (const d of list) if ((d.state === 'running' || d.state === 'sending') && !back.some(one => one.id === id)) d.state = 'gone'
+  return back
+}
 const deliver = (target, text, isOneOfMany) => {
   const { id, project } = target
   const message = withShellNotes(id, text)
@@ -8438,28 +8875,10 @@ const deliver = (target, text, isOneOfMany) => {
   noteDelivery(id, echo.at, { text: oneLine(text, 300), how: routeOf(target), state: 'sending' })
   const runTurn = (why, turn, typedWhy = '') => {
     noteDelivery(id, echo.at, { how: target.owned ? 'pipe' : 'turn', state: 'running', typedWhy })
-    inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
-    state.sending.add(id)
     target.tone = 'working'
     if (why || !isOneOfMany) state.note = why || `Sent to ${project}. Its reply will show on its card.`
+    follow(target, echo, turn(), typedWhy)
     render()
-    turn().then(
-      sent => {
-        noteAuth(sent.ok, sent.text)
-        const why = plainWhy(sent.text)
-        const family = familyOf(pickOf(id).model || target.model)
-        if (sent.ok && family && limits[family]) noteLimit(family, null)
-        if (!sent.ok && why.family) noteLimit(why.family, why.until ?? '')
-        state.note = sent.ok ? (sent.text === 'Stopped.' ? `${project}: stopped.` : `${project} replied.${stillOn(id)}`) : `${project} could not take the message: ${why.text}`
-        // a message that did not get through says so under itself, and stays until it is sent again or dismissed
-        // when typing into its terminal failed first, both reasons are said
-        if (!sent.ok && typedWhy) state.note = `${project} could not take the message: it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text}`
-        if (sent.trace) noteDelivery(id, echo.at, { trace: sent.trace })
-        noteDelivery(id, echo.at, sent.ok ? { state: sent.text === 'Stopped.' ? 'stopped' : 'done', endedAt: Date.now() } : { state: 'failed', endedAt: Date.now(), why: typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given' })
-        if (!sent.ok) { echo.failed = typedWhy ? `it could not be typed into its terminal (${typedWhy}), and running it from here failed too: ${why.text || 'no reason was given'}` : why.text || 'no reason was given'; echo.retryModel = why.model ?? ''; sheetKey = ''; noteProblem('send', sent.text || 'no reason was given', `${target.app || 'session'}, ${routeOf(target)}`) }
-      },
-      error => { noteDelivery(id, echo.at, { state: 'failed', endedAt: Date.now(), why: String(error?.message ?? error) }); state.note = `${project} could not take the message: ${error?.message ?? error}`; echo.failed = String(error?.message ?? error); sheetKey = ''; noteProblem('send', echo.failed, `${target.app || 'session'}, ${routeOf(target)}`) },
-    ).finally(() => settleTurn(id))
   }
   // a session this app started is still open on its own pipe: the message goes straight into it
   if (target.owned && state.ops.isOwned(id)) {
@@ -8473,7 +8892,7 @@ const deliver = (target, text, isOneOfMany) => {
   const asTurn = (why, typedWhy = '') => runTurn(why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '', liveTurn, typedWhy)
   // its turn is running here: the message goes into that turn (or, if it ended this instant, starts the next)
   if (runsHere(target)) {
-    runTurn(isOneOfMany || target.tone !== 'working' ? '' : `Sent to ${project} while it works. Claude reads it at its next step.`, () => state.ops.sayInto(target, message, sendPick(id, modelsFor(target.via), target.model)) ?? liveTurn())
+    runTurn(isOneOfMany || target.tone !== 'working' ? '' : `Sent to ${project} while it works. Claude reads it right away; a command it is running goes on in the background.`, () => state.ops.sayInto(target, message, sendPick(id, modelsFor(target.via), target.model)) ?? liveTurn())
     return
   }
   if (routeOf(target) !== 'typed') {
@@ -8495,8 +8914,21 @@ const deliver = (target, text, isOneOfMany) => {
     setTimeout(() => state.rescan?.(), 1500)
   }, () => asTurn(`Could not type into ${project}'s terminal.`, 'the attempt to type it failed'))
 }
+let isNowAsked = false
+$('send-now').title = `Breaks off what Claude is doing so that it reads your message right away (${/Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl '}Enter)`
+$('send-now').addEventListener('click', () => {
+  // with nothing written, it is the message already on its way that is meant
+  const s = recipients()[0]
+  const last = s && promptBox.value.trim() === '' && attached.length === 0 ? (justSaid.get(s.id) ?? []).filter(m => m.isWaiting && !m.isCutting && !m.failed).at(-1) : null
+  if (last) { sendNow(s.id, last); return }
+  if (promptBox.value.trim() === '' && attached.length === 0) { state.note = 'Write your message first, then press Send now.'; render(); promptBox.focus(); return }
+  isNowAsked = true
+  $('bar').requestSubmit()
+  isNowAsked = false
+})
 $('bar').addEventListener('submit', e => {
   e.preventDefault()
+  const isNow = isNowAsked
   const typed = promptBox.value.trim()
   const to = recipients()
   const target = to[0]
@@ -8543,6 +8975,8 @@ $('bar').addEventListener('submit', e => {
   const isMany = to.length > 1
   if (state.mode === 'live') {
     for (const s of able) deliver(s, text, isMany)
+    // Send now: this one does not wait for what Claude is in the middle of
+    if (isNow && !isMany && able.length === 1) sendNow(able[0].id, (justSaid.get(able[0].id) ?? []).at(-1))
     for (const s of later) queueFor(s, text)
     if (!isMany && later.length === 1) state.note = `${later[0].project} is working. Your message waits here and is sent the moment it has finished.`
   } else {
@@ -9474,10 +9908,14 @@ setInterval(() => {
 
 // ---------- updates: the standalone app can take a newer copy of this page without a reinstall ----------
 
-// Closing the window, quitting, reloading or updating Fleet ends every Claude Code it runs, and with it whatever that has
-// going. So the first try is held back and says so; a second one within 20 seconds goes through.
+// A Claude Code that runs on its own goes on when Fleet closes, reloads or updates, and is taken back after. On Windows
+// it is Fleet's own child and ends with it, with whatever it has going. So there the first try to close is held back and
+// says so; a second one within 20 seconds goes through.
 const leave = { isSure: false, at: 0 }
 const busyHere = () => state.ops?.atWork?.() ?? []
+const endsWithFleet = () => busyHere().filter(x => !x.isKept)
+// a message sent some other way than into a session held here
+const isReplyAtRisk = () => [...state.sending].some(id => !busyHere().some(x => x.id === id && x.isKept))
 const busyWords = list => {
   const names = [...new Set(list.map(x => { const s = (state.liveSessions ?? state.sessions).find(y => y.id === x.id); return s ? nameOf(s) : 'a session' }))]
   const work = [...new Set(list.flatMap(x => x.work))]
@@ -9485,7 +9923,7 @@ const busyWords = list => {
 }
 addEventListener('beforeunload', e => {
   if (leave.isSure || Date.now() - leave.at < 20000) return
-  const list = busyHere()
+  const list = endsWithFleet()
   if (list.length === 0) return
   leave.at = Date.now()
   e.preventDefault()
@@ -9510,9 +9948,9 @@ const watchForUpdate = () => {
     } catch { /* offline, or the address is unreachable: ask again later */ }
   }
   btn.addEventListener('click', async () => {
-    const list = busyHere()
-    if ((state.sending.size > 0 || list.length > 0) && btn.dataset.sure !== '1') {
-      const isWork = state.sending.size === 0 && list.some(x => x.work.length > 0)
+    const list = endsWithFleet()
+    if ((isReplyAtRisk() || list.length > 0) && btn.dataset.sure !== '1') {
+      const isWork = !isReplyAtRisk() && list.some(x => x.work.length > 0)
       btn.dataset.sure = '1'
       btn.textContent = isWork ? 'Work is still running. Update anyway?' : 'A reply is still running. Update anyway?'
       btn.title = `Updating reloads the app and cuts off ${isWork ? 'what sessions run from here have going' : 'replies to messages you sent from here'}. Wait for that to end, or click again to update now.`
@@ -10320,11 +10758,14 @@ $('acct-logout-go').addEventListener('click', async () => {
 // the last looks at the sessions: how long each took and how many commands it ran
 const scans = []
 globalThis.fleetScans = scans
+globalThis.fleetHeld = () => state.ops?.held?.() ?? []
 const startLive = async desktop => {
   const { scan, thread, ops } = await makeLive(desktop)
   state.readThread = thread
   state.ask = window.claude?.use ? await window.claude.use('sample').catch(() => null) : null
   state.ops = ops
+  await takeBackSessions()
+  setInterval(() => ops.beatLive(), 60000)
   readModels(null)
   setTimeout(checkClaude, 12000)
   // which modes this Claude Code has; until its answer comes, every one is offered

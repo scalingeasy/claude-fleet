@@ -6,6 +6,8 @@
 // Words in a message make it act: NEEDS-PERMISSION asks to run a tool first, SLOW takes 60 seconds,
 // BACKGROUND-GATE with a number leaves a command running for that many seconds, answers at once, and takes a turn of
 // its own when the command ends, as Claude Code does; ended before that, it stops the command, as Claude Code does,
+// LONG-COMMAND with a number waits on a command for that many seconds, unless asked to move it to the background,
+// TWO-STEPS works through two steps that cannot be moved,
 // FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation, LIMIT-HIT the way it does
 // when the Fable allowance is used up (unless the turn runs on Opus).
 const fs = require('node:fs')
@@ -127,27 +129,58 @@ let gate = null
 const noticeOf = (g, status, summary) => `<task-notification>\n<task-id>${g.task}</task-id>\n<tool-use-id>${g.use}</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`
 const queue = (operation, content) => fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date().toISOString(), sessionId: id, content })}\n`)
 const saysTasks = () => out({ type: 'system', subtype: 'background_tasks_changed', session_id: id, tasks: gate ? [{ task_id: gate.task, task_type: 'local_bash', description: 'Run the slow gates', start_time: gate.at }] : [] })
+const gateOver = g => {
+  if (gate !== g || g.isKilled) return
+  gate = null
+  log({ event: 'gate-ended', id, pid: process.pid })
+  const notice = noticeOf(g, 'completed', 'Background command "Run the slow gates" completed (exit code 0)')
+  out({ type: 'system', subtype: 'task_notification', session_id: id, task_id: g.task, status: 'completed' })
+  saysTasks()
+  queue('enqueue', notice)
+  add({ type: 'user', message: { role: 'user', content: notice } })
+  out({ type: 'system', subtype: 'init', session_id: id })
+  out({ type: 'assistant', session_id: id, message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: 'The slow gates passed, so I carried on.' }] } })
+  setTimeout(() => {
+    add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The slow gates passed, so I carried on.' }] } })
+    out({ type: 'result', subtype: 'success', is_error: false, session_id: id, num_turns: 1, result: 'The slow gates passed, so I carried on.' })
+    if (isInputOver) process.exit(0)
+  }, 1500)
+}
+// a command Claude waits on: it can be moved to the background a second after it starts, as Claude Code allows
+let moveCommand = null
+const runLong = (text, secs) => {
+  const g = { task: `blong${process.pid}`, use: `toolu_long${Date.now()}`, at: Date.now() }
+  add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: g.use, name: 'Bash', input: { command: 'npm run gate:slow', description: 'Run the slow gates' } }] } })
+  g.kid = require('node:child_process').spawn('bash', ['-c', `exec -a "bash -c source ${root}/shell-snapshots/snapshot-bash-1.sh && eval 'npm run gate:slow' && pwd -P" sleep ${secs}`], { stdio: 'ignore' })
+  g.kid.on('exit', () => {
+    if (gate === g) return gateOver(g)
+    if (g.isKilled) return
+    moveCommand = null
+    add({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: g.use, content: 'ok' }] } })
+    finish(text)
+  })
+  g.stop = () => { g.isKilled = true; g.kid.kill() }
+  front = g
+  setTimeout(() => {
+    if (g.isKilled) return
+    moveCommand = () => {
+      moveCommand = null
+      front = null
+      gate = g
+      add({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: g.use, content: `Command was manually backgrounded by user with ID: ${g.task}. Output is being written to: /tmp/${g.task}.output.` }] } })
+      saysTasks()
+      out({ type: 'system', subtype: 'task_updated', session_id: id, task_id: g.task, patch: { is_backgrounded: true } })
+      takeUp()
+      timer = setTimeout(() => finish(text), 700)
+    }
+  }, 1000)
+}
+let front = null
 const startGate = (text, secs) => {
   const g = { task: `bgate${process.pid}`, use: `toolu_gate${Date.now()}`, at: Date.now() }
   add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: g.use, name: 'Bash', input: { command: 'npm run gate:slow', description: 'Run the slow gates', run_in_background: true } }] } })
   g.kid = require('node:child_process').spawn('bash', ['-c', `exec -a "bash -c source ${root}/shell-snapshots/snapshot-bash-1.sh && eval 'npm run gate:slow' && pwd -P" sleep ${secs}`], { stdio: 'ignore' })
-  g.kid.on('exit', () => {
-    if (gate !== g || g.isKilled) return
-    gate = null
-    log({ event: 'gate-ended', id, pid: process.pid })
-    const notice = noticeOf(g, 'completed', 'Background command "Run the slow gates" completed (exit code 0)')
-    out({ type: 'system', subtype: 'task_notification', session_id: id, task_id: g.task, status: 'completed' })
-    saysTasks()
-    queue('enqueue', notice)
-    add({ type: 'user', message: { role: 'user', content: notice } })
-    out({ type: 'system', subtype: 'init', session_id: id })
-    out({ type: 'assistant', session_id: id, message: { role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: 'The slow gates passed, so I carried on.' }] } })
-    setTimeout(() => {
-      add({ type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The slow gates passed, so I carried on.' }] } })
-      out({ type: 'result', subtype: 'success', is_error: false, session_id: id, num_turns: 1, result: 'The slow gates passed, so I carried on.' })
-      if (isInputOver) process.exit(0)
-    }, 1500)
-  })
+  g.kid.on('exit', () => gateOver(g))
   gate = g
   add({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: g.use, content: `Command running in background with ID: ${g.task}. You will be notified when it completes.` }] } })
   saysTasks()
@@ -187,6 +220,12 @@ const result = (extra = {}) => {
 let waiting = []
 const takeUp = () => {
   for (const w of waiting) {
+    if (w.isNamed) {
+      out({ type: 'user', uuid: w.uuid, isReplay: true, session_id: id, message: w.message })
+      out({ type: 'command_lifecycle', command_uuid: w.uuid, state: 'started', session_id: id })
+      turnIds.push(w.uuid)
+    }
+    folded.push(w.text.slice(0, 60))
     fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation: 'remove', timestamp: new Date().toISOString(), sessionId: id, reason: 'absorbed_mid_turn', commandUuid: w.uuid })}\n`)
     add({ type: 'attachment', timestamp: w.at, attachment: { type: 'queued_command', prompt: [{ type: 'text', text: w.text }], source_uuid: w.uuid, commandMode: 'prompt', rowSource: 'local', timestamp: w.at } })
   }
@@ -201,15 +240,14 @@ const finish = text => {
 // takes one message up and runs its turn
 const take = (got, text) => {
   const uuid = speaksIds && typeof got.uuid === 'string' && !text.includes('OLD-CLI') ? got.uuid : ''
-  if (uuid) out({ type: 'user', uuid, isReplay: true, session_id: id, message: got.message })
   if (isBusy) {
-    // a turn is running: this message joins it
-    if (uuid) { turnIds.push(uuid); current = uuid }
-    folded.push(text.slice(0, 60))
-    waiting.push({ uuid: uuid || got.uuid || '', text, at: new Date().toISOString() })
+    // a turn is running: this message waits for its next step
+    if (uuid) out({ type: 'command_lifecycle', command_uuid: uuid, state: 'queued', session_id: id })
+    waiting.push({ uuid: uuid || got.uuid || '', isNamed: uuid !== '', message: got.message, text, at: new Date().toISOString() })
     fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId: id })}\n`)
     return
   }
+  if (uuid) out({ type: 'user', uuid, isReplay: true, session_id: id, message: got.message })
   isBusy = true
   current = uuid
   turnIds = uuid ? [uuid] : []
@@ -231,6 +269,8 @@ const take = (got, text) => {
   }
   if (text.includes('BACKGROUND-GATE')) {
     startGate(text, Number(/BACKGROUND-GATE (\d+)/.exec(text)?.[1] ?? 20))
+  } else if (text.includes('LONG-COMMAND')) {
+    runLong(text, Number(/LONG-COMMAND (\d+)/.exec(text)?.[1] ?? 20))
   } else if (text.includes('NEEDS-PERMISSION')) {
     pending = text
     out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hello', description: 'Say hello' } } })
@@ -274,10 +314,23 @@ process.stdin.on('data', chunk => {
     try { got = JSON.parse(line) } catch { continue }
     if (got.type === 'control_request') {
       if (got.request?.subtype === 'interrupt') {
+        // what waits is kept and started on, unless the request takes it back too
         clearTimeout(timer)
-        log({ event: 'interrupt', id })
-        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id } })
-        result({ subtype: 'error_during_execution', is_error: true })
+        log({ event: 'interrupt', id, isAll: got.request.cancel_queued === true })
+        const kept = got.request.cancel_queued === true ? [] : waiting
+        if (got.request.cancel_queued === true && !waiting.some(w => w.text.includes('Never read'))) for (const w of waiting) out({ type: 'command_lifecycle', command_uuid: w.uuid, state: 'cancelled', session_id: id })
+        waiting = []
+        front?.stop()
+        front = null
+        moveCommand = null
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: { still_queued: kept.map(w => w.uuid) } } })
+        if (isBusy) add({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } })
+        result({ subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_tools' })
+        for (const w of kept) take({ uuid: w.uuid, message: w.message }, w.text)
+      } else if (got.request?.subtype === 'background_tasks') {
+        log({ event: 'move', id, did: Boolean(moveCommand) })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: got.request_id, response: {} } })
+        moveCommand?.()
       } else if (got.request?.subtype === 'stop_task') {
         log({ event: 'stop-task', id, task: got.request.task_id })
         if (gate?.task === got.request.task_id) endGate('Task "Run the slow gates" was stopped by the user or by the app connected to this session')
