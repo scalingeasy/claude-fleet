@@ -914,8 +914,9 @@ const live = async () => {
     const gateShown = await until(async () => ((await slowText()).includes('Gate: step 2 of 2, Unit tests') ? 'ok' : null), 25000)
     watcher.kill('SIGKILL')
     await sleep(7000)
-    const gateRuns = () => spawnSync('pgrep', ['-f', 'gate.sh --run'], { encoding: 'utf8' }).stdout.trim() !== ''
+    const gateRuns = () => spawnSync('pgrep', ['-f', `gate.sh --run ${home}`], { encoding: 'utf8' }).stdout.trim() !== ''
     check('live: a gate shows on its card by step, and runs on when what watched it is closed', Boolean(gateShown) && gateRuns() && (await slowText()).includes('Gate: step 2 of 2'), await slowText())
+    check('live: its card then says running, not done', /\brunning\b/.test(await slowText()) && !/\bdone\b/.test(await slowText()), await slowText())
     await openTalk(slowCard)
     await until(async () => ((await page.locator('#stop').isVisible()) ? 'ok' : null), 8000)
     await page.click('#stop')
