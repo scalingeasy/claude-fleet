@@ -55,6 +55,7 @@ The same `index.html` also runs as a Claude artifact, where the Claude desktop a
 | What each session is running | Yes, on its card (the step in hand first, the rest on hover) and in its conversation: the command it waits on, a hook running now (such as checks when a turn ends; found as a shell Claude Code starts, or a script in a hooks folder), an agent, and work going on in the background, including a long command that Claude Code moved there when it ran past its time limit, until Claude Code says it ended. While such work runs after a reply, the card says running, not done |
 | Whether gates started from Fleet finish | Yes. A message sent from Fleet runs in a Claude Code that Fleet opens; when Claude leaves gates (or an agent) running after its reply, that Claude Code stays open until they have ended and Claude has taken the outcome up, and messages meanwhile go into it. Stop, pressed twice, stops the gates themselves. They run on when Fleet is updated, closed or quit (see the next row); on Windows closing or updating Fleet does stop them, so the first try is held back and says so |
 | What an update does to sessions at work | On a Mac and Linux, nothing: each Claude Code Fleet starts runs on its own, and Fleet takes it back when it loads again, with its gates, the messages on their way and any question it was asking. When Fleet stays closed for more than a quarter of an hour, each finishes what it has in hand and leaves. The pipe and the record this needs are in `~/.claude/fleet/live`, readable only by you, and are deleted when the session ends |
+| Long gates that carry on | Yes, once turned on under Settings → On this computer (see Long gates below) |
 | Gates that were cut off | Yes: when a session's Claude Code was closed while something ran in the background, its card says "Stopped early" with the name, and its conversation has a Carry on button, which asks Claude to check how far it got and run the rest |
 | Toast when a session finishes or needs you | Yes, as desktop notifications |
 | Doctor (`/fleet doctor`) | Yes, under Doctor |
@@ -158,7 +159,20 @@ How: a saved account's code is kept in your Mac's Keychain (elsewhere in `~/.cla
 
 ## Keep awake
 
-Settings → On this computer → Keep the Mac awake while sessions work. Sessions only work while the computer is awake; with this on it does not go to sleep by itself while a session is working (one waiting because you paused does not count), and sleeps as usual once none is. On: the screen can still turn off. On, screen too: it stays on. It runs `caffeinate -i` (with `-d` for the screen) on a Mac, `systemd-inhibit` on Linux, waiting on Fleet's own process so it ends with the app. Closing the lid still puts a Mac on battery to sleep. Not on Windows yet.
+Settings → On this computer → Keep the Mac awake while sessions work. Sessions only work while the computer is awake; with this on it does not go to sleep by itself while a session is working (one waiting because you paused does not count), and sleeps as usual once none is. On: the screen can still turn off. On, screen too: it stays on. It runs `caffeinate -i` (with `-d` for the screen) on a Mac, `systemd-inhibit` on Linux, waiting on Fleet's own process so it ends with the app. Closing the lid still puts a Mac to sleep.
+
+On, lid closed too (Mac only): the Mac goes on working after you close it, until no session or gate has worked for two and a half minutes, the battery is down to 15%, or Fleet has gone; then the setting is put back and it sleeps. Only one system setting stops a closed Mac from sleeping (`pmset disablesleep`) and changing it takes an administrator, so the first time the Mac asks for your password. That adds one line to the sudo rules, in `/etc/sudoers.d/claude-fleet-lid`, that lets your account switch that setting and nothing else; "Take back the lid permission" removes it. Leave a closed Mac that is working on a table, not in a bag: it gets warm. Not on Windows yet.
+
+## Long gates
+
+Settings → On this computer → Long gates carry on. It puts one rule file in `~/.claude/rules/claude-fleet-gates.md`, which every session opened from then on reads, in VS Code and terminals too: a project's gate, or any long list of checks, is run through `~/.claude/fleet/gate.sh`, with one step per line in a file. The gate then
+
+- runs on its own: closing the session, its editor or Fleet does not stop it, and running the same command again shows how it goes, or its result;
+- keeps each step that passed, for 12 hours and only for exactly the same code (the content of the whole git working folder and its .env files), so a gate that was cut short, by a restart of the computer for example, carries on from the step it was at, and after a fix every step runs again;
+- runs a step again by itself when it failed and the computer slept or the connection went in the middle of it, waits for the internet first when there is none, and ends a step left hanging after a sleep;
+- keeps a Mac from going to sleep by itself while it runs.
+
+Its card shows the step it is on. Stop, pressed twice, stops it. With this on, a session running in Fleet whose Claude Code gave up because the connection was gone is told to carry on once it is back (six times an hour at most); one running in VS Code or a terminal has to be told by you. What a gate said is in `~/.claude/fleet/gates`, deleted after a week. Not on Windows yet.
 
 ## Resting
 

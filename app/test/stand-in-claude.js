@@ -8,6 +8,7 @@
 // its own when the command ends, as Claude Code does; ended before that, it stops the command, as Claude Code does,
 // LONG-COMMAND with a number waits on a command for that many seconds, unless asked to move it to the background,
 // TWO-STEPS works through two steps that cannot be moved,
+// LOSE-NET ends the turn the way Claude Code does when it gives up on a connection that is gone,
 // FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation, LIMIT-HIT the way it does
 // when the Fable allowance is used up (unless the turn runs on Opus).
 const fs = require('node:fs')
@@ -260,6 +261,14 @@ const take = (got, text) => {
     const limit = "You've hit your Fable limit · resets Dec 12 at 8am (Africa/Cairo). Switch to another model to continue."
     add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: limit }] } })
     result({ is_error: true, result: limit })
+    return
+  }
+  if (text.includes('LOSE-NET')) {
+    for (const attempt of [1, 2, 3]) out({ type: 'system', subtype: 'api_retry', attempt, max_retries: 3, retry_delay_ms: 500, error_status: null, error: 'unknown', session_id: id })
+    const lost = 'API Error: Unable to connect to API (ENOTFOUND)'
+    add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: lost }] } })
+    out({ type: 'assistant', session_id: id, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: lost }] } })
+    result({ is_error: true, terminal_reason: 'api_error', result: lost })
     return
   }
   if (text.includes('NO-REPLY')) {

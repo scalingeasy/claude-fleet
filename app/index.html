@@ -1623,14 +1623,20 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <span class="result" id="ask-here-out" aria-live="polite"></span>
           <label class="check" for="pause-ready"><input type="checkbox" id="pause-ready"> Pause all, above the cards: pauses every session before its next step, for closing the laptop. Adds one hook to your Claude Code settings</label>
           <span class="result" id="pause-ready-out" aria-live="polite"></span>
+          <label class="check" for="gates-on"><input type="checkbox" id="gates-on"> Long gates carry on: a gate runs on its own, goes on when its session or editor closes, and after a sleep or a lost connection carries on from the step it was at. When the internet is back, sessions running in Fleet are told to carry on. Adds one rule to your Claude Code settings</label>
+          <span class="result" id="gates-out" aria-live="polite"></span>
           <div class="row awake-row" id="awake-row"><span id="awake-label">Keep the Mac awake while sessions work</span>
             <div class="seg pick" id="awake-pick" role="radiogroup" aria-labelledby="awake-label">
               <button type="button" role="radio" data-awake-pick="">Off</button>
               <button type="button" role="radio" data-awake-pick="system">On</button>
               <button type="button" role="radio" data-awake-pick="screen">On, screen too</button>
+              <button type="button" role="radio" data-awake-pick="lid" id="awake-lid" hidden>On, lid closed too</button>
             </div>
           </div>
-          <p class="hint" id="awake-hint">Sessions only work while the computer is awake. With this on it does not go to sleep by itself while a session is working, and sleeps as usual once they are done. The screen can still turn off unless you pick screen too. Closing the lid still puts a Mac on battery to sleep.</p>
+          <p class="hint" id="awake-hint">Sessions only work while the computer is awake. With this on it does not go to sleep by itself while a session is working, and sleeps as usual once they are done. The screen can still turn off unless you pick screen too. Closing the lid still puts a Mac to sleep.</p>
+          <p class="hint" id="lid-hint" hidden>With lid closed too, a Mac goes on working after you close it, until the sessions are done or its battery is down to 15%, and then sleeps. It asks for your Mac's password once. Leave it on a table, never in a bag: it gets warm.</p>
+          <span class="result" id="awake-out" aria-live="polite"></span>
+          <div class="row" id="lid-forget-row" hidden><button class="btn quiet" type="button" id="lid-forget">Take back the lid permission</button></div>
           <div class="row claude-row"><span id="claude-says">Claude Code</span><button class="btn quiet" type="button" id="claude-check">Check for an update</button></div>
           <label class="check" for="claude-auto"><input type="checkbox" id="claude-auto"> Keep Claude Code up to date by itself, while no session is working</label>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
@@ -1837,7 +1843,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.82'
+const APP_VERSION = '0.3.83'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2417,7 +2423,7 @@ const makeLive = async desktop => {
         const isHookPath = /\/hooks\//.test(info.args)
         if (depth === 0 && (given || isHookPath)) {
           const isServer = !isHookPath && own > 0 && own - info.secs < 60
-          if (info.secs >= 3 && !isServer && !info.args.includes(fleetDir)) {
+          if (info.secs >= 3 && !isServer && (!info.args.includes(fleetDir) || /gate\.sh/.test(info.args))) {
             const isTool = /\beval '/.test(given)
             const words = isTool ? toolCommand(given) : given || info.args.replace(/^\S*\/?(sh|bash|zsh|dash|node|python3?|ruby|perl|bun|deno)\s+/, '')
             found.push({ cmd: flatLine(homeShort(words), 400), secs: info.secs, kind: isTool ? 'tool' : 'hook' })
@@ -2964,6 +2970,411 @@ exit 0
       return out
     },
   }
+  // Long gates. A project's gates can take half an hour or more, and used to run as a command of Claude's, so whatever
+  // ended Claude Code, or a sleep in the middle of a test, ended the gate and all of it had to run again. With this on, a
+  // rule in ~/.claude/rules tells every session to run them through the script below, which runs on its own, notes each
+  // step that passed and on which code, and runs a step again by itself when the computer slept or the connection went
+  // in the middle of it. Not on Windows yet.
+  const gatesDir = `${fleetDir}${sep}gates`
+  const gatePath = `${fleetDir}${sep}gate.sh`
+  const gateRulePath = `${root}${sep}rules${sep}claude-fleet-gates.md`
+  const GATE_SCRIPT = `#!/bin/bash
+# Claude Fleet's gate runner. It runs a list of checks one after another, apart from whoever started it, so the gate goes
+# on when the command that watches it, its Claude Code or its editor is closed. It keeps which steps passed on which
+# code, so a gate that was cut short carries on from the step it was at. Run the same command again at any time.
+#   bash gate.sh [--all] [--fresh] STEPS_FILE     start it, watch it, or carry it on
+#   bash gate.sh --stop STEPS_FILE                stop it
+# STEPS_FILE has one command per line; a "# name" line above a command names it. Lines that start with
+#   each:    are run in front of every step, in the same shell
+#   always:  are run every time the gate starts or carries on, such as starting a database
+#   ignore:  name a file the steps themselves write, which does not count as a change of the code
+# It ends with 0 when every step passed, 1 when one failed, 75 when it was cut short, 130 when it was stopped.
+umask 077
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+base=$(dirname "$self")/gates
+tab=$(printf '\\t')
+
+words() { # seconds, as said to a person
+  if [ "$1" -lt 90 ]; then echo "$1 s"; elif [ "$1" -lt 5400 ]; then echo "$((($1 + 30) / 60)) min"; else echo "$(($1 / 3600)) h $((($1 % 3600) / 60)) min"; fi
+}
+short() { printf '%s' "$1" | tr '\\t\\r\\n' '   ' | cut -c1-110; }
+is_live() {
+  local p
+  p=$(cat "$dir/pid" 2>/dev/null)
+  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && ps -ww -o args= -p "$p" 2>/dev/null | grep -qF -- "--run $dir"
+}
+field() { sed -n "s/^$1=//p" "$dir/state" 2>/dev/null | head -n 1; }
+
+# ---------- the steps ----------
+read_steps() { # from $1 into names, cmds, kinds, total, each and ignores
+  local line name=''
+  names=(); cmds=(); kinds=(); ignores=(); each=''; total=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=$(printf '%s' "$line" | tr -d '\\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    case $line in
+      '') name=''; continue ;;
+      '#'*) name=$(printf '%s' "$line" | sed 's/^#*[[:space:]]*//'); continue ;;
+      each:*) each="$each$(printf '%s' "\${line#each:}" | sed 's/^[[:space:]]*//') || exit 97
+"; name=''; continue ;;
+      ignore:*) ignores[\${#ignores[@]}]=$(printf '%s' "\${line#ignore:}" | sed 's/^[[:space:]]*//'); name=''; continue ;;
+      always:*) kinds[$total]=always; line=$(printf '%s' "\${line#always:}" | sed 's/^[[:space:]]*//') ;;
+      *) kinds[$total]=step ;;
+    esac
+    cmds[$total]=$line
+    names[$total]=$(short "\${name:-$line}")
+    total=$((total + 1)); name=''
+  done < "$1"
+}
+
+# ---------- what the code is now ----------
+# The content of the whole working folder as git sees it, new files included, whatever was committed in between. Git's
+# own index and objects are left alone. "none" outside git: then nothing can be said, and nothing is kept.
+code_now() {
+  local top index objects tree envs p
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo none; return; }
+  index=$(cd "$(dirname "$(git rev-parse --git-path index)")" 2>/dev/null && pwd)/index
+  objects=$(cd "$(git rev-parse --git-path objects)" 2>/dev/null && pwd)
+  mkdir -p "$dir/objects"
+  rm -f "$dir/index" "$dir/index.lock"
+  cp "$index" "$dir/index" 2>/dev/null
+  (
+    cd "$top" || exit
+    export GIT_INDEX_FILE="$dir/index" GIT_OBJECT_DIRECTORY="$dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects"
+    git add -A . > /dev/null 2>&1 || { echo none; exit; }
+    for p in "$file" \${ignores[@]+"\${ignores[@]}"}; do
+      case $p in "$top"/*) p=\${p#"$top"/} ;; /*) continue ;; esac
+      git rm -r -q --cached --ignore-unmatch -- "$p" > /dev/null 2>&1
+    done
+    tree=$(git write-tree 2>/dev/null) || { echo none; exit; }
+    # settings files git does not follow count too
+    envs=$(git ls-files -o -i --exclude-standard --directory 2>/dev/null | grep -E '(^|/)\\.env[^/]*$' | while IFS= read -r p; do cksum "$p"; done | cksum | cut -d' ' -f1)
+    echo "$tree-$envs"
+  )
+}
+changed_between() { # file names that differ between two of the above, a few of them
+  local top objects
+  [ "\${1%-*}" != "\${2%-*}" ] || { echo 'a .env file'; return; }
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return
+  objects=$(cd "$(git rev-parse --git-path objects)" 2>/dev/null && pwd)
+  (cd "$top" && GIT_OBJECT_DIRECTORY="$dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git diff --name-only "\${1%-*}" "\${2%-*}" 2>/dev/null) |
+    awk 'NR <= 5 { printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 5) printf " and %d more", NR - 5 }'
+}
+
+# ---------- the connection ----------
+has_route() { # whether the computer has a way out at all; asks nothing of the network
+  if command -v route > /dev/null 2>&1 && [ "$(uname)" = Darwin ]; then route -n get default 2>/dev/null | grep -q interface
+  elif command -v ip > /dev/null 2>&1; then ip route show default 2>/dev/null | grep -q .
+  else return 0; fi
+}
+is_online() {
+  command -v curl > /dev/null 2>&1 || { has_route; return; }
+  curl -sI -m 8 -o /dev/null https://github.com 2>/dev/null || curl -sI -m 8 -o /dev/null https://registry.npmjs.org 2>/dev/null
+}
+say() { printf '%s  %s\\n' "$(date +%H:%M)" "$1" >> "$dir/events"; }
+note() { # what Claude Fleet shows
+  {
+    printf 'pid=%s\\ncwd=%s\\nfile=%s\\nsession=%s\\nstarted=%s\\nstep=%s\\ntotal=%s\\nkept=%s\\nname=%s\\nsince=%s\\nnote=%s\\nend=%s\\nat=%s\\n' \\
+      "$$" "$cwd" "$file" "$session" "$began" "$at" "$total" "$kept" "$name" "$since" "$1" "$2" "$(date +%s)"
+  } > "$dir/state.new" && mv -f "$dir/state.new" "$dir/state"
+}
+
+# ---------- one step ----------
+child=0
+end_child() {
+  [ "$child" -gt 1 ] || return
+  kill -TERM "-$child" 2>/dev/null
+  for _ in 1 2 3 4 5; do kill -0 "-$child" 2>/dev/null || break; sleep 1; done
+  kill -KILL "-$child" 2>/dev/null
+}
+attempt() { # command, log. Sets code, slept, lost, hung
+  local last gap n=0 still=0 was='' is
+  slept=0; lost=0; hung=0
+  set -m
+  bash -o pipefail -c "$each$1" < /dev/null >> "$2" 2>&1 &
+  child=$!
+  set +m
+  echo "$child" > "$dir/child"
+  last=$SECONDS
+  while kill -0 "$child" 2>/dev/null; do
+    sleep 1
+    gap=$((SECONDS - last)); last=$SECONDS; n=$((n + 1))
+    # a second that took half a minute or more: the computer was asleep
+    if [ $gap -gt 30 ]; then slept=$((slept + gap)); still=0; say "The computer was asleep for $(words $gap)."; fi
+    if [ $((n % 10)) -eq 0 ] && [ $lost -eq 0 ] && ! has_route; then lost=1; say 'The internet connection was lost.'; fi
+    # After a sleep or a lost connection a step can wait for ever on an answer that will not come: nothing written and
+    # no work done for a quarter of an hour.
+    if [ $((slept + lost)) -gt 0 ] && [ $((n % 30)) -eq 0 ]; then
+      is=$(wc -c < "$2"; ps -A -o pgid=,pid=,time= | awk -v g="$child" '$1 == g')
+      if [ "$is" = "$was" ]; then still=$((still + 30)); else still=0; was=$is; fi
+      if [ $still -ge 900 ]; then hung=1; end_child; fi
+    fi
+  done
+  wait "$child" 2>/dev/null
+  code=$?
+  child=0
+}
+NET='ENOTFOUND|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EAI_AGAIN|getaddrinfo|ould not resolve|network|fetch failed|socket hang up|timed out|imeout|onnection (reset|refused|closed|error)|no such host'
+
+# ---------- the gate itself, on its own ----------
+run_gate() {
+  local i log tries hash before after t0 secs failed=0 old first
+  trap '' HUP
+  trap 'end_child; say "Stopped."; name=; note "" stopped; echo 130 > "$dir/end"; exit 130' TERM INT
+  cwd=$(cat "$dir/cwd"); file=$(cat "$dir/file"); session=$(cat "$dir/session" 2>/dev/null)
+  goes_on=0; [ -e "$dir/all" ] && goes_on=1
+  cd "$cwd" || exit 1
+  [ "$(uname)" = Darwin ] && caffeinate -i -w $$ > /dev/null 2>&1 &
+  read_steps "$dir/steps"
+  began=$(date +%s); at=0; kept=0; name=''; since=$began
+  note '' ''
+  # a step that outlived a runner ended the hard way would get in the way of the same step
+  child=$(cat "$dir/child" 2>/dev/null || echo 0)
+  if [ "$child" -gt 1 ] 2>/dev/null && ps -ww -o args= -p "$child" 2>/dev/null | grep -qF 'bash -o pipefail -c'; then end_child; fi
+  child=0; rm -f "$dir/child"
+  passed="$base/passed-$(printf '%s' "$cwd" | cksum | cut -d' ' -f1)"
+  # what passed in the last 12 hours; a pass counts only for exactly the same code and command
+  old=$(awk -F "$tab" -v from=$((began - 43200)) '$3 >= from' "$passed" 2>/dev/null)
+  [ -e "$dir/fresh" ] && old=''
+  printf '%s' "\${old:+$old
+}" > "$passed.new" && [ ! -e "$dir/fresh" ] && mv -f "$passed.new" "$passed"
+  rm -f "$passed.new"
+  before=$(code_now); first=$before
+  : > "$dir/summary"
+  if [ -n "$old" ] && ! printf '%s\\n' "$old" | grep -q "^$before$tab"; then
+    was=$(cat "$dir/code" 2>/dev/null)
+    say "The code changed since the last run$([ -n "$was" ] && [ "$was" != none ] && printf ' (%s)' "$(changed_between "$was" "$before")"), so every step runs again."
+  fi
+  i=0
+  while [ $i -lt $total ]; do
+    name=\${names[$i]}; at=$((i + 1)); since=$(date +%s); tries=0
+    hash=$(printf '%s%s' "$each" "\${cmds[$i]}" | cksum | tr ' ' '-')
+    log="$dir/logs/$(printf '%02d' $at).log"
+    if [ "\${kinds[$i]}" = step ] && [ "$before" != none ] && printf '%s\\n' "$old" | grep -q "^$before$tab$hash$tab"; then
+      kept=$((kept + 1))
+      printf '%2d  %s  (kept, it passed earlier on the same code)\\n' $at "$name" >> "$dir/summary"
+      say "Step $at of $total kept, it passed earlier on this code: $name"
+      i=$((i + 1)); continue
+    fi
+    printf '%s' "$before" > "$dir/code"
+    note '' ''
+    say "Step $at of $total: $name"
+    : > "$log"
+    while :; do
+      t0=$(date +%s); tries=$((tries + 1))
+      attempt "\${cmds[$i]}" "$log"
+      secs=$(($(date +%s) - t0))
+      [ $code -eq 0 ] && [ $hung -eq 0 ] && break
+      why=''
+      if [ $hung -eq 1 ]; then why='It was left waiting for an answer that no longer came'
+      elif [ $slept -gt 0 ]; then why='It failed, but the computer slept in the middle of it'
+      elif [ $lost -eq 1 ]; then why='It failed, but the internet connection was lost in the middle of it'
+      elif tail -n 80 "$log" | grep -qE "$NET" && ! is_online; then why='It failed because there is no internet connection'
+      fi
+      [ -n "$why" ] && [ $tries -lt 5 ] || break
+      if ! is_online; then
+        say "$why. Waiting for the internet, then this step runs again."
+        note 'waiting for the internet' ''
+        waited=$SECONDS
+        until is_online; do sleep 10; [ $((SECONDS - waited)) -gt 43200 ] && break; done
+        note '' ''
+      fi
+      say "$why. Running this step again: $name"
+      printf '\\n--- %s. Again, at %s ---\\n' "$why" "$(date +%H:%M)" >> "$log"
+      since=$(date +%s); note '' ''
+    done
+    after=$(code_now)
+    if [ $code -eq 0 ] && [ $hung -eq 0 ]; then
+      # only a pass on code that stood still while the step ran is worth keeping
+      [ "\${kinds[$i]}" = step ] && [ "$after" = "$before" ] && [ "$after" != none ] && printf '%s\\t%s\\t%s\\n' "$before" "$hash" "$(date +%s)" >> "$passed"
+      printf '%2d  %s  (passed, %s)\\n' $at "$name" "$(words $secs)" >> "$dir/summary"
+      say "Step $at of $total passed in $(words $secs): $name"
+    else
+      failed=$((failed + 1))
+      printf '%2d  %s  (FAILED with code %s after %s)  log: %s\\n' $at "$name" "$code" "$(words $secs)" "$log" >> "$dir/summary"
+      say "Step $at of $total FAILED with code $code after $(words $secs): $name"
+      { printf '\\nLast lines of step %d, %s:\\n' $at "$name"; tail -n 40 "$log" | cut -c1-400; } >> "$dir/tails"
+      [ $goes_on -eq 1 ] && [ "\${kinds[$i]}" = step ] || { before=$after; break; }
+    fi
+    before=$after
+    i=$((i + 1))
+  done
+  printf '%s' "$before" > "$dir/code"
+  {
+    if [ "$before" != "$first" ] && [ "$first" != none ]; then
+      printf '\\nThe code changed while the gate ran (%s). The steps before that change were checked on the code as it was.\\n' "$(changed_between "$first" "$before")"
+    fi
+    [ "$first" = none ] && printf '\\nThis folder is not in git, so passed steps cannot be kept for the next run.\\n'
+    cat "$dir/tails" 2>/dev/null
+    printf '\\n'
+    if [ $failed -gt 0 ]; then
+      printf 'GATE FAILED: %d of %d steps failed' $failed $total
+      [ $at -lt $total ] && [ $goes_on -eq 0 ] && printf ', %d not run' $((total - at))
+      printf '. Steps that passed are kept as long as the code stays the same.\\n'
+    elif [ $kept -eq $total ]; then printf 'GATE PASSED: nothing had to run, all %d steps passed on exactly this code in the last 12 hours. --fresh runs them again.\\n' $total
+    else printf 'GATE PASSED: all %d steps%s, in %s.\\n' $total "$([ $kept -gt 0 ] && printf ', %d of them kept from the run before on the same code' $kept)" "$(words $(($(date +%s) - began)))"
+    fi
+  } >> "$dir/summary"
+  name=''
+  if [ $failed -gt 0 ]; then note '' failed; echo 1 > "$dir/end"; else note '' passed; echo 0 > "$dir/end"; fi
+}
+
+# ---------- watching it ----------
+watch_gate() { # from line $1 of what it says
+  local shown=$1 count
+  while :; do
+    is_over=0; [ -e "$dir/end" ] && is_over=1
+    count=$(($(wc -l < "$dir/events" 2>/dev/null || echo 0)))
+    if [ $count -gt $shown ]; then sed -n "$((shown + 1)),\${count}p" "$dir/events"; shown=$count; fi
+    [ $is_over -eq 1 ] && break
+    if ! is_live; then
+      sleep 2
+      [ -e "$dir/end" ] && continue
+      echo "The gate was cut short at step $(field step) of $(field total): $(field name). Run the same command again: it carries on from there."
+      exit 75
+    fi
+    sleep 1
+  done
+  [ "$(cat "$dir/end")" = 130 ] || { echo; cat "$dir/summary"; }
+  exit "$(cat "$dir/end")"
+}
+
+if [ "$1" = --run ]; then dir=$2; run_gate; exit; fi
+
+is_all=0; is_fresh=0; is_stop=0; file=''
+for arg in "$@"; do
+  case $arg in
+    --all) is_all=1 ;; --fresh) is_fresh=1 ;; --stop) is_stop=1 ;;
+    -*) echo "gate.sh does not know $arg" >&2; exit 2 ;;
+    *) file=$arg ;;
+  esac
+done
+[ -n "$file" ] || { sed -n '2,12p' "$self" | sed 's/^# \\{0,1\\}//'; exit 2; }
+[ -f "$file" ] || { echo "There is no file $file" >&2; exit 2; }
+file=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+dir="$base/$(printf '%s\\n%s' "$PWD" "$file" | cksum | tr ' ' '-')"
+mkdir -p "$dir"
+
+if [ $is_stop -eq 1 ]; then
+  is_live || { echo 'That gate is not running.'; exit 0; }
+  kill -TERM "$(cat "$dir/pid")"
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do is_live || break; sleep 1; done
+  echo 'Stopped. Steps that passed are kept for the next run on the same code.'
+  exit 0
+fi
+read_steps "$file"
+[ $total -gt 0 ] || { echo "$file has no steps in it" >&2; exit 2; }
+
+if is_live; then
+  if cmp -s "$file" "$dir/steps"; then
+    [ -n "$CLAUDE_CODE_SESSION_ID" ] && printf '%s' "$CLAUDE_CODE_SESSION_ID" > "$dir/session"
+    echo "This gate is already running, at step $(field step) of $(field total) for $(words $(($(date +%s) - $(field since)))): $(field name). Watching it."
+    watch_gate $(($(wc -l < "$dir/events")))
+  fi
+  echo 'This gate is still running with an earlier version of its steps. Stop it first with --stop, or wait for it.' >&2
+  exit 2
+fi
+# two that start it in the same moment: one starts it, the other watches
+if mkdir "$dir/starting" 2>/dev/null; then
+  trap 'rmdir "$dir/starting" 2>/dev/null' EXIT
+  find "$base" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+  if [ -e "$dir/state" ] && [ ! -e "$dir/end" ]; then echo "Carrying on: it was cut short at step $(field step) of $(field total)."; fi
+  rm -rf "$dir/end" "$dir/pid" "$dir/events" "$dir/summary" "$dir/tails" "$dir/logs" "$dir/all" "$dir/fresh"
+  mkdir -p "$dir/logs"
+  : > "$dir/events"
+  cp "$file" "$dir/steps"
+  printf '%s' "$PWD" > "$dir/cwd"; printf '%s' "$file" > "$dir/file"; printf '%s' "$CLAUDE_CODE_SESSION_ID" > "$dir/session"
+  [ $is_all -eq 1 ] && : > "$dir/all"
+  [ $is_fresh -eq 1 ] && : > "$dir/fresh"
+  # in a group of its own and with no parent, so nothing that ends the one who started it ends the gate
+  ( set -m; trap '' HUP; bash "$self" --run "$dir" < /dev/null > /dev/null 2> "$dir/err" & echo $! > "$dir/pid" )
+  rmdir "$dir/starting" 2>/dev/null
+  trap - EXIT
+else
+  sleep 2
+  [ -e "$dir/pid" ] || rmdir "$dir/starting" 2>/dev/null
+fi
+echo "Gate of $total steps. It runs on its own: if this command is cut off, run it again to see how it goes."
+watch_gate 0
+`
+  const GATE_RULE = `# Long gates
+
+This rule was added by Claude Fleet. Turn it off in Claude Fleet: Settings, On this computer.
+
+Whenever you run a project's gate, or any set of checks that takes more than a few minutes in all, run it through Claude Fleet's gate runner. The gate then survives a sleep, a lost connection, and this session or its editor being closed, and it carries on from the step it was at.
+
+1. Write the steps to a file, one command per line, every step the project's gate has, in the same order. If the gate is one script, list the steps inside it. Leave nothing out. Keep the file outside the repository, for example in \`~/.claude/fleet/steps/\`, and use the same file next time.
+   - \`# Name\` on the line above a command names it.
+   - \`each: <command>\` is put in front of every step, for example to pick the Node version. Every step runs in a shell of its own, so nothing else carries over from one to the next.
+   - \`always: <command>\` runs each time the gate starts or carries on, for example to start containers.
+   - \`ignore: <path>\` names a file the steps themselves write.
+2. From the project folder run \`bash ~/.claude/fleet/gate.sh <file>\` with run_in_background and the longest timeout you can give. Add \`--all\` to go on past a step that fails.
+3. If that command is stopped, times out or is cut off, the gate itself still goes on. Run exactly the same command again: it shows the running gate, or its result, or carries on from the step it was at. Do not run the steps by hand and do not start over.
+4. Steps that passed are kept only while the code is exactly the same, so after a fix the whole gate runs again. \`--fresh\` runs everything again anyway. \`--stop\` stops the gate; stopping only the command that watches it does not.
+`
+  const gates = {
+    isAvailable: !isWin,
+    isOn: async () => !isWin && (await desktop.fs.exists(gateRulePath).catch(() => false)),
+    set: async isOn => {
+      if (isWin) return { ok: false, text: 'This is not available on Windows yet.' }
+      if (!isOn) { await run('rm', ['-f', gateRulePath]); return { ok: true, text: 'Off. Sessions opened from now on run gates as they did before.' } }
+      await desktop.fs.mkdir(`${fleetDir}${sep}steps`, { recursive: true })
+      await desktop.fs.mkdir(`${root}${sep}rules`, { recursive: true })
+      await gates.refresh(true)
+      return { ok: true, text: 'On, for every session opened from now on. One that is open now takes it after it is closed and opened again.' }
+    },
+    // The script and the rule as this version of Fleet has them. Put in place in one move: a gate that is running goes
+    // on reading the script it started with.
+    refresh: async isForced => {
+      if (isWin || (isForced !== true && !(await gates.isOn()))) return
+      for (const [path, text] of [[gatePath, GATE_SCRIPT], [gateRulePath, GATE_RULE]]) {
+        if ((await desktop.fs.readFile(path, 'utf8').catch(() => '')) === text) continue
+        await desktop.fs.writeFile(`${path}.new`, text, 'utf8')
+        await run('mv', ['-f', `${path}.new`, path])
+      }
+    },
+    // the gates running now, whoever watches them
+    live: [],
+    read: async () => {
+      if (isWin) return []
+      let names = []
+      try { names = (await desktop.fs.readdir(gatesDir)).filter(f => f.isDirectory && /^\d+-\d+$/.test(f.name)).map(f => f.name) } catch { gates.live = []; return [] }
+      const found = []
+      const procs = names.length > 0 ? await parentsOf() : new Map()
+      for (const name of names) {
+        const dir = `${gatesDir}${sep}${name}`
+        const said = new Map((await desktop.fs.readFile(`${dir}${sep}state`, 'utf8').catch(() => '')).split('\n').map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+        if (said.get('end') || !String(procs.get(Number(said.get('pid')))?.args ?? '').includes(`--run ${dir}`)) continue
+        found.push({ dir, session: said.get('session') ?? '', cwd: said.get('cwd') ?? '', file: said.get('file') ?? '', step: Number(said.get('step')) || 0, total: Number(said.get('total')) || 0, name: said.get('name') ?? '', note: said.get('note') ?? '', at: Number(said.get('started')) * 1000 || Date.now() })
+      }
+      gates.live = found
+      return found
+    },
+    // Each running gate is shown on the session that started it (or the newest one in its folder), in place of the
+    // command that watches it.
+    showOn: async sessions => {
+      for (const g of await gates.read()) {
+        const s = sessions.find(x => x.id === g.session) ?? sessions.filter(x => x.cwd !== '' && x.cwd === g.cwd).sort((x, y) => y.since - x.since)[0]
+        if (!s) continue
+        const isWatch = text => /gate\.sh/.test(text ?? '')
+        const words = `Gate: ${g.step > 0 ? `step ${g.step} of ${g.total}` : `${g.total} steps`}${g.note || g.name ? `, ${g.note || g.name}` : ''}`
+        s.running = (s.running ?? []).filter(c => !isWatch(c.cmd))
+        s.background = [...(s.background ?? []).filter(t => !isWatch(t.command)), { id: g.dir, kind: 'command', what: words, command: '', at: g.at, isBackground: true, isMoved: true, isAlone: true, isGate: true }]
+        s.cut = (s.cut ?? []).filter(t => !isWatch(t.command))
+      }
+      return sessions
+    },
+    stopFor: async s => {
+      const mine = gates.live.filter(g => (s.background ?? []).some(t => t.isGate && t.id === g.dir))
+      for (const g of mine) await run('bash', [gatePath, '--stop', g.file], { cwd: g.cwd, ms: 30000 })
+      return mine.length
+    },
+  }
+  // Whether Claude can be reached from here: any answer at all will do.
+  const isOnline = async () => {
+    let code = null
+    await run(isWin ? 'curl.exe' : 'curl', ['-sS', '-m', '8', '-o', isWin ? 'NUL' : '/dev/null', 'https://api.anthropic.com/'], { ms: 12000, onExit: c => { code = c } })
+    return code === 0
+  }
   // Keep awake. While a session works, the computer does not go to sleep by itself: on a Mac `caffeinate -i` (with -d
   // the screen stays on too), on Linux `systemd-inhibit --what=idle` (holding off sleep itself needs more rights). It waits on this page's own process, so it ends with the
   // app even if the app is closed the hard way. It is stopped as soon as no session works.
@@ -2971,8 +3382,96 @@ exit 0
   let pagePid = ''
   // a keeper that ends at once could not hold the computer awake (on Linux, without a session bus): not tried again
   let isRefused = false
+  // A closed lid puts a Mac to sleep whatever else asks it not to; only one setting of the system stops that, and
+  // changing it takes an administrator. So the person allows that once, with their password, in the Mac's own window:
+  // it adds one line to the sudo rules that lets this account switch that setting on and off, and nothing else.
+  const lidPath = `${fleetDir}${sep}lid.sh`
+  const lidMark = `${fleetDir}${sep}lid.pid`
+  const LID_SCRIPT = `#!/bin/sh
+# Claude Fleet: keeps this Mac going with its lid closed while sessions work, and puts the setting back when they have
+# finished, when Fleet has gone, or when the battery is down to 15%. It may switch that one setting and nothing else.
+page=$1; mark=$2
+echo $$ > "$mark.new.$$" && { old=$(cat "$mark" 2>/dev/null); mv -f "$mark.new.$$" "$mark"; }
+is_mine() { [ "$(cat "$mark" 2>/dev/null)" = $$ ]; }
+hold_lid() { sudo -k -n /usr/bin/pmset -a disablesleep "$1" > /dev/null 2>&1; }
+rest() { # as it was; and with the lid closed it goes to sleep now, as it would have when the lid was closed
+  hold_lid 0 || { sleep 1; hold_lid 0; }
+  sleep 3
+  lid=$(ioreg -r -k AppleClamshellState -d 4 2>/dev/null)
+  if echo "$lid" | grep -q '"AppleClamshellState" = Yes' && ! echo "$lid" | grep -q '"AppleClamshellCausesSleep" = No'; then pmset sleepnow > /dev/null 2>&1; fi
+}
+leave() {
+  trap '' TERM INT HUP
+  [ -n "$awake" ] && kill "$awake" 2>/dev/null
+  # one that took over has the setting now
+  if is_mine; then rm -f "$mark"; [ $isLow = 1 ] || rest; fi
+  exit 0
+}
+isLow=0; awake=''
+trap leave TERM INT HUP
+if ! hold_lid 1; then is_mine && rm -f "$mark"; exit 3; fi
+if [ -n "$old" ] && ps -ww -o args= -p "$old" 2>/dev/null | grep -q 'lid\\.sh'; then kill -TERM "$old" 2>/dev/null; fi
+caffeinate -i -w $$ > /dev/null 2>&1 &
+awake=$!
+gone=0
+while is_mine; do
+  if kill -0 "$page" 2>/dev/null; then gone=0; else gone=$((gone + 1)); [ $gone -gt 9 ] && break; fi
+  power=$(pmset -g batt 2>/dev/null)
+  left=$(echo "$power" | sed -n 's/.*[^0-9]\\([0-9]\\{1,3\\}\\)%.*/\\1/p' | head -n 1)
+  if echo "$power" | grep -q 'Battery Power' && [ -n "$left" ]; then
+    if [ $isLow = 0 ] && [ "$left" -le 15 ]; then isLow=1; rest; fi
+  elif [ $isLow = 1 ]; then isLow=0; hold_lid 1
+  fi
+  sleep 10 &
+  wait $!
+done
+leave
+`
+  const LID_RULE = '/etc/sudoers.d/claude-fleet-lid'
+  const LID_ALLOW = `set -e
+new=$(mktemp /etc/sudoers.d/.claude-fleet.XXXXXX)
+echo '#UID ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0' > "$new"
+chown 0:0 "$new"
+chmod 440 "$new"
+/usr/sbin/visudo -cf "$new" > /dev/null || { rm -f "$new"; exit 1; }
+mv -f "$new" ${LID_RULE}`
+  const asAdmin = async (command, prompt) => {
+    let code = null
+    const out = await run('osascript', ['-e', 'on run argv', '-e', 'do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges', '-e', 'end run', command, prompt], { ms: 300000, withErr: true, onExit: c => { code = c } })
+    if (code === 0) return { ok: true, text: '' }
+    return { ok: false, text: /-128|cancel/i.test(out ?? '') ? 'Not changed: you closed the password window.' : `Not changed: ${oneLine((out ?? '').replace(/^.*execution error: /, ''), 160) || 'your Mac did not allow it'}.` }
+  }
+  const lid = {
+    isAvailable: platform === 'darwin',
+    script: LID_SCRIPT,
+    allowWords: uid => LID_ALLOW.replace('UID', uid),
+    isAllowed: async () => {
+      if (platform !== 'darwin') return false
+      let code = null
+      await run('sudo', ['-k', '-n', '-l', '/usr/bin/pmset', '-a', 'disablesleep', '0'], { ms: 8000, onExit: c => { code = c } })
+      return code === 0
+    },
+    allow: async () => {
+      if (await lid.isAllowed()) return { ok: true, text: '' }
+      const uid = ((await run('id', ['-u'])) ?? '').trim()
+      if (!/^\d+$/.test(uid)) return { ok: false, text: 'Not changed: your account could not be read.' }
+      const done = await asAdmin(lid.allowWords(uid), 'Claude Fleet wants to keep this Mac going with its lid closed while sessions work. This lets it switch that one sleep setting, and nothing else.')
+      if (done.ok && !(await lid.isAllowed())) return { ok: false, text: 'Your Mac took the password but still does not let Fleet switch the setting, so this stays off.' }
+      return done
+    },
+    forbid: () => asAdmin(`/usr/bin/pmset -a disablesleep 0; rm -f ${LID_RULE}`, 'Claude Fleet takes back its permission to keep this Mac going with its lid closed.'),
+    // one that ended without putting the setting back, as after a crash or a restart of the Mac
+    tidy: async () => {
+      if (platform !== 'darwin') return
+      const pid = (await readText('lid.pid')).trim()
+      if (pid === '' || /lid\.sh/.test((await run('ps', ['-o', 'args=', '-p', pid])) ?? '')) return
+      await run('sudo', ['-k', '-n', '/usr/bin/pmset', '-a', 'disablesleep', '0'], { ms: 8000 })
+      await run('rm', ['-f', lidMark])
+    },
+  }
   const keepAwake = {
     isAvailable: platform === 'darwin' || platform === 'linux',
+    lid,
     how: () => awake?.how ?? '',
     isRefused: () => isRefused,
     set: async how => {
@@ -2987,14 +3486,19 @@ exit 0
       if (!/^\d+$/.test(pagePid)) return
       // one left over from before the page was reloaded goes first
       if (platform === 'darwin') await run('pkill', ['-f', `^caffeinate -d?i -w ${pagePid}$`])
-      const proc = platform === 'darwin'
-        ? desktop.childProcess.spawn('caffeinate', [how === 'screen' ? '-di' : '-i', '-w', pagePid])
+      if (how === 'lid') {
+        await desktop.fs.mkdir(fleetDir, { recursive: true })
+        await desktop.fs.writeFile(lidPath, LID_SCRIPT, 'utf8')
+      }
+      const proc = how === 'lid' ? desktop.childProcess.spawn('sh', [lidPath, pagePid, lidMark])
+        : platform === 'darwin' ? desktop.childProcess.spawn('caffeinate', [how === 'screen' ? '-di' : '-i', '-w', pagePid])
         : desktop.childProcess.spawn('systemd-inhibit', ['--what=idle', '--who=Claude Fleet', '--why=Sessions are working', 'sh', '-c', `while kill -0 ${pagePid} 2>/dev/null; do sleep 20; done`])
       const startedAt = Date.now()
       const forget = () => {
         if (awake?.proc !== proc) return
         awake = null
-        if (Date.now() - startedAt < 3000) isRefused = true
+        // without its permission the lid cannot be helped, but the rest still can
+        if (Date.now() - startedAt < 3000) { if (how === 'lid') keepAwake.isLidRefused = true; else isRefused = true }
       }
       proc.on('error', forget)
       proc.on('exit', forget)
@@ -3384,6 +3888,14 @@ done
       if (got.type === 'control_cancel_request') { openAsks.delete(got.request_id); return }
       if (stream.isCatchingUp && got.type === 'control_request') { openAsks.set(got.request_id, line); return }
       noteWork(got)
+      // Retrying with no answer from the server at all: the connection is gone. When Claude Code gives up on it, after
+      // some three minutes, the page is told, so the session can carry on once the connection is back.
+      if (got.type === 'system' && got.subtype === 'api_retry') stream.isNetLost = got.error_status === null
+      else if (got.type === 'stream_event' || (got.type === 'assistant' && got.message?.model !== '<synthetic>')) stream.isNetLost = false
+      if (got.type === 'result') {
+        if (got.is_error && stream.isNetLost && !stream.isStopping && !stream.isCatchingUp) state.onLostNet?.(stream.id)
+        stream.isNetLost = false
+      }
       const mine = stream.waiters[0]
       // anything Claude Code says shows it is still at work: the wait for silence after another turn starts over
       if (mine?.timer && !mine.isSettling) { clearTimeout(mine.timer); mine.timer = 0 }
@@ -3470,7 +3982,9 @@ done
     }
     try {
       const args = ['-p', ...(resumeId ? ['--resume', resumeId] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...modeArgs({ permission, pick }), ...engineArgs(pick)]
-      const env = { FLEET_TURN: '1', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) }
+      // Run this way, Claude Code ends a background command after half an hour, or after two hours when Claude asks for
+      // longer. A project's gates can need more: Claude may ask for up to twelve.
+      const env = { FLEET_TURN: '1', BASH_MAX_TIMEOUT_MS: '43200000', ...(via?.config ? { CLAUDE_CONFIG_DIR: via.config } : {}) }
       child = back ? back.child : await spawnKept(bin, args, { cwd, env }, { kind, id: resumeId, task }) ?? desktop.childProcess.spawn(bin, args, { cwd, env })
       stream.isKept = child.isKept === true
       Promise.resolve(child.pid).then(pid => { if (pid) { stream.pid = pid; ownPids.add(pid) } }, () => {})
@@ -4419,8 +4933,10 @@ done
     // the message that opened it is written a moment later
     for (let i = 0; isOpening && i < 40 && !turnStreams.get(s.id)?.waiters.some(w => w.isWritten); i += 1) await new Promise(done => setTimeout(done, 50))
     const stream = isOwned(s.id) ? owned.get(s.id).stream : turnStreams.get(s.id)
+    const hasGate = (s.background ?? []).some(t => t.isGate)
+    if (hasGate && !stream && s.tone !== 'working') return { ok: false, canStopWork: true, text: 'only its gate is running.' }
     if (stream) {
-      if (!stream.stop()) return stream.tasks.size > 0 ? { ok: false, canStopWork: true, text: 'only background work is running there.' } : { ok: false, text: 'nothing is running there now.' }
+      if (!stream.stop()) return stream.tasks.size > 0 || hasGate ? { ok: false, canStopWork: true, text: 'only background work is running there.' } : { ok: false, text: 'nothing is running there now.' }
       // a turn that does not answer the request is ended the hard way
       if (!isOwned(s.id)) setTimeout(() => { if (turnStreams.get(s.id) === stream && stream.isStopping) { for (const done of stream.waiters.splice(0)) { clearTimeout(done.timer); done({ ok: true, text: 'Stopped.' }) } stream.close(true) } }, 4000)
       return { ok: true, text: 'Stopping.' }
@@ -4450,7 +4966,10 @@ done
   // Stops the work a session held open here has running in the background, such as its gates. The session stays.
   const stopWork = async s => {
     const stream = streamOf(s.id)
-    if (!stream || stream.tasks.size === 0) return { ok: true, text: 'It had already ended.' }
+    // a gate runs on its own: stopping what watches it would leave it going
+    const stopped = await gates.stopFor(s)
+    if (stopped > 0) await new Promise(done => setTimeout(done, 1500))
+    if (!stream || stream.tasks.size === 0) return { ok: true, text: stopped > 0 ? 'Stopped its gate. Steps that passed are kept for the next run on the same code.' : 'It had already ended.' }
     if (await stream.stopTasks()) return { ok: true, text: 'Stopped. Its conversation is kept.' }
     // an older Claude Code cannot stop one alone: closing it stops them all
     stream.close(true)
@@ -4733,6 +5252,7 @@ done
       if (isBetter) one.set(s.id, had ? { ...s, startedAt: Math.min(s.startedAt, had.startedAt), name: had.name.length <= s.name.length ? had.name : s.name } : s)
     }
     remember([...one.values()])
+    await gates.showOn([...one.values()]).catch(() => {})
     return [...one.values()].sort((x, y) => x.startedAt - y.startedAt || (x.id < y.id ? -1 : 1))
   }
 
@@ -4999,7 +5519,7 @@ done
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, takeBack, beatLive, stop, stopWork, cutIn, atWork, held, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake,
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, takeBack, beatLive, stop, stopWork, cutIn, atWork, held, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake, gates, isOnline,
     models: { ask: models, ofFolder: folderModel, forget: () => modelLists.clear() },
     claude: { now: claudeNow, update: updateClaude, inTerminal: updateInTerminal },
     accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount } } }
@@ -6796,6 +7316,7 @@ const workInHand = s => workOf(s).find(w => w.rank < 2) ?? null
 // The strip in the conversation view. It is rebuilt only when what runs changes, so the dot keeps its beat; the
 // times are filled in on every look.
 let runKey = ''
+const isGateCut = t => /fleet\/gate\.sh/.test(t.command ?? '')
 const cutName = t => t.what || oneLine(t.command, 90) || 'a command'
 const drawCut = (s, cut) => {
   const box = $('m-bg')
@@ -6820,10 +7341,11 @@ const drawCut = (s, cut) => {
     const now = state.sessions.find(x => x.id === s.id)
     if (!now || !canTake(now)) { state.note = `${s.project} cannot take a message right now.`; render(); return }
     go.disabled = true
+    if (cut.every(isGateCut)) { deliver(now, 'Your Claude Code was closed while you were watching a gate. The gate goes on without you and keeps every step that passed. Run exactly the same gate command again: it gives the result, or carries on from the step it was at. Then go on as you planned.', false); return }
     deliver(now, `${cut.length === 1 ? `"${cutName(cut[0])}"` : `These: ${cut.map(t => `"${cutName(t)}"`).join(', ')}`} ${cut.length === 1 ? 'was' : 'were'} still running in the background when your Claude Code was closed, so ${cut.length === 1 ? 'it was' : 'they were'} stopped before the end. Check how far ${cut.length === 1 ? 'it' : 'each'} got and what was left behind, run what is left again, and then carry on as you planned.`, false)
   })
   const foot = el('div', 'run-foot')
-  foot.append(el('span', '', 'Its Claude Code was closed while this was running, so it did not finish and Claude has not heard.'), go)
+  foot.append(el('span', '', cut.every(isGateCut) ? 'Its Claude Code was closed while it watched this gate. The steps that passed are kept: Carry on picks up the result, or the step it was at.' : 'Its Claude Code was closed while this was running, so it did not finish and Claude has not heard.'), go)
   box.replaceChildren(head, list, foot)
 }
 const drawRunning = (work, s) => {
@@ -7821,7 +8343,7 @@ const renderNow = () => {
   $('open-attach').hidden = !(isUnreachable && target.isBackground && !target.tty) || extra.length > 0 || !/Mac/i.test(navigator.platform)
   $('send').disabled = !target || state.mode === 'gate' || (extra.length === 0 && state.mode === 'live' && !isShell && ((route === 'turn' && (isBlocked || (isBusy && !canQueue(target) && !runsHere(target)))) || isUnreachable))
   $('send-now').hidden = !(target && extra.length === 0 && !isShell && target.tone === 'working' && cutsIn(target))
-  $('stop').hidden = !(target && state.mode === 'live' && (target.tone === 'working' || (target.tone === 'shell' && (target.owned || runsHere(target)))))
+  $('stop').hidden = !(target && state.mode === 'live' && (target.tone === 'working' || (target.background ?? []).some(t => t.isGate) || (target.tone === 'shell' && (target.owned || runsHere(target)))))
   $('bar-note').textContent = isShell && target
     ? extra.length > 0 ? 'A shell command runs in one session at a time. Click one card first.' : `Shell mode: this runs on this computer in ${target.cwd || 'your home folder'}, as you. It is not sent to Claude; ${target.project} is told what it printed with your next message.`
     : isBlocked && extra.length === 0 ? `${target.project} cannot be written to from here: ${target.blocked}. Start a new session for this work instead.`
@@ -8317,6 +8839,9 @@ const prepareSlack = async () => {
   $('pause-ready').closest('label').hidden = !state.ops?.pause?.isAvailable
   $('awake-row').hidden = !state.ops?.keepAwake?.isAvailable
   $('awake-hint').hidden = !state.ops?.keepAwake?.isAvailable
+  drawLid()
+  $('gates-on').closest('label').hidden = !state.ops?.gates?.isAvailable
+  state.ops?.gates?.isOn().then(isOn => { $('gates-on').checked = isOn })
   state.ops?.pause?.isReady().then(isOn => { $('pause-ready').checked = isOn })
   drawTheme()
   drawColors()
@@ -8430,9 +8955,40 @@ $('demo-pick').addEventListener('click', e => {
 $('awake-pick').addEventListener('click', e => {
   const btn = e.target.closest('button')
   if (!btn) return
-  writePref('fleet-awake', btn.dataset.awakePick)
-  keepAwakeFor(state.liveSessions ?? state.sessions)
-  drawTheme()
+  const how = btn.dataset.awakePick
+  const choose = () => {
+    writePref('fleet-awake', how)
+    keepAwakeFor(state.liveSessions ?? state.sessions)
+    drawTheme()
+    drawLid()
+  }
+  $('awake-out').textContent = ''
+  if (how !== 'lid') { choose(); return }
+  // the lid needs the Mac's own permission first, asked in the Mac's own window
+  $('awake-out').textContent = 'Asking your Mac.'
+  state.ops.keepAwake.lid.allow().catch(error => ({ ok: false, text: String(error?.message ?? error) })).then(done => {
+    $('awake-out').textContent = done.ok ? 'On. While a session works, closing the lid no longer stops it.' : done.text
+    if (!done.ok) return
+    state.ops.keepAwake.isLidRefused = false
+    choose()
+  })
+})
+const drawLid = () => {
+  const lid = state.ops?.keepAwake?.lid
+  $('awake-lid').hidden = $('lid-hint').hidden = !lid?.isAvailable
+  if (!lid?.isAvailable) return
+  lid.isAllowed().then(isAllowed => { $('lid-forget-row').hidden = !isAllowed || readPref('fleet-awake') === 'lid' })
+}
+$('lid-forget').addEventListener('click', async () => {
+  const done = await state.ops.keepAwake.lid.forbid()
+  $('awake-out').textContent = done.ok ? 'Taken back. Closing the lid puts this Mac to sleep.' : done.text
+  drawLid()
+})
+$('gates-on').addEventListener('change', async () => {
+  const box = $('gates-on')
+  const done = await state.ops.gates.set(box.checked).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  if (!done.ok) box.checked = !box.checked
+  $('gates-out').textContent = done.text
 })
 $('motion-pick').addEventListener('click', e => {
   const btn = e.target.closest('button')
@@ -8820,6 +9376,8 @@ const stillSaid = { id: '', work: '' }
 const tellEnded = () => {
   if (stillSaid.id === '' || (state.ops?.atWork?.() ?? []).some(x => x.id === stillSaid.id)) return
   const s = state.sessions.find(x => x.id === stillSaid.id)
+  // a gate goes on without the Claude Code that watched it: Claude has not heard of it then
+  if ((s?.background ?? []).some(t => t.isGate)) return
   if (/Still running in the background: /.test(state.note)) state.note = s && (s.cut ?? []).length === 0 ? `${s.project}: ${stillSaid.work} has ended, and Claude was told.` : ''
   stillSaid.id = ''
 }
@@ -10769,6 +11327,9 @@ const startLive = async desktop => {
   state.ops = ops
   await takeBackSessions()
   setInterval(() => ops.beatLive(), 60000)
+  setInterval(() => carryOnline().catch(() => {}), 15000)
+  ops.gates.refresh().catch(() => {})
+  ops.keepAwake.lid.tidy().catch(() => {})
   readModels(null)
   setTimeout(checkClaude, 12000)
   // which modes this Claude Code has; until its answer comes, every one is offered
@@ -10985,8 +11546,36 @@ const keepAwakeFor = sessions => {
   const ops = state.ops?.keepAwake
   if (!ops?.isAvailable) return
   const how = readPref('fleet-awake') ?? ''
-  const isWorking = sessions.some(s => (s.tone === 'working' || s.tone === 'shell') && !(state.pause.isOn && state.pause.held.has(s.id)))
-  ops.set(isWorking && /^(system|screen)$/.test(how) ? how : '').catch(() => {})
+  const isWorking = sessions.some(s => (s.tone === 'working' || s.tone === 'shell') && !(state.pause.isOn && state.pause.held.has(s.id))) || (state.ops.gates?.live ?? []).length > 0
+  if (isWorking) keepAwakeFor.at = Date.now()
+  // With the lid closed the Mac sleeps the moment it is let go, so it is held a little longer: between a gate and what
+  // Claude does next there is a moment when nothing works.
+  if (how === 'lid' && !ops.isLidRefused) { ops.set(isWorking || Date.now() - keepAwakeFor.at < 150000 ? 'lid' : '').catch(() => {}); return }
+  ops.set(isWorking && /^(system|screen|lid)$/.test(how) ? (how === 'lid' ? 'system' : how) : '').catch(() => {})
+}
+keepAwakeFor.at = 0
+// Sessions running in Fleet whose Claude Code gave up because the connection was gone: once it is back they are told to
+// carry on. Six times an hour at most, for a connection that keeps coming and going.
+const lostNet = new Map()
+const toldNet = new Map()
+let isLookingNet = false
+state.onLostNet = id => { if (id) lostNet.set(id, Date.now()) }
+const carryOnline = async () => {
+  if (lostNet.size === 0 || isLookingNet || state.isDemo) return
+  isLookingNet = true
+  try {
+    if (!(await state.ops.gates.isOn()) || !(await state.ops.isOnline())) return
+    for (const [id, at] of [...lostNet]) {
+      const s = (state.liveSessions ?? state.sessions).find(x => x.id === id)
+      const told = (toldNet.get(id) ?? []).filter(t => Date.now() - t < 3600000)
+      if (!s || told.length >= 6 || Date.now() - at > 43200000) { lostNet.delete(id); continue }
+      if (s.tone === 'working' || !canTake(s)) continue
+      lostNet.delete(id)
+      toldNet.set(id, [...told, Date.now()])
+      deliver(s, 'The internet connection was lost while you were working, and it is back now. Carry on from where you stopped. If you were watching a gate, run its same command again first: it goes on by itself and keeps the steps that passed.', false)
+      state.note = `The connection is back, so ${s.project} was told to carry on.`
+    }
+  } finally { isLookingNet = false }
 }
 const startDemo = () => {
   state.isDemo = true

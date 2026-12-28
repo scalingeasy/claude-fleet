@@ -896,6 +896,42 @@ const live = async () => {
     await until(() => { try { process.kill(slowLog('message').at(-1).pid, 0); return null } catch { return 'ok' } }, 25000)
     await page.keyboard.press('Escape')
     await sleep(700)
+    // Long gates carry on: the switch puts the runner and its rule in place; a gate shows on the session that started it,
+    // by step, whoever watches it; Stop ends the gate itself; and a session whose connection was lost is told to go on.
+    await page.click('[data-tool="slack"]')
+    await sleep(600)
+    await page.click('#gates-on')
+    const rulePath = path.join(home, '.claude', 'rules', 'claude-fleet-gates.md')
+    const gateSh = path.join(home, '.claude', 'fleet', 'gate.sh')
+    const gatesReady = await until(async () => (fs.existsSync(rulePath) && fs.existsSync(gateSh) && /^On/.test(await text('#gates-out')) ? 'ok' : null), 8000)
+    check('live: Long gates carry on puts its rule and its script in place', Boolean(gatesReady) && fs.readFileSync(rulePath, 'utf8').includes('bash ~/.claude/fleet/gate.sh'), await text('#gates-out'))
+    check('live: the lid choice is there on a Mac only', (await page.locator('#awake-lid').isVisible()) === (process.platform === 'darwin'))
+    await page.keyboard.press('Escape')
+    await sleep(600)
+    const stepsFile = path.join(home, 'slow-steps.txt')
+    fs.writeFileSync(stepsFile, '# Lint\necho fine\n# Unit tests\nsleep 200\n')
+    const watcher = spawn('bash', [gateSh, stepsFile], { cwd: slowDir, env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: ID.slow }, stdio: 'ignore' })
+    const gateShown = await until(async () => ((await slowText()).includes('Gate: step 2 of 2, Unit tests') ? 'ok' : null), 25000)
+    watcher.kill('SIGKILL')
+    await sleep(7000)
+    const gateRuns = () => spawnSync('pgrep', ['-f', 'gate.sh --run'], { encoding: 'utf8' }).stdout.trim() !== ''
+    check('live: a gate shows on its card by step, and runs on when what watched it is closed', Boolean(gateShown) && gateRuns() && (await slowText()).includes('Gate: step 2 of 2'), await slowText())
+    await openTalk(slowCard)
+    await until(async () => ((await page.locator('#stop').isVisible()) ? 'ok' : null), 8000)
+    await page.click('#stop')
+    await until(async () => (/Click Stop again/.test(await text('#bar-note')) ? 'ok' : null), 5000)
+    await page.click('#stop')
+    const gateStopped = await until(async () => (!gateRuns() && !(await slowText()).includes('Gate:') ? 'ok' : null), 20000)
+    check('live: Stop, twice, stops the gate itself', Boolean(gateStopped), `${await text('#bar-note')} | ${await slowText()}`)
+    if (spawnSync('curl', ['-sS', '-m', '8', '-o', '/dev/null', 'https://api.anthropic.com/']).status === 0) {
+      await ready()
+      await send('LOSE-NET please')
+      const wentOn = await until(() => slowLog('message').find(r => String(r.text).startsWith('The internet connection was lost')) ?? null, 45000)
+      check('live: a session whose connection was lost is told to carry on once it is back', Boolean(wentOn), JSON.stringify(slowLog('message').slice(-2).map(r => r.text)))
+      await sleep(4000)
+    } else console.log('SKIP  no way to Claude from this machine, so the lost connection is not tried')
+    await page.keyboard.press('Escape')
+    await sleep(700)
     // a message written while Claude is in the middle of a step: it waits at the end, saying so, and once Claude has read
     // it it stands where Claude read it, with the answer below it
     await pick('Label the integrations')
@@ -1728,8 +1764,111 @@ const outlives = async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+// The gate runner by itself, on this system's own shell and tools: what watches it is killed, the runner is killed, the
+// computer sleeps (every process of the gate is held still for half a minute), and the connection goes.
+const gatesGoOn = async () => {
+  const page = fs.readFileSync(path.join(appDir, 'index.html'), 'utf8')
+  const script = name => new Function(`return ${new RegExp(`const ${name} = (\`[\\s\\S]*?\\n\`)`).exec(page)[1]}`)()
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-gate-')))
+  const gateSh = path.join(dir, 'fleet', 'gate.sh')
+  const bin = path.join(dir, 'bin')
+  fs.mkdirSync(path.dirname(gateSh)); fs.mkdirSync(bin)
+  fs.writeFileSync(gateSh, script('GATE_SCRIPT'))
+  // the ways out of this computer, which a file turns off
+  const off = path.join(dir, 'offline')
+  for (const [name, does] of [['curl', `[ ! -e '${off}' ]`], ['route', `[ -e '${off}' ] || echo 'interface: en0'`], ['ip', `[ -e '${off}' ] || echo 'default via 10.0.0.1'`]]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 })
+  const place = (name, steps) => {
+    const cwd = path.join(dir, name)
+    fs.mkdirSync(cwd)
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'a\n')
+    spawnSync('sh', ['-c', 'git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -qm a'], { cwd })
+    const file = path.join(dir, `${name}.txt`)
+    fs.writeFileSync(file, steps)
+    const go = (...args) => {
+      const child = spawn('bash', [gateSh, ...args, file], { cwd, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CODE_SESSION_ID: name } })
+      const run = { child, out: '', code: null }
+      child.stdout.on('data', d => { run.out += d }); child.stderr.on('data', d => { run.out += d })
+      run.ends = new Promise(done => child.on('close', code => { run.code = code; done(run) }))
+      return run
+    }
+    const own = () => { for (const n of fs.existsSync(path.join(dir, 'fleet', 'gates')) ? fs.readdirSync(path.join(dir, 'fleet', 'gates')) : []) { const d = path.join(dir, 'fleet', 'gates', n); try { if (fs.readFileSync(path.join(d, 'file'), 'utf8') === file) return f => { try { return fs.readFileSync(path.join(d, f), 'utf8').trim() } catch { return '' } } } catch { /* not a gate */ } } return () => '' }
+    return { cwd, go, read: f => own()(f) }
+  }
+  const trace = path.join(dir, 'trace')
+  const traced = () => { try { return fs.readFileSync(trace, 'utf8').trim().split('\n').join(' ') } catch { return '' } }
+  const inTime = (run, ms) => Promise.race([run.ends, sleep(ms).then(() => run)])
+  const atStep = (at, n) => until(() => (at.read('state').includes(`\nstep=${n}\n`) && at.read('child') !== '' ? 'ok' : null), 15000)
+  const first = async () => {
+    const at = place('first', `each: X=5\nalways: echo setup >> '${trace}'\n# Lint\necho lint$X >> '${trace}'\n# Tests\nsleep 4; echo tests >> '${trace}'\n# Build\nsleep 1; echo build >> '${trace}'\n`)
+    const one = at.go(); await atStep(at, 3); one.child.kill('SIGKILL')
+    const two = await inTime(at.go(), 40000)
+    check('gate: runs on when what watches it is killed, and the same command picks it up', two.code === 0 && two.out.includes('already running') && /GATE PASSED: all 4 steps/.test(two.out) && traced() === 'setup lint5 tests build', JSON.stringify({ code: two.code, trace: traced(), out: two.out.slice(-500) }))
+    fs.appendFileSync(path.join(at.cwd, 'a.txt'), 'b\n'); fs.rmSync(trace, { force: true })
+    const three = at.go(); await atStep(at, 3)
+    const step = Number(at.read('child')); process.kill(Number(at.read('pid')), 'SIGKILL'); try { process.kill(-step, 'SIGKILL') } catch { /* gone */ }
+    await inTime(three, 15000)
+    const four = await inTime(at.go(), 40000)
+    check('gate: cut off in the middle, it carries on from that step', three.code === 75 && three.out.includes('The code changed since the last run (a.txt)') && four.code === 0 && four.out.includes('Carrying on: it was cut short at step 3 of 4') && traced() === 'setup lint5 setup tests build', JSON.stringify({ codes: [three.code, four.code], trace: traced(), out: four.out.slice(-600) }))
+    const five = await inTime(at.go(), 20000)
+    check('gate: on the same code, what passed is not run again', five.code === 0 && /3 of them kept/.test(five.out), five.out.slice(-300))
+  }
+  const asleep = async () => {
+    const slow = path.join(dir, 'slow.sh')
+    fs.writeFileSync(slow, 'last=$(date +%s); for i in 1 2 3 4 5 6; do sleep 1; n=$(date +%s); [ $((n - last)) -gt 20 ] && { echo "Test timeout"; exit 1; }; last=$n; done; echo fine\n')
+    const at = place('asleep', `# Slow tests\nbash '${slow}'\necho two\n`)
+    const run = at.go(); await atStep(at, 1); await sleep(2000)
+    const all = [Number(at.read('pid')), -Number(at.read('child'))]
+    for (const pid of all) process.kill(pid, 'SIGSTOP')
+    await sleep(34000)
+    for (const pid of all) process.kill(pid, 'SIGCONT')
+    await inTime(run, 40000)
+    check('gate: a step that failed because the computer slept runs again by itself', run.code === 0 && /The computer was asleep for/.test(run.out) && /Running this step again: Slow tests/.test(run.out), JSON.stringify({ code: run.code, out: run.out.slice(-700) }))
+  }
+  const offline = async () => {
+    const check1 = path.join(dir, 'net.sh')
+    fs.writeFileSync(check1, `sleep 3; [ -e '${off}' ] && { echo "Error: getaddrinfo ENOTFOUND db.example.com"; exit 1; }; echo ok\n`)
+    const at = place('database', `# Database checks\nbash '${check1}'\necho two\n`)
+    const run = at.go(); await atStep(at, 1); fs.writeFileSync(off, '')
+    const waits = await until(() => (at.read('state').includes('note=waiting for the internet') ? 'ok' : null), 20000)
+    fs.rmSync(off)
+    await inTime(run, 40000)
+    check('gate: with no internet it waits for it, then runs that step again', Boolean(waits) && run.code === 0 && /Running this step again: Database checks/.test(run.out), JSON.stringify({ waits, code: run.code, out: run.out.slice(-700) }))
+    const bad = place('failing', '# One\necho fine\n# Two\necho "expected 3, got 4"; exit 3\n# Three\necho three\n')
+    const failed = await inTime(bad.go(), 20000)
+    check('gate: a step that really fails ends it, with its last lines', failed.code === 1 && /GATE FAILED: 1 of 3 steps failed, 1 not run/.test(failed.out) && failed.out.includes('expected 3, got 4'), JSON.stringify({ code: failed.code, out: failed.out.slice(-500) }))
+  }
+  // sleep first and by itself: the others would see a connection that comes and goes
+  await Promise.all([first(), asleep()])
+  await offline()
+  // The Mac's lid: the words the app hands to the Mac's own password window, and the keeper that switches the setting.
+  // Only on a build machine, which is thrown away; the password window itself cannot be tried by a machine.
+  if (process.platform === 'darwin' && process.env.CI) {
+    const words = new Function('LID_RULE', `return ${/const LID_ALLOW = (`[\s\S]*?`)/.exec(page)[1]}`)('/etc/sudoers.d/claude-fleet-lid').replace('UID', String(process.getuid()))
+    const allowed = spawnSync('sudo', ['sh', '-c', words], { encoding: 'utf8' })
+    const parsed = spawnSync('sudo', ['visudo', '-c'], { encoding: 'utf8' })
+    check('lid: the permission is one the Mac accepts', allowed.status === 0 && parsed.status === 0 && /claude-fleet-lid/.test(`${parsed.stdout}${parsed.stderr}`) && spawnSync('sudo', ['-k', '-n', '-l', '/usr/bin/pmset', '-a', 'disablesleep', '0']).status === 0, JSON.stringify([allowed.stderr, parsed.stdout, parsed.stderr]))
+    const asks = [...page.matchAll(/'-e', '((?:on run argv|do shell script|end run)[^']*)'/g)].map(m => m[1]).slice(0, 3)
+    const compiled = spawnSync('osacompile', ['-o', path.join(dir, 'ask.scpt'), ...asks.flatMap(line => ['-e', line])], { encoding: 'utf8' })
+    check('lid: the request for the password is one the Mac understands', asks.length === 3 && /administrator/.test(asks[1]) && compiled.status === 0, `${JSON.stringify(asks)} ${compiled.stderr}`)
+    const isSet = () => /SleepDisabled\s+1/.test(spawnSync('pmset', ['-g'], { encoding: 'utf8' }).stdout)
+    fs.writeFileSync(path.join(dir, 'lid.sh'), script('LID_SCRIPT'))
+    const before = isSet()
+    const keeper = spawn('sh', [path.join(dir, 'lid.sh'), String(process.pid), path.join(dir, 'lid.pid')], { stdio: 'ignore' })
+    const on = await until(() => (isSet() ? 'ok' : null), 8000)
+    await sleep(1500)
+    const stays = keeper.exitCode === null && isSet()
+    keeper.kill('SIGTERM')
+    const over = await until(() => (keeper.exitCode !== null && !isSet() ? 'ok' : null), 15000)
+    console.log(`NOTE  lid ${JSON.stringify({ before, on, stays, over, pmset: spawnSync('pmset', ['-g'], { encoding: 'utf8' }).stdout.split('\n').filter(l => /sleep/i.test(l)).map(l => l.trim()), lid: spawnSync('sh', ['-c', 'ioreg -r -k AppleClamshellState -d 4 | grep Clamshell'], { encoding: 'utf8' }).stdout.trim() })}`)
+    check('lid: the keeper holds the setting while it runs and puts it back after', !before && Boolean(on) && stays && Boolean(over))
+    spawnSync('sudo', ['sh', '-c', '/usr/bin/pmset -a disablesleep 0; rm -f /etc/sudoers.d/claude-fleet-lid'])
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
 try {
   if (!isWin) await outlives()
+  if (!isWin) await gatesGoOn()
   await sample()
   if (!isWin) await live()
   else console.log('SKIP  the live checks: on Windows only the page itself is checked')
