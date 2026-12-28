@@ -231,6 +231,19 @@ button, textarea { font: inherit; color: inherit; }
 .brand { white-space: nowrap; }
 @media (max-width: 1500px) { #t-ready { display: none; } }
 @media (max-width: 1240px) { #t-working { display: none; } }
+/* Two tabs, two accounts: they take the place of the name, and the counts give way to them */
+.spaces { flex: none; background: color-mix(in srgb, var(--surface-on) 70%, transparent); border: 1px solid var(--line); }
+#acct-pop:has(#space-form:not([hidden])) #acct-foot { display: none; }
+.spaces .space-tab { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.space-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--work); flex: none; }
+.space-dot.need { background: var(--sun); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sun) 28%, transparent); }
+.space-tab.on .space-dot.need { background: currentColor; box-shadow: none; }
+.lead:has(#spaces:not([hidden])) .brand span { display: none; }
+@media (max-width: 1560px) { .lead:has(#spaces:not([hidden])) :is(#t-live, #t-working) { display: none; } }
+@media (max-width: 1240px) { .lead:has(#spaces:not([hidden])) .tally { display: none; } }
+.acct-of { margin: 14px 0 -4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+#space-form .hint { margin: 0; }
+#space-form label:not(.check) { font-size: 12.5px; color: var(--muted); margin-bottom: -3px; }
 .tally strong { color: var(--ink); font-weight: 600; }
 .tally .need { display: none; }
 .tally .need.on { display: inline; color: var(--sun-ink); font-weight: 600; }
@@ -1328,6 +1341,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
   <div class="lead">
   <button class="round side-toggle" id="side-toggle" type="button" aria-label="Show or hide the list of sessions" title="Show or hide the list of sessions"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2.4"></rect><path d="M6 3v10"></path></svg></button>
   <div class="brand" id="brand"><b aria-hidden="true"></b><span>Claude Fleet</span></div>
+  <div class="seg spaces" id="spaces" role="tablist" aria-label="Accounts" hidden></div>
   <div class="tally" aria-live="polite">
     <strong id="t-live">0 live</strong>
     <span id="t-working">0 working</span>
@@ -1357,6 +1371,8 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
 <section class="usage-pop glass" id="usage-pop" role="dialog" aria-label="How much of your plan is used" hidden></section>
 <section class="usage-pop acct-pop glass" id="acct-pop" role="dialog" aria-label="Claude accounts" hidden>
   <div class="u-head"><h3>Accounts</h3><button class="u-again" type="button" id="acct-again">Refresh</button></div>
+  <div class="acct-list acct-tabs" id="acct-tabs" role="group" aria-label="Tabs" hidden></div>
+  <p class="acct-of" id="acct-of" hidden></p>
   <div class="acct-list" id="acct-list" role="radiogroup" aria-label="Account that sessions use"></div>
   <p class="acct-out" id="acct-out" aria-live="polite"></p>
   <div class="acct-browser" id="acct-browser-row" hidden>
@@ -1368,10 +1384,23 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     </div>
   </div>
   <div class="acct-actions" id="acct-actions">
-    <button class="btn" type="button" id="acct-add">Add account</button>
+    <button class="btn" type="button" id="acct-two">Work and Personal tabs</button>
+    <button class="btn quiet" type="button" id="acct-add">Add account</button>
     <button class="btn quiet" type="button" id="acct-login">Sign in</button>
     <button class="btn quiet" type="button" id="acct-logout" hidden>Sign out</button>
   </div>
+  <form class="acct-form" id="space-form" autocomplete="off" hidden>
+    <h4>Two tabs, two accounts</h4>
+    <p class="hint">Both stay signed in and work at the same time. Each tab has its own sessions and its own usage.</p>
+    <label for="space-main" id="space-main-label">Name for the account in use now</label>
+    <input class="field" id="space-main" maxlength="24" value="Work" autocomplete="off" spellcheck="false">
+    <label for="space-name">Name for the other one</label>
+    <input class="field" id="space-name" maxlength="24" value="Personal" autocomplete="off" spellcheck="false">
+    <label for="space-email">Its email, filled in for you on the sign-in page (optional)</label>
+    <input class="field" id="space-email" type="email" autocomplete="off" spellcheck="false">
+    <label class="check" for="space-shared"><input type="checkbox" id="space-shared"> Use the same instructions and skills in both</label>
+    <div class="row"><button class="btn" type="submit" id="space-save">Make the tabs and sign in</button><button class="btn quiet" type="button" id="space-cancel">Cancel</button></div>
+  </form>
   <form class="acct-form" id="acct-form" autocomplete="off" hidden>
     <h4>Add an account</h4>
     <ol>
@@ -1453,6 +1482,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
     <div id="m-mode-row" hidden><dt>Mode</dt><dd id="m-mode"></dd></div>
     <div id="m-ctx-row" hidden><dt>Context</dt><dd><span id="m-ctx"></span> <button class="fresh-btn" id="m-fresh" type="button">Fresh start</button> <button class="card-fresh-run" id="m-fresh-run" type="button" hidden></button></dd></div>
     <div id="m-link-row" hidden><dt id="m-link-dt">Continues</dt><dd><button class="card-link" id="m-link" type="button"></button></dd></div>
+    <div id="m-tab-row" hidden><dt>Tab</dt><dd><span id="m-tab"></span> <button class="fresh-btn" id="m-move" type="button"></button></dd></div>
     <div><dt>Runs in</dt><dd id="m-app"></dd></div>
     <div><dt>Open for</dt><dd id="m-open"></dd></div>
   </dl>
@@ -1844,7 +1874,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.84'
+const APP_VERSION = '0.3.85'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2463,18 +2493,23 @@ const makeLive = async desktop => {
     const pid = pids.find(p => ttys.get(p)) ?? 0
     return { tty: ttys.get(pid) ?? '', pid }
   }
+  // for a command in a Terminal window: which account's folder it works in
+  const configLine = config => (config ? `export CLAUDE_CONFIG_DIR='${config.replace(/'/g, `'\\''`)}'\nunset CLAUDE_CODE_OAUTH_TOKEN\n` : '')
   const openAttach = async s => {
     if (platform !== 'darwin') return false
     const short = s.id.slice(0, 8)
     const path = `${fleetDir}${sep}attach-${short}.command`
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Claude Fleet: attaching to the background session ${short}."\nclaude attach ${short}\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\necho "Claude Fleet: attaching to the background session ${short}."\n${configLine(configFor(s.id, s.via?.config ?? ''))}claude attach ${short}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) !== null
   }
   // Turns run the plain way (an older Claude Code, or when the stream way could not start), so they count as running.
   const plainTurns = new Map()
-  const isJob = id => desktop.fs.exists(`${root}${sep}jobs${sep}${id.slice(0, 8)}`).catch(() => false)
+  const isJob = async id => {
+    for (const r of allRoots()) if (await desktop.fs.exists(`${r}${sep}jobs${sep}${id.slice(0, 8)}`).catch(() => false)) return true
+    return false
+  }
   // Started by Fleet, and no longer held by it: one from before Fleet kept its sessions through an update.
   const LOST = 'Claude Fleet, before it last reloaded'
   const whereRuns = async (pid, tty, entrypoint) => {
@@ -2854,21 +2889,29 @@ while [ $n -lt 1100 ]; do
 done
 exit 0
 `
-  const readSettings = async () => {
-    if (!(await desktop.fs.exists(settingsPath).catch(() => false))) return {}
-    const had = JSON.parse(await desktop.fs.readFile(settingsPath, 'utf8'))
+  const settingsIn = folder => `${folder}${sep}settings.json`
+  const readSettings = async (path = settingsPath) => {
+    if (!(await desktop.fs.exists(path).catch(() => false))) return {}
+    const had = JSON.parse(await desktop.fs.readFile(path, 'utf8'))
     if (!had || typeof had !== 'object' || Array.isArray(had)) throw new Error('not an object')
     return had
   }
   const isOurs = group => Array.isArray(group?.hooks) && group.hooks.some(h => typeof h?.command === 'string' && h.command.includes('ask-here.sh'))
+  // a switch that adds to Claude Code's settings does so for each account's folder; what it says is of the first
+  const inEach = async does => {
+    const first = await does(root)
+    if (first.ok) for (const x of spaceBook.list) await does(x.root).catch(() => {})
+    return first
+  }
   const askHere = {
     isOn: async () => {
       try { return ((await readSettings()).hooks?.PermissionRequest ?? []).some(isOurs) } catch { return false }
     },
-    set: async isOn => {
+    set: isOn => inEach(folder => askHere.setIn(folder, isOn)),
+    setIn: async (folder, isOn) => {
       if (isWin) return { ok: false, text: 'This is not available on Windows yet.' }
       let had
-      try { had = await readSettings() } catch { return { ok: false, text: `${settingsPath} could not be read as JSON, so it was left alone.` } }
+      try { had = await readSettings(settingsIn(folder)) } catch { return { ok: false, text: `${settingsIn(folder)} could not be read as JSON, so it was left alone.` } }
       const others = (Array.isArray(had.hooks?.PermissionRequest) ? had.hooks.PermissionRequest : []).filter(g => !isOurs(g))
       const hooks = { ...(had.hooks ?? {}) }
       if (isOn) {
@@ -2879,8 +2922,8 @@ exit 0
       else delete hooks.PermissionRequest
       const next = { ...had, hooks }
       if (Object.keys(hooks).length === 0) delete next.hooks
-      await desktop.fs.mkdir(root, { recursive: true })
-      await desktop.fs.writeFile(settingsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+      await desktop.fs.mkdir(folder, { recursive: true })
+      await desktop.fs.writeFile(settingsIn(folder), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
       return { ok: true, text: isOn ? 'On. Sessions pick this up from their next start; some need a restart.' : 'Off.' }
     },
     beat: () => desktop.fs.writeFile(`${fleetDir}${sep}app-alive`, `${Math.floor(Date.now() / 1000)}\n`, 'utf8').catch(() => {}),
@@ -2934,10 +2977,11 @@ exit 0
       if (isWin) return false
       try { return ((await readSettings()).hooks?.PreToolUse ?? []).some(isPauseHook) && (await desktop.fs.exists(pauseHookPath).catch(() => false)) } catch { return false }
     },
-    setReady: async isOn => {
+    setReady: isOn => inEach(folder => pause.setReadyIn(folder, isOn)),
+    setReadyIn: async (folder, isOn) => {
       if (isWin) return { ok: false, text: 'Pausing is not available on Windows yet.' }
       let had
-      try { had = await readSettings() } catch { return { ok: false, text: `${settingsPath} could not be read as JSON, so it was left alone.` } }
+      try { had = await readSettings(settingsIn(folder)) } catch { return { ok: false, text: `${settingsIn(folder)} could not be read as JSON, so it was left alone.` } }
       const others = (Array.isArray(had.hooks?.PreToolUse) ? had.hooks.PreToolUse : []).filter(g => !isPauseHook(g))
       const hooks = { ...(had.hooks ?? {}) }
       if (isOn) {
@@ -2951,8 +2995,8 @@ exit 0
       }
       const next = { ...had, hooks }
       if (Object.keys(hooks).length === 0) delete next.hooks
-      await desktop.fs.mkdir(root, { recursive: true })
-      await desktop.fs.writeFile(settingsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+      await desktop.fs.mkdir(folder, { recursive: true })
+      await desktop.fs.writeFile(settingsIn(folder), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
       return { ok: true, text: isOn ? 'On.' : 'Off.' }
     },
     isOn: () => (isWin ? Promise.resolve(false) : desktop.fs.exists(pausedPath).catch(() => false)),
@@ -2978,7 +3022,8 @@ exit 0
   // in the middle of it. Not on Windows yet.
   const gatesDir = `${fleetDir}${sep}gates`
   const gatePath = `${fleetDir}${sep}gate.sh`
-  const gateRulePath = `${root}${sep}rules${sep}claude-fleet-gates.md`
+  const gateRuleIn = folder => `${folder}${sep}rules${sep}claude-fleet-gates.md`
+  const gateRulePath = gateRuleIn(root)
   const GATE_SCRIPT = `#!/bin/bash
 # Claude Fleet's gate runner. It runs a list of checks one after another, apart from whoever started it, so the gate goes
 # on when the command that watches it, its Claude Code or its editor is closed. It keeps which steps passed on which
@@ -3317,7 +3362,7 @@ Whenever you run a project's gate, or any set of checks that takes more than a f
     isOn: async () => !isWin && (await desktop.fs.exists(gateRulePath).catch(() => false)),
     set: async isOn => {
       if (isWin) return { ok: false, text: 'This is not available on Windows yet.' }
-      if (!isOn) { await run('rm', ['-f', gateRulePath]); return { ok: true, text: 'Off. Sessions opened from now on run gates as they did before.' } }
+      if (!isOn) { await run('rm', ['-f', gateRulePath, ...spaceBook.list.map(x => gateRuleIn(x.root))]); return { ok: true, text: 'Off. Sessions opened from now on run gates as they did before.' } }
       await desktop.fs.mkdir(`${fleetDir}${sep}steps`, { recursive: true })
       await desktop.fs.mkdir(`${root}${sep}rules`, { recursive: true })
       await gates.refresh(true)
@@ -3327,7 +3372,8 @@ Whenever you run a project's gate, or any set of checks that takes more than a f
     // on reading the script it started with.
     refresh: async isForced => {
       if (isWin || (isForced !== true && !(await gates.isOn()))) return
-      for (const [path, text] of [[gatePath, GATE_SCRIPT], [gateRulePath, GATE_RULE]]) {
+      for (const x of spaceBook.list) await desktop.fs.mkdir(`${x.root}${sep}rules`, { recursive: true }).catch(() => {})
+      for (const [path, text] of [[gatePath, GATE_SCRIPT], [gateRulePath, GATE_RULE], ...spaceBook.list.map(x => [gateRuleIn(x.root), GATE_RULE])]) {
         if ((await desktop.fs.readFile(path, 'utf8').catch(() => '')) === text) continue
         await desktop.fs.writeFile(`${path}.new`, text, 'utf8')
         await run('mv', ['-f', `${path}.new`, path])
@@ -4136,13 +4182,13 @@ done
   // Sessions started from this app stay open on such a stream for as long as the app runs, so a message goes
   // straight into the live session and a permission request comes straight back here.
   const owned = new Map()
-  const startSession = async (folder, task, onAsk, pick = null) => {
+  const startSession = async (folder, task, onAsk, pick = null, config = '') => {
     let cwd = folder.trim()
     if (cwd === '~') cwd = home
     else if (/^~[\\/]/.test(cwd)) cwd = `${home}${sep}${cwd.slice(2)}`
     else if (!(cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(cwd))) cwd = `${home}${sep}${cwd}`
     if (!(await desktop.fs.exists(cwd).catch(() => false))) return { ok: false, text: `There is no folder at ${cwd}.` }
-    const stream = await openStream({ cwd, pick, kind: 'owned', task: oneLine(task, 80) }, (request, self) => onAsk(self.id, request))
+    const stream = await openStream({ cwd, pick, kind: 'owned', task: oneLine(task, 80), via: config ? { bin: '', config } : null }, (request, self) => onAsk(self.id, request))
     const first = stream.say(task)
     const id = await stream.whenId(30000)
     if (id === '') {
@@ -4150,7 +4196,7 @@ done
       const how = await Promise.race([first, new Promise(resolve => setTimeout(() => resolve({ text: '' }), 2000))])
       return { ok: false, text: `Could not start a session: ${how.text || 'Claude Code did not answer. Check that it is installed and signed in.'}` }
     }
-    owned.set(id, { stream, cwd, startedAt: Date.now(), task: oneLine(task, 80) })
+    owned.set(id, { stream, cwd, startedAt: Date.now(), task: oneLine(task, 80), config })
     first.finally(() => closeWhenIdle(id))
     return { ok: true, id, first, text: 'Started. It shows here in a few seconds.' }
   }
@@ -4181,6 +4227,8 @@ done
   // account now in use. One at work finishes its turn first.
   const renewOwned = () => {
     for (const id of owned.keys()) {
+      // a session of the other tab keeps its own account
+      if (owned.get(id).config) continue
       staleOwned.add(id)
       closeWhenIdle(id)
     }
@@ -4380,7 +4428,7 @@ done
       ...(has('--system-prompt <') ? ['--system-prompt', LEAN_SYSTEM] : []),
     ]
   }
-  const leanAsk = async (prompt, model = 'sonnet') => {
+  const leanAsk = async (prompt, model = 'sonnet', config = '') => {
     const bin = await claudePath()
     const args = ['-p', '--model', model, ...(await leanArgs())]
     // a folder of its own, so these short runs are never taken for one of your sessions
@@ -4400,7 +4448,7 @@ done
       }
       const timer = setTimeout(() => { try { Promise.resolve(child?.kill()).catch(() => {}) } catch { /* gone */ } end(new Error('timeout: Claude took longer than two minutes')) }, 120000)
       try {
-        child = desktop.childProcess.spawn(bin, args, { cwd: dir, env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } })
+        child = desktop.childProcess.spawn(bin, args, { cwd: dir, env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(config ? { CLAUDE_CONFIG_DIR: config } : {}) } })
       } catch (error) {
         end(new Error(`not_available: ${error?.message ?? error}`))
         return
@@ -4529,7 +4577,7 @@ done
       : { ok: true, text: 'Opened in VS Code with the task filled in. Press Enter there to start it; it then shows here.' }
   }
   // A terminal window running Claude Code on the task, in that folder.
-  const startInTerminal = async (folder, task, pick = null) => {
+  const startInTerminal = async (folder, task, pick = null, config = '') => {
     const cwd = await resolveFolder(folder)
     if (cwd === '') return { ok: false, text: `There is no folder at ${folder}.` }
     if (platform !== 'darwin') {
@@ -4540,7 +4588,7 @@ done
     const quote = text => `'${String(text).replace(/'/g, `'\\''`)}'`
     const path = `${fleetDir}${sep}start-session.command`
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\ncd ${quote(cwd)} || exit 1\nclaude ${[...modeArgs({ pick }), ...engineArgs(pick)].map(quote).join(' ')} ${quote(task)}\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\n${configLine(config)}cd ${quote(cwd)} || exit 1\nclaude ${[...modeArgs({ pick }), ...engineArgs(pick)].map(quote).join(' ')} ${quote(task)}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) === null
       ? { ok: false, text: 'Terminal did not open.' }
@@ -4571,12 +4619,12 @@ done
     return `export BROWSER=${shQuote(shim)}\n`
   }
   // signing in as an account named by its email fills the email in on the sign-in page
-  const signIn = async (pick, email = '') => {
+  const signIn = async (pick, email = '', config = '') => {
     if (platform !== 'darwin') return false
     const path = `${fleetDir}${sep}sign-in.command`
     const as = /^[^\s'"]+@[^\s'"]+$/.test(email) ? email : ''
     await desktop.fs.mkdir(fleetDir, { recursive: true })
-    await desktop.fs.writeFile(path, `#!/bin/zsh -l\n${await browserLine(pick)}echo "Signing in to Claude Code for Claude Fleet${as ? `, as ${as}` : ''}."\n${shQuote(await claudePath())} auth login${as ? ` --email ${shQuote(as)}` : ''}\n`, 'utf8')
+    await desktop.fs.writeFile(path, `#!/bin/zsh -l\n${configLine(config)}${await browserLine(pick)}echo "Signing in to Claude Code for Claude Fleet${as ? `, as ${as}` : ''}."\n${shQuote(await claudePath())} auth login${as ? ` --email ${shQuote(as)}` : ''}\n`, 'utf8')
     await run('chmod', ['+x', path])
     return (await run('open', [path])) !== null
   }
@@ -4671,14 +4719,14 @@ done
     return { ok: true, text: '' }
   }
   // Claude Code's own sign-in: what `claude auth status` says, and the account it noted in ~/.claude.json
-  const loginInfo = async () => {
-    const out = (await run(await claudePath(), ['auth', 'status'], { ms: 15000, env: { CLAUDE_CODE_OAUTH_TOKEN: '' } })) ?? ''
+  const loginInfo = async (config = '') => {
+    const out = (await run(await claudePath(), ['auth', 'status'], { ms: 15000, env: { CLAUDE_CODE_OAUTH_TOKEN: '', ...(config ? { CLAUDE_CONFIG_DIR: config } : {}) } })) ?? ''
     let said = null
     try { said = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)) } catch { /* an older Claude Code */ }
     // a code in the settings can show here in place of the sign-in; what Claude Code noted says more then
     if (said?.authMethod === 'oauth_token') said = null
     let noted = null
-    try { noted = JSON.parse(await desktop.fs.readFile(`${home}${sep}.claude.json`, 'utf8'))?.oauthAccount ?? null } catch { /* none */ }
+    try { noted = JSON.parse(await desktop.fs.readFile(`${config || home}${sep}.claude.json`, 'utf8'))?.oauthAccount ?? null } catch { /* none */ }
     const isIn = said ? said.loggedIn === true : Boolean(noted?.emailAddress)
     const isClaude = !said || said.authMethod === 'claude.ai'
     const first = (...values) => values.find(v => typeof v === 'string' && v.trim() !== '')?.trim() ?? ''
@@ -4782,10 +4830,10 @@ done
     await run('chmod', ['+x', path])
     return (await run('open', [path])) !== null
   }
-  const signOut = async () => {
-    const out = await run(await claudePath(), ['auth', 'logout'], { ms: 20000, withErr: true, env: { CLAUDE_CODE_OAUTH_TOKEN: '' } })
+  const signOut = async (config = '') => {
+    const out = await run(await claudePath(), ['auth', 'logout'], { ms: 20000, withErr: true, env: { CLAUDE_CODE_OAUTH_TOKEN: '', ...(config ? { CLAUDE_CONFIG_DIR: config } : {}) } })
     if (out === null) return { ok: false, text: 'Claude Code did not answer. Try again, or run claude auth logout in a terminal.' }
-    const after = await loginInfo()
+    const after = await loginInfo(config)
     return after.isIn ? { ok: false, text: oneLine(out, 200) || 'Claude Code is still signed in.' } : { ok: true, text: 'Signed out of Claude Code on this computer.' }
   }
 
@@ -5092,10 +5140,11 @@ done
   }
   const commandsFor = async s => {
     const cwd = s.cwd && (await desktop.fs.exists(s.cwd).catch(() => false)) ? s.cwd : home
-    const had = commandLists.get(cwd)
+    const listKey = `${cwd}|${s.via?.config ?? ''}`
+    const had = commandLists.get(listKey)
     if (had && Date.now() - had.at < 300000) return had.list
     const list = await askCommands(cwd, s.via)
-    if (list) commandLists.set(cwd, { at: Date.now(), list })
+    if (list) commandLists.set(listKey, { at: Date.now(), list })
     return list
   }
 
@@ -5136,6 +5185,90 @@ done
   const slug = folder => folder.replace(/[^A-Za-z0-9]/g, '-')
   const extraRoots = new Set()
   const allRoots = () => [root, ...extraRoots]
+  // ---- Two tabs, two accounts ----
+  // A second account has a settings folder of its own (CLAUDE_CONFIG_DIR), the way Claude Code's documentation gives for
+  // staying signed in to work and personal at once: its sign-in, sessions and settings are all kept there, so both
+  // work at the same time and neither sees the other's. ~/.claude/fleet/spaces.json holds the names of the tabs.
+  let spaceBook = { main: 'Work', list: [] }
+  const tabName = name => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24)
+  const loadSpaces = async () => {
+    try {
+      const had = JSON.parse(await readText('spaces.json'))
+      const list = (Array.isArray(had?.list) ? had.list : []).filter(x => typeof x?.id === 'string' && x.id !== '' && typeof x?.root === 'string' && x.root !== root && tabName(x.name) !== '')
+      spaceBook = { main: tabName(had?.main) || 'Work', list: list.map(({ id, name, root: at }) => ({ id, name: tabName(name), root: at })) }
+    } catch { spaceBook = { main: 'Work', list: [] } }
+  }
+  const saveSpaces = book => { spaceBook = book; return writePrivate('spaces.json', `${JSON.stringify(book, null, 2)}\n`) }
+  const spaces = {
+    now: () => ({ main: spaceBook.main, list: spaceBook.list.map(x => ({ ...x, folder: x.root.replace(home, '~') })) }),
+    add: async ({ main, name, isShared }) => {
+      const [first, second] = [tabName(main) || 'Work', tabName(name) || 'Personal']
+      if (first.toLowerCase() === second.toLowerCase()) return { ok: false, text: 'Give the two tabs different names.' }
+      if (spaceBook.list.length > 0) return { ok: false, text: 'There are two tabs already.' }
+      const at = `${home}${sep}.claude-${second.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'second'}`
+      const has = path => desktop.fs.exists(path).catch(() => false)
+      await desktop.fs.mkdir(`${at}${sep}projects`, { recursive: true })
+      if (!isWin) await run('chmod', ['700', at])
+      // It starts with what Claude may do without asking, as here. Nothing else of this account's settings goes along
+      // (hooks, plugins, keys), and a folder that was there already keeps its own.
+      if (!(await has(settingsIn(at)))) {
+        const had = await readSettings().catch(() => ({}))
+        const { additionalDirectories, ...permissions } = had.permissions && typeof had.permissions === 'object' ? had.permissions : {}
+        const next = { ...(Object.keys(permissions).length > 0 ? { permissions } : {}), ...(had.effortLevel ? { effortLevel: had.effortLevel } : {}) }
+        await desktop.fs.writeFile(settingsIn(at), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+      }
+      if (isShared && !isWin) {
+        for (const part of ['CLAUDE.md', 'rules', 'skills', 'agents', 'commands']) {
+          if (await has(`${root}${sep}${part}`) && !(await has(`${at}${sep}${part}`))) await run('ln', ['-s', `${root}${sep}${part}`, `${at}${sep}${part}`])
+        }
+      }
+      await saveSpaces({ main: first, list: [{ id: at.slice(at.lastIndexOf('.claude-') + 8), name: second, root: at }] })
+      extraRoots.add(at)
+      // Fleet's own switches that are on here are on there too
+      if (await askHere.isOn()) await askHere.setIn(at, true).catch(() => {})
+      if (await pause.isReady()) await pause.setReadyIn(at, true).catch(() => {})
+      await gates.refresh().catch(() => {})
+      return { ok: true, text: '' }
+    },
+    // the tab goes; its folder, with its chats and its sign-in, stays, and is used again by a tab of the same name
+    remove: async id => {
+      const gone = spaceBook.list.find(x => x.id === id)
+      if (!gone) return { ok: true, text: '' }
+      await saveSpaces({ ...spaceBook, list: spaceBook.list.filter(x => x.id !== id) })
+      if (!pins.includes(gone.root)) {
+        extraRoots.delete(gone.root)
+        // its chats are not looked for any more, so none turns up in the tab that is left
+        for (const known of [foundAt, remembered]) for (const [key, path] of [...known]) if (String(path).startsWith(`${gone.root}${sep}`)) known.delete(key)
+        recent.at = 0
+      }
+      return { ok: true, text: `The ${gone.name} tab is gone. Its chats and its sign-in stay in ${gone.root.replace(home, '~')}: a new tab called ${gone.name} brings them back.` }
+    },
+    // A chat goes from one account to the other by its file going to the other folder. Not while anything has it open.
+    move: async (s, config) => {
+      const from = pathOf(s.id, s.cwd ?? '')
+      const to = config || root
+      const at = from.search(/[\\/]projects[\\/][^\\/]+[\\/][^\\/]+$/)
+      if (at <= 0 || !(await desktop.fs.exists(from).catch(() => false))) return { ok: false, text: 'its saved conversation was not found' }
+      if (from.slice(0, at) === to) return { ok: true, text: '' }
+      if (streamOf(s.id) || opening.has(s.id) || (s.pid && (await alivePids([s.pid]))?.has(s.pid)) || await hasProcess(s.id, Date.now())) return { ok: false, text: 'it is still open. Close it where it runs, then move it' }
+      const place = `${to}${from.slice(at, from.lastIndexOf(sep))}`
+      const target = `${place}${sep}${s.id}.jsonl`
+      if (await desktop.fs.exists(target).catch(() => false)) return { ok: false, text: 'the other tab already has it' }
+      await desktop.fs.mkdir(place, { recursive: true })
+      if (isWin) return { ok: false, text: 'moving a chat is not available on Windows yet' }
+      await run('mv', ['-n', from, target], { ms: 20000 })
+      if (!(await desktop.fs.exists(target).catch(() => false))) return { ok: false, text: 'its file could not be moved' }
+      // what its agents wrote, and long results, sit in a folder beside it
+      const beside = from.replace(/\.jsonl$/, '')
+      if (await desktop.fs.exists(beside).catch(() => false)) await run('mv', ['-n', beside, `${place}${sep}${s.id}`], { ms: 20000 })
+      foundAt.set(s.id, target)
+      remembered.set(s.id, target)
+      peeks.delete(s.id)
+      reach.delete(s.id)
+      recent.at = 0
+      return { ok: true, text: '' }
+    },
+  }
   let pins = []
   const loadPins = async () => {
     try {
@@ -5145,6 +5278,7 @@ done
     for (const pin of pins) {
       if (await desktop.fs.exists(`${pin}${sep}projects`).catch(() => false)) extraRoots.add(pin)
     }
+    for (const x of spaceBook.list) extraRoots.add(x.root)
     return pins
   }
   const savePins = async folders => {
@@ -5155,6 +5289,7 @@ done
     recent.at = 0
     return loadPins()
   }
+  await loadSpaces()
   await loadPins()
 
   const readRegister = async () => {
@@ -5525,7 +5660,7 @@ done
   return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, takeBack, beatLive, stop, stopWork, cutIn, atWork, held, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake, gates, isOnline,
     models: { ask: models, ofFolder: folderModel, forget: () => modelLists.clear() },
     claude: { now: claudeNow, update: updateClaude, inTerminal: updateInTerminal },
-    accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount } } }
+    accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount, login: loginInfo }, spaces } }
 }
 
 // ---------- sample source: what the app looks like with five sessions open ----------
@@ -5701,6 +5836,75 @@ const shelveOld = list => {
   }
   return reviveClosed(list)
 }
+// Two tabs, two accounts. Each tab shows its own account's sessions, plan and sign-in, and what is started or written in
+// it goes to that account. The other tab's sessions work on meanwhile: they are read, answered and alerted all the same.
+const spaces = { main: 'Work', list: [], logins: new Map(), at: (() => { try { return localStorage.getItem('fleet-space') ?? '' } catch { return '' } })(), kept: new Map() }
+// '' is the account Claude Code itself is signed in to
+const spaceAt = () => spaces.list.find(x => x.id === spaces.at) ?? null
+const spaceConfig = () => spaceAt()?.root ?? ''
+const spaceOf = s => spaces.list.find(x => x.root === (s?.via?.config ?? '')) ?? null
+const configOf = s => spaceOf(s)?.root ?? ''
+const spaceName = x => x?.name ?? spaces.main
+const inSpace = list => (spaces.list.length === 0 ? list : list.filter(s => (spaceOf(s)?.id ?? '') === (spaceAt()?.id ?? '')))
+// a session by its id, in whichever tab
+const sessionOf = id => state.sessions.find(x => x.id === id) ?? (state.isDemo ? undefined : (state.liveSessions ?? []).find(x => x.id === id))
+const setSpace = id => {
+  if (id === (spaceAt()?.id ?? '')) return
+  spaces.kept.set(spaceAt()?.id ?? '', { selected: state.selected, scope: state.scope, draft: promptBox.value })
+  spaces.at = id
+  writePref('fleet-space', id)
+  const had = spaces.kept.get(id) ?? {}
+  leaveConversation()
+  if (state.tool === 'fresh') closeTool()
+  also.clear()
+  filterSeen.clear()
+  state.filter = ''
+  state.note = ''
+  state.scope = had.scope ?? ''
+  state.sessions = inSpace(withoutDismissed(state.liveSessions ?? []))
+  state.selected = had.selected ?? ''
+  // what was being written stays with its tab, so it is never sent to the other account
+  promptBox.value = had.draft ?? ''
+  promptBox.dispatchEvent(new Event('input'))
+  brief.text = ''
+  brief.at = 0
+  $('brief-text').replaceChildren()
+  if (state.tool === 'new') { $('new-out').textContent = ''; prepareNew(); drawWhere() }
+  if (state.tool === 'brief') prepareBrief()
+  acct.out = ''
+  acct.isBad = false
+  showAuth()
+  drawUsage()
+  drawAcct()
+  render()
+  state.rescan?.()
+}
+const drawSpaces = () => {
+  const box = $('spaces')
+  box.hidden = spaces.list.length === 0 || state.mode !== 'live' || Boolean(state.isDemo)
+  if (box.hidden) return
+  const all = state.liveSessions ?? state.sessions
+  const tabs = [null, ...spaces.list].map(x => {
+    const mine = all.filter(s => (spaceOf(s)?.id ?? '') === (x?.id ?? '') && s.tone !== 'unknown')
+    return { id: x?.id ?? '', name: spaceName(x), need: mine.filter(s => s.tone === 'attention').length, work: mine.filter(s => s.tone === 'working' || s.tone === 'shell').length }
+  })
+  const now = spaceAt()?.id ?? ''
+  const key = JSON.stringify([tabs, now])
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  box.replaceChildren(...tabs.map(t => {
+    const btn = el('button', `space-tab${t.id === now ? ' on' : ''}`)
+    btn.type = 'button'
+    btn.dataset.space = t.id
+    btn.setAttribute('role', 'tab')
+    btn.setAttribute('aria-selected', String(t.id === now))
+    if (t.need + t.work > 0) btn.append(el('span', `space-dot ${t.need > 0 ? 'need' : 'work'}`))
+    btn.append(el('span', '', t.name))
+    btn.title = `${t.name}: ${t.need > 0 ? `${t.need} need${t.need === 1 ? 's' : ''} you, ` : ''}${t.work} working`
+    return btn
+  }))
+}
+$('spaces').addEventListener('click', e => { const tab = e.target.closest('[data-space]'); if (tab) setSpace(tab.dataset.space) })
 // Which app the window is on: one project's name, or '' for Multi-app, which shows the cards of every app.
 const scopeNow = () => {
   if (state.scope === undefined) { try { state.scope = localStorage.getItem('fleet-scope') ?? '' } catch { state.scope = '' } }
@@ -6399,7 +6603,9 @@ const whereShort = s => {
 // there, and you press Enter there) or run from here (it does not show there until reopened).
 const editorName = s => state.ops?.editorOf?.(s).app ?? 'an editor'
 const prefs = {
-  where: () => readPref('fleet-new-where') || (state.sessions.filter(s => s.app === 'editor').length > state.sessions.filter(s => s.app === 'terminal').length ? 'editor' : 'fleet'),
+  // VS Code uses the first account's sign-in, so the other tab starts sessions in Fleet or in a terminal
+  where: () => { const at = prefs.usual(); return at === 'editor' && spaceAt() ? 'fleet' : at },
+  usual: () => readPref('fleet-new-where') || (state.sessions.filter(s => s.app === 'editor').length > state.sessions.filter(s => s.app === 'terminal').length ? 'editor' : 'fleet'),
 }
 // Which model and effort a turn run from here uses, kept per session; 'new' is for sessions started here.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -6450,8 +6656,11 @@ const readModels = (via, isAgain = false) => {
     render()
   }, () => {})
 }
+const spaceVia = () => (spaceConfig() ? { bin: '', config: spaceConfig() } : null)
 const modelsFor = (via = null) => {
   if (state.mode === 'sample' || state.mode === 'gate') return SAMPLE_MODELS
+  // none named: the account of the tab
+  via ??= spaceVia()
   const key = modelsKey(via)
   if (!modelsRead.asked.has(key)) readModels(via)
   const known = k => modelsRead.got.get(k) ?? (Array.isArray(modelsRead.kept[k]?.list) ? modelsRead.kept[k] : null)
@@ -6693,10 +6902,11 @@ const WHERE_HINT = {
 const drawWhere = () => {
   const now = prefs.where()
   for (const btn of $('new-where').children) {
+    btn.hidden = btn.dataset.where === 'editor' && spaceAt() !== null
     btn.classList.toggle('on', btn.dataset.where === now)
     btn.setAttribute('aria-checked', String(btn.dataset.where === now))
   }
-  $('new-where-hint').textContent = WHERE_HINT[now]
+  $('new-where-hint').textContent = `${WHERE_HINT[now]}${spaceAt() ? ` VS Code is signed in as ${spaces.main}, so it is not offered in this tab.` : ''}`
   drawNewEngine()
 }
 $('new-where').addEventListener('click', e => {
@@ -6710,20 +6920,24 @@ $('new-where').addEventListener('click', e => {
 // Claude Code's saved login can run out. That is known from something that has just failed for that reason,
 // and forgotten as soon as something works again; an old session that once failed this way says nothing.
 const SIGNED_OUT = /Login reached its time limit|Failed to authenticate|Please run \/login|claude auth login|Authentication error/i
-const auth = { outAt: 0, okAt: 0 }
-const noteAuth = (isOk, text = '') => {
-  if (isOk) auth.okAt = Date.now()
-  else if (SIGNED_OUT.test(text)) auth.outAt = Date.now()
+const auths = new Map()
+const authOf = (config = '') => { if (!auths.has(config)) auths.set(config, { outAt: 0, okAt: 0 }); return auths.get(config) }
+const noteAuth = (isOk, text = '', config = spaceConfig()) => {
+  if (isOk) authOf(config).okAt = Date.now()
+  else if (SIGNED_OUT.test(text)) authOf(config).outAt = Date.now()
   showAuth()
 }
 const showAuth = () => {
   if (state.mode !== 'live') return
-  const isOut = auth.outAt > auth.okAt && Date.now() - auth.outAt < 1200000
-  $('src-note').textContent = isOut ? 'Claude Code is signed out on this computer.' : `Reading ~/.claude · every ${POLL_MS / 1000}s`
+  const auth = authOf(spaceConfig())
+  const tab = spaceAt()
+  const isOut = (auth.outAt > auth.okAt && Date.now() - auth.outAt < 1200000) || (tab !== null && spaces.logins.get(tab.id)?.isIn === false)
+  $('src-note').textContent = isOut ? (tab ? `${tab.name} is not signed in.` : 'Claude Code is signed out on this computer.') : `Reading ${tab?.folder ?? '~/.claude'} · every ${POLL_MS / 1000}s`
   $('src-note').classList.toggle('alarm', isOut)
   $('signin').hidden = !isOut
 }
 $('signin').addEventListener('click', async () => {
+  if (spaceAt()) { if ($('acct-pop').hidden) $('acct-btn').click(); signInAs(''); return }
   const opened = await state.ops?.signIn(acctBrowser()).catch(() => false)
   if (!opened) {
     try { await navigator.clipboard.writeText('claude auth login') } catch { /* shown instead */ }
@@ -6747,7 +6961,7 @@ const ctxOf = (s, now = Date.now()) => {
   const age = c.at > 0 ? Math.max(0, now - c.at) : Infinity
   const picked = s.id ? pickOf(s.id).model : ''
   // each version of a model has a cache of its own, so Opus 5.6 does not read what Opus 5.5 left there
-  const pickedId = picked ? fullModel(picked, modelsFor(s.via)) : ''
+  const pickedId = picked ? fullModel(picked, modelsFor(s.via ?? {})) : ''
   const isOtherModel = Boolean(picked) && (pickedId && /^claude-/.test(c.model ?? '') ? plainId(pickedId) !== plainId(c.model)
     : familyOf(picked) !== '' && familyOf(c.model) !== '' && familyOf(picked) !== familyOf(c.model))
   const isBusy = s.tone === 'working' || s.tone === 'shell'
@@ -6820,6 +7034,7 @@ const prepareFresh = () => {
   $('fresh-out').textContent = run ? `${freshRunWords(run)}${isBusy ? '. It runs on its own: you can close this and carry on.' : ''}` : why
   const where = prefs.where()
   for (const btn of $('fresh-where').children) {
+    btn.hidden = btn.dataset.where === 'editor' && configOf(s) !== ''
     btn.classList.toggle('on', btn.dataset.where === (fresh.where ?? where))
     btn.setAttribute('aria-checked', String(btn.dataset.where === (fresh.where ?? where)))
   }
@@ -6848,7 +7063,7 @@ const waitForNote = async s => {
   while (Date.now() < ends) {
     const failed = (justSaid.get(s.id) ?? []).find(m => m.failed && String(m.text).startsWith(HANDOFF_MARK))
     if (failed) return { ok: false, why: failed.failed }
-    const now = state.sessions.find(x => x.id === s.id) ?? s
+    const now = sessionOf(s.id) ?? s
     const isBusy = now.tone === 'working' || state.sending.has(s.id)
     const read = await state.readThread(s.id, s.cwd).catch(() => null)
     const entries = read?.entries ?? []
@@ -6865,7 +7080,9 @@ const waitForNote = async s => {
   return { ok: false, why: 'it did not answer within 20 minutes' }
 }
 const freshStart = async (id, where) => {
-  const s = state.sessions.find(x => x.id === id)
+  const s = sessionOf(id)
+  // VS Code is signed in to the first account only
+  if (where === 'editor' && configOf(s)) where = 'fleet'
   const say = text => {
     if (state.tool === 'fresh' && fresh.id === id) $('fresh-out').textContent = text
     state.note = text
@@ -6930,20 +7147,20 @@ const freshStart = async (id, where) => {
       return
     }
     if (where === 'terminal') {
-      const opened = await state.ops.startInTerminal(s.cwd, message, pick)
+      const opened = await state.ops.startInTerminal(s.cwd, message, pick, configOf(s))
       if (!opened.ok) { stop(opened.text); return }
       done(`${label} started in a Terminal window from the note. It shows here in a few seconds.`)
       setTimeout(() => state.rescan?.(), 3000)
       return
     }
-    const made = await state.ops.startSession(s.cwd, message, (newId, request) => askApproval({ id: newId, project: s.project }, request), pick)
+    const made = await state.ops.startSession(s.cwd, message, (newId, request) => askApproval({ id: newId, project: s.project }, request), pick, configOf(s))
     if (!made.ok) { stop(made.text); return }
     if (pick.effort) setPick(made.id, { effort: pick.effort })
     keepLineage(made.id, { part: next.part, base: next.base, fromId: s.id })
     state.sending.add(made.id)
     if (state.selected === s.id) state.wanted = made.id
     made.first.then(sent => {
-      noteAuth(sent.ok, sent.text)
+      noteAuth(sent.ok, sent.text, configOf(s))
       state.note = sent.ok ? `${label} finished its first turn.` : `${label} stopped: ${sent.text}`
     }).finally(() => settleTurn(made.id))
     done(`${label} started from the note and is working. ${nameOf(s)} stays in the list on the left.`)
@@ -6971,10 +7188,10 @@ const SUMMARY_ASK =
 // What Fleet's own runs of Claude used (card summaries and the brief), from the answer each one gives back. They
 // save no record, so this is the only count of them; kept for two days.
 const ownSpend = (() => { try { const list = JSON.parse(localStorage.getItem('fleet-own-spend') ?? '[]'); return Array.isArray(list) ? list : [] } catch { return [] } })()
-const noteOwnSpend = (what, got) => {
+const noteOwnSpend = (what, got, config = '') => {
   const u = got?.usage
   if (!u) return
-  ownSpend.push({ at: Date.now(), what, model: String(got.model ?? ''), input: u.input_tokens ?? 0, cc: u.cache_creation_input_tokens ?? 0, read: u.cache_read_input_tokens ?? 0, out: u.output_tokens ?? 0, h1: u.cache_creation?.ephemeral_1h_input_tokens ?? 0, m5: u.cache_creation?.ephemeral_5m_input_tokens ?? 0 })
+  ownSpend.push({ at: Date.now(), what, ...(config ? { config } : {}), model: String(got.model ?? ''), input: u.input_tokens ?? 0, cc: u.cache_creation_input_tokens ?? 0, read: u.cache_read_input_tokens ?? 0, out: u.output_tokens ?? 0, h1: u.cache_creation?.ephemeral_1h_input_tokens ?? 0, m5: u.cache_creation?.ephemeral_5m_input_tokens ?? 0 })
   while (ownSpend.length > 0 && Date.now() - ownSpend[0].at > 2 * 86400000) ownSpend.shift()
   if (ownSpend.length > 3000) ownSpend.splice(0, ownSpend.length - 3000)
   try { localStorage.setItem('fleet-own-spend', JSON.stringify(ownSpend)) } catch { /* counted for this run only */ }
@@ -6983,18 +7200,18 @@ const noteOwnSpend = (what, got) => {
 const summaryModel = () => { const picked = readPref('fleet-summary-model') ?? ''; return /^[\w.[\]-]+$/.test(picked) ? picked : 'sonnet' }
 // A question for Claude from this app: the small run when this Claude Code allows it, else the plain one.
 let isLeanRefused = false
-const askClaude = async (prompt, what, plainOptions = {}) => {
+const askClaude = async (prompt, what, plainOptions = {}, config = spaceConfig()) => {
   if (state.ops?.leanAsk && !isLeanRefused) {
     try {
-      const got = await state.ops.leanAsk(prompt, summaryModel())
-      noteOwnSpend(what, got)
+      const got = await state.ops.leanAsk(prompt, summaryModel(), config)
+      noteOwnSpend(what, got, config)
       return got
     } catch (error) {
       if (!/unknown option|unknown argument|error: option|unexpected argument/i.test(String(error?.message ?? error))) throw error
       isLeanRefused = true
     }
   }
-  if (!state.ask) throw new Error('not_available: Claude Code cannot be asked from here')
+  if (!state.ask || config) throw new Error('not_available: Claude Code cannot be asked from here')
   return state.ask(prompt, { cache: false, ...plainOptions })
 }
 const summaries = new Map(Object.entries((() => { try { return JSON.parse(localStorage.getItem('fleet-summaries-v3') ?? '{}') } catch { return {} } })()))
@@ -7015,19 +7232,19 @@ const summarise = async () => {
       room -= said[i].length
     }
     if (kept.length === 0) throw new Error('nothing to read')
-    const reply = await askClaude(`${SUMMARY_ASK}\n\n<session project="${String(s.project).replace(/[<>"]/g, ' ')}">\n${kept.join('\n').replace(/<\/?session/gi, ' ')}\n</session>`, 'summary')
+    const reply = await askClaude(`${SUMMARY_ASK}\n\n<session project="${String(s.project).replace(/[<>"]/g, ' ')}">\n${kept.join('\n').replace(/<\/?session/gi, ' ')}\n</session>`, 'summary', {}, configOf(s))
     const line = name => oneLine(new RegExp(`^\\s*${name}:\\s*(.+)$`, 'mi').exec(reply.text)?.[1] ?? '', 240)
     const lines = { goal: line('Goal'), done: line('Done'), next: line('Next') }
     if (lines.goal === '' && lines.done === '') throw new Error('no summary came back')
     const name = line('Name').replace(/^["'“”]+|["'“”.]+$/g, '').slice(0, 64)
     summaries.set(s.id, { size: s.size, ...lines, name, by: /^claude-/.test(reply.model ?? '') ? reply.model : '' })
     keepAiName(s.id, name)
-    noteAuth(true)
+    noteAuth(true, '', configOf(s))
     try { localStorage.setItem('fleet-summaries-v3', JSON.stringify(Object.fromEntries([...summaries].slice(-80)))) } catch { /* not kept */ }
     render()
   } catch (error) {
     // signed out, offline or refused: stop asking for a while and show the plain summary
-    noteAuth(false, String(error?.message ?? error))
+    noteAuth(false, String(error?.message ?? error), configOf(s))
     summing.pausedUntil = Date.now() + (SIGNED_OUT.test(String(error?.message ?? error)) ? 120000 : 600000)
   } finally {
     summing.isBusy = false
@@ -7097,7 +7314,8 @@ const drawApproval = () => {
   box.hidden = !now
   if (!now) return
   const [verb, detail] = WHAT[now.tool] ?? [`wants to use ${now.tool}`, input => JSON.stringify(input, null, 2)]
-  $('approve-h').textContent = `${now.project} ${verb}`
+  const tab = spaces.list.length > 0 && sessionOf(now.id) ? ` (${spaceName(spaceOf(sessionOf(now.id)))})` : ''
+  $('approve-h').textContent = `${now.project}${tab} ${verb}`
   let text = ''
   try { text = detail(now.input) } catch { /* shown empty */ }
   $('approve-what').replaceChildren(codeBlock(text.length > 4000 ? `${text.slice(0, 4000)}\n… cut here` : text, now.tool === 'Bash' ? 'command' : now.tool))
@@ -7133,7 +7351,7 @@ const pollAsks = async () => {
   }
   for (const w of waiting) {
     if (approvals.some(a => a.ask === w.ask)) continue
-    const session = state.sessions.find(s => s.id === w.sessionId) ?? { id: w.sessionId, project: w.cwd.split(/[\\/]/).filter(Boolean).pop() || 'A session' }
+    const session = sessionOf(w.sessionId) ?? { id: w.sessionId, project: w.cwd.split(/[\\/]/).filter(Boolean).pop() || 'A session' }
     askApproval(session, { tool: w.tool, input: w.input }, w.ask).then(isAllowed => { if (isAllowed !== null) askHere.answer(w.ask, isAllowed) })
   }
   if (isChanged) { render(); drawApproval() }
@@ -7511,6 +7729,17 @@ const renderSheet = now => {
   $('m-link').disabled = $('m-link').dataset.to === ''
   $('m-app').textContent = s.isBackground ? `a background session${s.bgName ? ` named ${s.bgName}` : ''}${s.tty ? `, attached in ${termName(s.termApp)}` : ', with no window attached'}` : s.app === 'this app' ? 'Claude Fleet (started here)' : state.sending.has(s.id) && s.app !== 'terminal' ? 'Claude Fleet (this turn runs from here)' : s.app === 'editor' ? editorName(s) : s.app === 'terminal' ? `${s.termApp ? termName(s.termApp) : 'a terminal'}${s.tty ? ` (${s.tty.replace('/dev/', '')})` : ''}` : s.app === 'desktop' ? 'Claude desktop app' : s.app || 'not known'
   $('m-open').textContent = ago(now - s.startedAt)
+  // a chat can go to the other account, once nothing has it open
+  const isTabs = spaces.list.length > 0 && state.mode === 'live' && !state.isDemo
+  $('m-tab-row').hidden = !isTabs
+  if (isTabs) {
+    const to = spaceOf(s) ? null : spaces.list[0]
+    const canMove = s.app === 'not running now' && !isBusy && workOf(s).length === 0
+    $('m-tab').textContent = spaceName(spaceOf(s))
+    $('m-move').textContent = `Move to ${spaceName(to)}`
+    $('m-move').disabled = !canMove
+    $('m-move').title = canMove ? `This chat goes to the ${spaceName(to)} tab, and carries on there with that account` : 'Close it where it is open first, then move it'
+  }
   const read = threadOf(s)
   // Shell entries go where they happened: before the first message written after them.
   const merged = [...read.entries]
@@ -8100,6 +8329,7 @@ const renderNow = () => {
   const now = Date.now()
   const live = everyCard.filter(s => s.tone !== 'unknown').length
   const count = tone => everyCard.filter(s => s.tone === tone).length
+  drawSpaces()
   drawFilters(everyCard)
   const closedNeed = all.filter(s => s.tone === 'attention' && !everyCard.includes(s)).length
   $('t-live').textContent = `${live} live`
@@ -8276,10 +8506,10 @@ const renderNow = () => {
     $('panel-btn').textContent = 'Show all'
     $('panel-btn').onclick = () => setFilter(state.filter)
   } else if (isEmpty) {
-    $('panel-h').textContent = all.length > 0 ? 'Every card is closed' : 'No sessions are running'
+    $('panel-h').textContent = all.length > 0 ? 'Every card is closed' : spaceAt() ? `Nothing in ${spaceAt().name} yet` : 'No sessions are running'
     $('panel-p').textContent = all.length > 0
       ? 'Your sessions are still running. Open one again from the list on the left.'
-      : 'Start Claude Code in a project and it shows up here by itself.'
+      : spaceAt() ? `Press New session to start something with your ${spaceAt().name} account.` : 'Start Claude Code in a project and it shows up here by itself.'
     $('panel-btn').hidden = true
   }
 
@@ -8318,7 +8548,7 @@ const renderNow = () => {
   $('via').disabled = true
   $('bar-opts').hidden = !target || isShell
   if (target) {
-    fillPick($('pick-model'), $('pick-effort'), target.id, { info: modelsFor(route === 'typed' ? null : target.via), model: target.model ?? '', label: "session's model", unknown: "Session's model", unknownEffort: "Session's effort", effort: '' })
+    fillPick($('pick-model'), $('pick-effort'), target.id, { info: modelsFor(route === 'typed' ? null : target.via ?? {}), model: target.model ?? '', label: "session's model", unknown: "Session's model", unknownEffort: "Session's effort", effort: '' })
     const isFixed = state.mode === 'live' && route === 'typed'
     $('pick-model').disabled = isFixed
     $('pick-effort').disabled = isFixed || $('pick-effort').dataset.none === '1'
@@ -8452,10 +8682,11 @@ const drawNewChips = () => {
   }), ...(gone > 0 ? [back] : []))
 }
 const prepareNew = () => {
+  if (spaces.list.length > 0 && state.mode === 'live' && !state.isDemo) $('tool-h').textContent = `Start a session in ${spaceName(spaceAt())}`
   drawNewChips()
   $('new-out').textContent = ''
   // Claude Code may have been updated, or a default changed, since it was last asked
-  if (state.mode === 'live' && Date.now() - (modelsRead.asked.get('') ?? 0) > 600000) readModels(null, true)
+  if (state.mode === 'live' && Date.now() - (modelsRead.asked.get(modelsKey(spaceVia())) ?? 0) > 600000) readModels(spaceVia(), true)
   newEngine.folder = ''
   newEngine.model = ''
   drawWhere()
@@ -8491,8 +8722,9 @@ $('f-new').addEventListener('submit', async e => {
   try {
     const project = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder
     const where = prefs.where()
+    const config = spaceConfig()
     if (where !== 'fleet') {
-      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task, sendPick('new', modelsFor(), newEngine.model || modelsFor().own)))
+      const opened = await (where === 'editor' ? state.ops.startInEditor(folder, task) : state.ops.startInTerminal(folder, task, sendPick('new', modelsFor(), newEngine.model || modelsFor().own), config))
       $('new-out').textContent = opened.text
       if (opened.ok) {
         $('new-task').value = ''
@@ -8500,7 +8732,7 @@ $('f-new').addEventListener('submit', async e => {
       }
       return
     }
-    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request), sendPick('new', modelsFor(), newEngine.model || modelsFor().own))
+    const made = await state.ops.startSession(folder, task, (id, request) => askApproval({ id, project }, request), sendPick('new', modelsFor(), newEngine.model || modelsFor().own), config)
     $('new-out').textContent = made.text
     if (made.ok) {
       const { effort } = sendPick('new', modelsFor(), newEngine.model || modelsFor().own)
@@ -8509,7 +8741,7 @@ $('f-new').addEventListener('submit', async e => {
       state.sending.add(made.id)
       state.wanted = made.id
       made.first.then(sent => {
-        noteAuth(sent.ok, sent.text)
+        noteAuth(sent.ok, sent.text, config)
         state.note = sent.ok ? `${project} finished its first turn.` : `${project} stopped: ${plainWhy(sent.text).text}`
       }).finally(() => settleTurn(made.id))
       closeTool()
@@ -8520,6 +8752,21 @@ $('f-new').addEventListener('submit', async e => {
   } finally {
     $('new-go').disabled = false
   }
+})
+$('m-move').addEventListener('click', async () => {
+  const s = sessionOf(state.open)
+  if (!s || !state.ops?.spaces) return
+  const to = spaceOf(s) ? null : spaces.list[0]
+  $('m-move').disabled = true
+  const done = await state.ops.spaces.move(s, to?.root ?? '').catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  state.note = done.ok ? `${nameOf(s)} is in the ${spaceName(to)} tab now.` : `${nameOf(s)} was not moved: ${done.text}.`
+  if (done.ok) {
+    state.liveSessions = (state.liveSessions ?? []).filter(x => x.id !== s.id)
+    state.sessions = state.sessions.filter(x => x.id !== s.id)
+    leaveConversation()
+  }
+  render()
+  state.rescan?.()
 })
 $('m-fresh').addEventListener('click', () => { if (state.open) openFresh(state.open) })
 $('m-fresh-run').addEventListener('click', () => { if (state.open) openFresh(state.open) })
@@ -8543,7 +8790,7 @@ const startFresh = async (from, failed) => {
   state.note = `Starting a new session in ${from.project}…`
   render()
   try {
-    const made = await state.ops.startSession(from.cwd, failed.text, (id, request) => askApproval({ id, project: from.project }, request), pickOf(from.id))
+    const made = await state.ops.startSession(from.cwd, failed.text, (id, request) => askApproval({ id, project: from.project }, request), pickOf(from.id), configOf(from))
     if (!made.ok) {
       state.note = `Could not start a new session: ${made.text}`
       render()
@@ -8554,7 +8801,7 @@ const startFresh = async (from, failed) => {
     state.wanted = made.id
     state.note = `A new session was started in ${from.project} with that message. It does not remember the old conversation.`
     made.first.then(sent => {
-      noteAuth(sent.ok, sent.text)
+      noteAuth(sent.ok, sent.text, configOf(from))
       state.note = sent.ok ? `${from.project} finished its first turn.` : `${from.project} stopped: ${sent.text}`
     }).finally(() => settleTurn(made.id))
     sheetKey = ''
@@ -8592,7 +8839,7 @@ const buildReport = async () => {
   if (state.mode === 'live') {
     await refreshSpend(true)
     if (spend.found) {
-      const by = spendBy(spend.found, ownSpend.filter(o => o.at >= spend.since))
+      const by = spendBy(spendHere(spend.found), ownSpend.filter(o => o.at >= spend.since && (state.isDemo || (o.config ?? '') === spaceConfig())))
       lines.push(`Where usage went since ${new Date(spend.since).toISOString()} (weighed estimates): ${by.list.length === 0 ? 'nothing found' : ''}`, ...by.list.slice(0, 15).map(g =>
         `- ${g.isFleet ? 'fleet itself' : g.id.slice(0, 8)} ${[...g.models.keys()].map(shortModel).join('/')} ${pctOf(g.weight, by.total)}%: ${g.requests} requests, new ${g.input}, cache writes 5m ${g.m5} 1h ${g.h1}, cache reads ${g.read}, output ${g.out}, agents ${pctOf(g.agentWeight, g.weight)}%, big writes ${g.bigWrites}`))
       if (by.total > 0) lines.push(`By kind: reads ${pctOf(by.kinds.read, by.total)}%, writes ${pctOf(by.kinds.write, by.total)}%, new input ${pctOf(by.kinds.fresh, by.total)}%, output ${pctOf(by.kinds.out, by.total)}%.`)
@@ -8640,7 +8887,8 @@ const prepareBrief = async () => {
   $('brief-slack').disabled = true
   if (brief.text) showBrief(brief.text)
   if (state.mode === 'live' && brief.text) {
-    try { $('brief-slack').disabled = !(await state.ops.settings()).hasSlack } catch { /* stays off */ }
+    // Slack belongs to the first account: the other tab's brief is not offered to it
+    try { $('brief-slack').disabled = spaceAt() !== null || !(await state.ops.settings()).hasSlack } catch { /* stays off */ }
   }
 }
 $('brief-go').addEventListener('click', async () => {
@@ -8650,6 +8898,7 @@ $('brief-go').addEventListener('click', async () => {
     return
   }
   brief.isBusy = true
+  const briefTab = spaceAt()?.id ?? ''
   $('brief-go').disabled = true
   $('brief-out').textContent = 'Writing…'
   let text = ''
@@ -8688,10 +8937,12 @@ $('brief-go').addEventListener('click', async () => {
     text = plainBrief()
     if (how === '' && state.mode === 'live') how = 'Claude is not available to this app, so this is put together from the cards.'
   }
-  brief.text = text
-  brief.at = Date.now()
   brief.isBusy = false
   $('brief-go').disabled = false
+  // the other tab was opened meanwhile: this one's brief is not shown there
+  if (briefTab !== (spaceAt()?.id ?? '')) { $('brief-text').replaceChildren(); prepareBrief(); return }
+  brief.text = text
+  brief.at = Date.now()
   showBrief(text)
   await prepareBrief()
   if (how) $('brief-out').textContent = how
@@ -9299,7 +9550,7 @@ const unqueue = (id, item) => {
 // now ends its turn in that window, after asking once more, and the message carries it on from here.
 const cutsIn = s => state.mode === 'live' && Boolean(s) && (runsHere(s) || Boolean(s.owned && state.ops?.isOwned?.(s.id)))
 const sendNow = async (id, m) => {
-  const project = state.sessions.find(x => x.id === id)?.project ?? 'The session'
+  const project = sessionOf(id)?.project ?? 'The session'
   m.isCutting = true
   // what it is asking to do is part of what is broken off
   while (approvals.some(a => a.id === id && !a.ask)) approvals.splice(approvals.findIndex(a => a.id === id && !a.ask), 1)[0].resolve(false)
@@ -9345,7 +9596,7 @@ const sendQueuedNow = async (id, item) => {
   }
   if (!queuedFor(id).includes(item)) return
   unqueue(id, item)
-  deliver(state.sessions.find(x => x.id === id) ?? s, item.text, false)
+  deliver(sessionOf(id) ?? s, item.text, false)
   state.note = isLost(s) ? 'Stopped, and Claude is on your message now.' : `Stopped in ${where}. Claude is on your message here now; reopen the conversation there to go on in that window.`
   render()
 }
@@ -9356,7 +9607,7 @@ const sendQueued = () => {
   if (state.mode !== 'live') return
   const now = Date.now()
   for (const id of Object.keys(waiting)) {
-    const s = state.sessions.find(x => x.id === id)
+    const s = sessionOf(id)
     // free means free twice in a row, a few seconds apart: between two steps a session can look idle for a moment.
     // A message that failed is dealt with first, so its words are not pushed out of view by the next one.
     if (!s || state.sending.has(id) || !canTake(s) || (justSaid.get(id) ?? []).some(m => m.failed)) { freeSince.delete(id); continue }
@@ -9378,7 +9629,7 @@ const sendQueued = () => {
 const stillSaid = { id: '', work: '' }
 const tellEnded = () => {
   if (stillSaid.id === '' || (state.ops?.atWork?.() ?? []).some(x => x.id === stillSaid.id)) return
-  const s = state.sessions.find(x => x.id === stillSaid.id)
+  const s = sessionOf(stillSaid.id)
   // a gate goes on without the Claude Code that watched it: Claude has not heard of it then
   if ((s?.background ?? []).some(t => t.isGate)) return
   if (/Still running in the background: /.test(state.note)) state.note = s && (s.cut ?? []).length === 0 ? `${s.project}: ${stillSaid.work} has ended, and Claude was told.` : ''
@@ -9397,7 +9648,7 @@ const follow = (target, echo, ending, typedWhy = '') => {
   state.sending.add(id)
   ending.then(
     sent => {
-      noteAuth(sent.ok, sent.text)
+      noteAuth(sent.ok, sent.text, configOf(sessionOf(id) ?? target))
       const why = plainWhy(sent.text)
       const family = familyOf(pickOf(id).model || target.model)
       if (sent.ok && family && limits[family]) noteLimit(family, null)
@@ -9446,17 +9697,17 @@ const deliver = (target, text, isOneOfMany) => {
   }
   // a session this app started is still open on its own pipe: the message goes straight into it
   if (target.owned && state.ops.isOwned(id)) {
-    runTurn('', () => state.ops.ownedSay(id, message, sendPick(id, modelsFor(target.via), target.model)))
+    runTurn('', () => state.ops.ownedSay(id, message, sendPick(id, modelsFor(target.via ?? {}), target.model)))
     return
   }
   // an older Claude Code may not speak this way: fall back to the plain send, which cannot ask
-  const liveTurn = () => state.ops.sendLive(target, message, request => askApproval(target, request), sendPick(id, modelsFor(target.via), target.model)).then(sent => (sent.isUnsupported
-      ? state.ops.sendTo(target, message, sendPick(id, modelsFor(target.via), target.model)).then(plain => (plain.ok || !sent.text || plain.text.includes(sent.text) || sent.text.startsWith('Claude Code stopped before') ? plain : { ...plain, text: `${plain.text} (first try: ${sent.text})` }))
+  const liveTurn = () => state.ops.sendLive(target, message, request => askApproval(target, request), sendPick(id, modelsFor(target.via ?? {}), target.model)).then(sent => (sent.isUnsupported
+      ? state.ops.sendTo(target, message, sendPick(id, modelsFor(target.via ?? {}), target.model)).then(plain => (plain.ok || !sent.text || plain.text.includes(sent.text) || sent.text.startsWith('Claude Code stopped before') ? plain : { ...plain, text: `${plain.text} (first try: ${sent.text})` }))
       : sent))
   const asTurn = (why, typedWhy = '') => runTurn(why ? `${why} So it runs as a separate turn of ${project}; that session's own window will not show it.` : '', liveTurn, typedWhy)
   // its turn is running here: the message goes into that turn (or, if it ended this instant, starts the next)
   if (runsHere(target)) {
-    runTurn(isOneOfMany || target.tone !== 'working' ? '' : `Sent to ${project} while it works. Claude reads it right away; a command it is running goes on in the background.`, () => state.ops.sayInto(target, message, sendPick(id, modelsFor(target.via), target.model)) ?? liveTurn())
+    runTurn(isOneOfMany || target.tone !== 'working' ? '' : `Sent to ${project} while it works. Claude reads it right away; a command it is running goes on in the background.`, () => state.ops.sayInto(target, message, sendPick(id, modelsFor(target.via ?? {}), target.model)) ?? liveTurn())
     return
   }
   if (routeOf(target) !== 'typed') {
@@ -10795,7 +11046,7 @@ const spendParts = () => {
     body.append(el('p', 'u-none', 'Reading your sessions…'))
     return out
   }
-  const by = spendBy(spend.found, ownSpend.filter(o => o.at >= spend.since))
+  const by = spendBy(spendHere(spend.found), ownSpend.filter(o => o.at >= spend.since && (state.isDemo || (o.config ?? '') === spaceConfig())))
   if (by.total === 0) {
     peek.textContent = 'nothing yet'
     body.append(el('p', 'u-none', 'Nothing used since then, as far as the records on this computer show.'))
@@ -10841,12 +11092,26 @@ const onePerAccount = list => {
   }
   return kept
 }
+// the plans of the tab shown: each is read from its own folder
+const usageHere = () => {
+  if (spaces.list.length === 0 || state.mode !== 'live' || state.isDemo) return usage.list
+  const at = spaceAt()
+  const others = new Set(spaces.list.map(x => x.folder))
+  return usage.list.filter(u => { const folders = String(u.folder).split(', '); return at ? folders.includes(at.folder) : folders.some(f => !others.has(f)) })
+}
+const spendHere = found => {
+  if (!found?.rows || spaces.list.length === 0 || state.mode !== 'live' || state.isDemo) return found
+  const at = spaceAt()
+  const isUnder = (file, root) => file.startsWith(`${root}/`) || file.startsWith(`${root}\\`)
+  return { ...found, rows: found.rows.filter(r => (at ? isUnder(r.file, at.root) : !spaces.list.some(x => isUnder(r.file, x.root)))) }
+}
 const drawUsage = () => {
   const btn = $('usage-btn')
   const pop = $('usage-pop')
   btn.hidden = usage.at === 0 || state.mode === 'gate'
   if (btn.hidden) { pop.hidden = true; return }
-  const withPlan = usage.list.filter(u => u.isPlan && u.rows.length > 0)
+  const here = usageHere()
+  const withPlan = here.filter(u => u.isPlan && u.rows.length > 0)
   // the meter shows the sign-in nearest a limit
   const peak = u => Math.max(...u.rows.filter(r => r.key === 'session' || r.key === 'week').map(r => r.pct), 0)
   const top = withPlan.slice().sort((a, b) => peak(b) - peak(a))[0]
@@ -10895,7 +11160,7 @@ const drawUsage = () => {
         limit === null ? 'No monthly limit is set' : `${money(Math.max(0, limit - used), currency)} left this month`))
     }
   }
-  if (withPlan.length === 0) parts.push(el('p', 'u-none', usage.list.length === 0 ? 'Checking…' : usageWhy(usage.list.find(u => u.error) ?? usage.list[0])))
+  if (withPlan.length === 0) parts.push(el('p', 'u-none', here.length === 0 ? 'Checking…' : usageWhy(here.find(u => u.error) ?? here[0])))
   parts.push(...spendParts())
   parts.push(el('p', 'u-foot', state.mode === 'sample' ? (state.isDemo ? 'Made-up numbers, for the demo.' : 'Sample numbers. In the installed app these are your own, the same as /usage in Claude Code.')
     : `${usage.isStale ? 'Could not check just now; these are from' : 'Checked'} ${Date.now() - usage.at < 60000 ? 'just now' : `${ago(Date.now() - usage.at)} ago`}. The same numbers as /usage in Claude Code: they count everything on your plan, on every device.`))
@@ -10969,6 +11234,45 @@ const acctLabel = () => {
   if (login.isIn) return { name: login.email ? login.email.split('@')[0] : 'Signed in', isOut: false, says: `Sessions use your Claude Code sign-in${login.email ? `, ${login.email}` : ''}.` }
   return login.isKnown ? { name: 'Signed out', isOut: true, says: 'Claude Code is not signed in on this computer.' } : blank
 }
+const spaceLabel = x => {
+  const login = spaces.logins.get(x.id)
+  if (!login) return { name: x.name, isOut: false, says: `The ${x.name} tab.` }
+  if (!login.isIn) return { name: 'Signed out', isOut: true, says: `The ${x.name} tab is not signed in yet.` }
+  return { name: login.email ? login.email.split('@')[0] : x.name, isOut: false, says: `The ${x.name} tab uses ${login.email || 'its own sign-in'}.` }
+}
+// each tab with its account, its plan and how much of that is used
+const drawAcctTabs = () => {
+  const box = $('acct-tabs')
+  box.hidden = spaces.list.length === 0
+  if (box.hidden) { box.replaceChildren(); return }
+  const now = spaceAt()?.id ?? ''
+  box.replaceChildren(...[null, ...spaces.list].map(x => {
+    const id = x?.id ?? ''
+    const login = x ? spaces.logins.get(id) : acct.state?.login
+    const saved = x ? null : acctSaved()
+    const wrap = el('div', `acct-row${id === now ? ' on' : ''}`)
+    const pick = el('button', 'acct-pick')
+    pick.type = 'button'
+    pick.dataset.tab = id
+    pick.setAttribute('aria-pressed', String(id === now))
+    const main = el('span', 'acct-main')
+    const plan = usage.list.find(u => u.isPlan && String(u.folder).split(', ').includes(x?.folder ?? '~/.claude'))
+    const used = plan ? plan.rows.filter(r => r.key === 'session' || r.key === 'week').map(r => `${r.key === 'session' ? 'Session' : 'Week'}\u00a0${r.isFull ? 'full' : `${Math.floor(r.pct)}%`}`).join('\u00a0·\u00a0') : ''
+    main.append(el('span', 'acct-title', spaceName(x)), el('span', 'acct-sub', saved ? [saved.name, used].filter(Boolean).join(' · ') : !login ? 'Checking…' : !login.isIn ? 'Not signed in yet' : [login.email || 'Signed in', PLAN_NAMES[login.plan] ?? '', used].filter(Boolean).join(' · ')))
+    pick.append(el('span', 'acct-dot'), main, el('span', id === now ? 'acct-on' : 'acct-use', id === now ? 'Shown' : 'Show'))
+    wrap.append(pick)
+    if (x) {
+      const isSure = acct.sure === `tab:${id}`
+      const gone = el('button', `acct-x${isSure ? ' sure' : ''}`, isSure ? 'Remove?' : '×')
+      gone.type = 'button'
+      gone.dataset.dropTab = id
+      gone.title = isSure ? `Click again to remove the ${x.name} tab` : `Remove the ${x.name} tab. Its chats and its sign-in stay on this computer.`
+      gone.setAttribute('aria-label', gone.title)
+      wrap.append(gone)
+    }
+    return wrap
+  }))
+}
 const BROWSER_NAMES = { safari: 'Safari', chrome: 'Chrome', default: 'your browser' }
 const acctBrowser = () => {
   const had = readPref('fleet-auth-browser')
@@ -10989,7 +11293,8 @@ const drawAcct = () => {
     btn.setAttribute('aria-expanded', 'false')
     return
   }
-  const label = acctLabel()
+  const tab = spaceAt()
+  const label = tab ? spaceLabel(tab) : acctLabel()
   const key = `${label.name}|${label.isOut}`
   if (btn.dataset.key !== key) {
     btn.dataset.key = key
@@ -11044,12 +11349,20 @@ const drawAcct = () => {
       sub: ['Signed in here before', PLAN_NAMES[a.plan] ?? '', 'click to sign in again'].filter(Boolean).join(' · ') }))
   }
   $('acct-list').replaceChildren(...rows)
+  drawAcctTabs()
+  // the other tab has one sign-in, its own: the accounts to pick from are the first tab's
+  $('acct-list').hidden = tab !== null
+  $('acct-of').hidden = spaces.list.length === 0 || tab !== null
+  $('acct-of').textContent = `${spaces.main} uses`
+  $('acct-add').hidden = tab !== null
+  $('acct-two').hidden = spaces.list.length > 0
   const out = acct.out || (st.isKeyFirst ? "Claude Code's settings set an API key, which comes before any account here." : '')
   $('acct-out').textContent = out
   $('acct-out').classList.toggle('bad', acct.isBad || (!acct.out && st.isKeyFirst))
-  $('acct-login').textContent = login.isIn ? 'Change sign-in' : 'Sign in'
+  const own = tab ? spaces.logins.get(tab.id) ?? { isIn: false } : login
+  $('acct-login').textContent = own.isIn ? 'Change sign-in' : 'Sign in'
   $('acct-login').title = login.isIn ? 'Sign Claude Code in to another account. The one signed in now stays in this list.' : 'Sign Claude Code in, in your browser'
-  $('acct-logout').hidden = !login.isIn || !$('acct-form').hidden || !$('acct-sure').hidden
+  $('acct-logout').hidden = !own.isIn || !$('acct-form').hidden || !$('acct-sure').hidden
   const browsers = acct.browsers ?? []
   const browser = acctBrowser()
   $('acct-browser-row').hidden = browsers.length === 0
@@ -11063,7 +11376,7 @@ const drawAcct = () => {
     : 'In your browser, sign in to claude.ai with the account you want to add.'
   $('acct-again').disabled = acct.isAsking || acct.isProbing
   $('acct-again').textContent = acct.isAsking || acct.isProbing ? 'Checking…' : 'Refresh'
-  $('acct-foot').textContent = `New sessions and Fleet's own messages use the account you pick; a session already open in VS Code may keep its old one until you reopen it. Saved accounts stay ${st.where === 'keychain' ? "in your Mac's Keychain" : 'in a private file in ~/.claude/fleet'}, and the one in use is written into Claude Code's settings. While a saved account is in use, Remote Control and claude.ai connectors don't work.`
+  $('acct-foot').textContent = tab ? `Everything in this tab uses ${own.email || 'its own sign-in'}. Its sign-in, chats and settings are kept in ${tab.folder}. VS Code stays signed in as ${spaces.main}.` : `New sessions and Fleet's own messages use the account you pick; a session already open in VS Code may keep its old one until you reopen it. Saved accounts stay ${st.where === 'keychain' ? "in your Mac's Keychain" : 'in a private file in ~/.claude/fleet'}, and the one in use is written into Claude Code's settings. While a saved account is in use, Remote Control and claude.ai connectors don't work.`
 }
 const sayAcct = (text, isBad = false) => {
   acct.out = text
@@ -11086,7 +11399,9 @@ const refreshAcct = async isForced => {
         try {
           acct.browsers ??= await state.ops.accounts.browsers?.().catch(() => []) ?? []
           acct.state = await state.ops.accounts.now()
+          for (const x of spaces.list) spaces.logins.set(x.id, await state.ops.accounts.login(x.root))
           acct.at = Date.now()
+          showAuth()
         } catch { /* asked again later */ }
       }
     } finally {
@@ -11190,13 +11505,14 @@ const watchSignIn = () => {
     const now = acct.state?.login
     if (!now?.isIn || (before.isIn && now.email === before.email)) return
     clearInterval(acct.watch)
-    noteAuth(true)
+    noteAuth(true, '', '')
     acct.usage.delete('')
     if (acct.state.active.kind === 'login') afterSwitch()
     sayAcct(`Signed in${now.email ? ` as ${now.email}` : ''}.`)
   }, 6000)
 }
 const clearAcctForm = () => {
+  $('space-form').hidden = true
   $('acct-form').hidden = true
   $('acct-sure').hidden = true
   $('acct-actions').hidden = false
@@ -11282,18 +11598,108 @@ $('acct-form').addEventListener('submit', async e => {
 // Claude Code signs in to one account at a time: this replaces the one signed in now, which stays in the list
 const signInAs = async (email = '') => {
   const pick = acctBrowser()
-  const opened = await state.ops?.signIn(pick, email).catch(() => false)
+  const tab = spaceAt()
+  const opened = await state.ops?.signIn(pick, email, tab?.root ?? '').catch(() => false)
   if (!opened) {
-    const command = `claude auth login${email ? ` --email ${email}` : ''}`
+    const isWindows = /Win/i.test(navigator.platform)
+    const command = `${tab ? (isWindows ? `set "CLAUDE_CONFIG_DIR=${tab.root}" && ` : `CLAUDE_CONFIG_DIR='${tab.root}' `) : ''}claude auth login${email ? ` --email ${email}` : ''}`
     try { await navigator.clipboard.writeText(command) } catch { /* said instead */ }
     sayAcct(`Run "${command}" in a terminal: the command is copied. This updates by itself once you are signed in.`)
   } else sayAcct(`Finish signing in${email ? ` as ${email}` : ''} in ${BROWSER_NAMES[pick]}. This updates by itself.${otherBrowser(BROWSER_NAMES[pick])}`)
-  watchSignIn()
+  if (tab) watchSpace(tab)
+  else watchSignIn()
 }
+// The other tab's sign-in, looked for until it is there. A browser signed in to claude.ai as the first account offers
+// that one, so signing in to the same account twice is said at once.
+const watchSpace = tab => {
+  const before = spaces.logins.get(tab.id) ?? { isIn: false, email: '' }
+  clearInterval(acct.watch)
+  const until = Date.now() + 300000
+  acct.watch = setInterval(async () => {
+    if (Date.now() > until) clearInterval(acct.watch)
+    const now = await state.ops.accounts.login(tab.root).catch(() => null)
+    if (!now?.isIn || (before.isIn && now.email === before.email)) return
+    clearInterval(acct.watch)
+    spaces.logins.set(tab.id, now)
+    noteAuth(true, '', tab.root)
+    readModels({ bin: '', config: tab.root }, true)
+    refreshUsage(true).catch(() => {})
+    const first = acct.state?.login
+    if (now.email && first?.isIn && now.email.toLowerCase() === first.email.toLowerCase()) {
+      sayAcct(`That is ${now.email} again, the same account as ${spaces.main}. In the browser, sign out of claude.ai or pick the other browser above, then press Change sign-in.`, true)
+      return
+    }
+    state.note = `${tab.name} is signed in${now.email ? ` as ${now.email}` : ''}.`
+    sayAcct(`${state.note} Press New session to start something here.`)
+    render()
+  }, 5000)
+}
+$('acct-tabs').addEventListener('click', async e => {
+  const drop = e.target.closest('[data-drop-tab]')
+  if (drop) {
+    const id = drop.dataset.dropTab
+    if (acct.sure !== `tab:${id}`) {
+      acct.sure = `tab:${id}`
+      clearTimeout(acct.sureTimer)
+      acct.sureTimer = setTimeout(() => { acct.sure = ''; drawAcct() }, 4000)
+      drawAcct()
+      return
+    }
+    acct.sure = ''
+    const done = await state.ops.spaces.remove(id)
+    setSpace('')
+    state.liveSessions = (state.liveSessions ?? []).filter(s => spaceOf(s)?.id !== id)
+    Object.assign(spaces, state.ops.spaces.now())
+    spaces.logins.delete(id)
+    state.sessions = inSpace(withoutDismissed(state.liveSessions ?? []))
+    sayAcct(done.text, !done.ok)
+    render()
+    state.rescan?.()
+    return
+  }
+  const pick = e.target.closest('[data-tab]')
+  if (pick) setSpace(pick.dataset.tab)
+})
+$('acct-two').addEventListener('click', () => {
+  $('acct-actions').hidden = true
+  $('acct-sure').hidden = true
+  $('acct-form').hidden = true
+  const login = acct.state?.login
+  $('space-main-label').textContent = `Name for the account in use now${login?.email ? ` (${login.email})` : ''}`
+  // an account that was signed in here before is most likely the other one
+  $('space-email').value = (acct.state?.seen ?? []).find(a => a.email.toLowerCase() !== (login?.email ?? '').toLowerCase())?.email ?? ''
+  $('space-shared').closest('label').hidden = /Win/i.test(navigator.platform)
+  $('space-form').hidden = false
+  sayAcct('')
+  $('space-name').focus()
+})
+$('space-cancel').addEventListener('click', () => { clearAcctForm(); sayAcct('') })
+$('space-form').addEventListener('submit', async e => {
+  e.preventDefault()
+  if (acct.isBusy || !state.ops?.spaces) return
+  acct.isBusy = true
+  $('space-save').disabled = true
+  const email = $('space-email').value.trim()
+  const done = await state.ops.spaces.add({ main: $('space-main').value, name: $('space-name').value, isShared: $('space-shared').checked }).catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  acct.isBusy = false
+  $('space-save').disabled = false
+  if (!done.ok) { sayAcct(done.text, true); return }
+  clearAcctForm()
+  Object.assign(spaces, state.ops.spaces.now())
+  const tab = spaces.list[0]
+  setSpace(tab.id)
+  const login = await state.ops.accounts.login(tab.root).catch(() => null)
+  if (login) spaces.logins.set(tab.id, login)
+  showAuth()
+  render()
+  if (login?.isIn) { sayAcct(`${tab.name} is signed in${login.email ? ` as ${login.email}` : ''}.`); refreshUsage(true).catch(() => {}) }
+  else signInAs(email)
+})
 $('acct-login').addEventListener('click', () => signInAs(''))
 $('acct-logout').addEventListener('click', () => {
   const saved = acctSaved()
-  $('acct-sure-text').textContent = saved
+  const tab = spaceAt()
+  $('acct-sure-text').textContent = tab ? `Sign the ${tab.name} tab out? Its chats stay. ${spaces.main} stays signed in.` : saved
     ? `Sign Claude Code's own sign-in out on this computer? Sessions keep using ${saved.name}. Saved accounts stay.`
     : 'Sign Claude Code out on this computer? Sessions that use your sign-in stop until you sign in again. Saved accounts stay.'
   $('acct-actions').hidden = true
@@ -11309,10 +11715,17 @@ $('acct-logout-go').addEventListener('click', async () => {
   if (acct.isBusy || !state.ops?.accounts) return
   acct.isBusy = true
   $('acct-logout-go').disabled = true
-  const done = await state.ops.accounts.signOut().catch(error => ({ ok: false, text: String(error?.message ?? error) }))
+  const tab = spaceAt()
+  const done = await state.ops.accounts.signOut(tab?.root ?? '').catch(error => ({ ok: false, text: String(error?.message ?? error) }))
   acct.isBusy = false
   $('acct-logout-go').disabled = false
   clearAcctForm()
+  if (tab) {
+    await refreshAcct(true)
+    refreshUsage(true).catch(() => {})
+    sayAcct(done.ok ? `${tab.name} is signed out.` : done.text, !done.ok)
+    return
+  }
   acct.usage.delete('')
   await refreshAcct(true)
   if (done.ok && acct.state?.active.kind === 'login') afterSwitch()
@@ -11328,6 +11741,7 @@ const startLive = async desktop => {
   state.readThread = thread
   state.ask = window.claude?.use ? await window.claude.use('sample').catch(() => null) : null
   state.ops = ops
+  Object.assign(spaces, ops.spaces.now())
   await takeBackSessions()
   setInterval(() => ops.beatLive(), 60000)
   setInterval(() => carryOnline().catch(() => {}), 15000)
@@ -11382,25 +11796,25 @@ const startLive = async desktop => {
         return
       }
       if (document.hidden) {
-        state.sessions = found
         lookAfter(found)
+        state.sessions = inSpace(found)
         return
       }
-      state.sessions = found
+      state.sessions = inSpace(found)
       if (state.wanted && state.sessions.some(s => s.id === state.wanted)) {
         const id = state.wanted
         state.wanted = ''
         select(id)
       }
-      markAsks(state.sessions)
+      markAsks(found)
       tellEnded()
-      announce(state.sessions)
+      announce(found)
       if (state.open) await loadThread(state.open, true)
       summarise()
       sendQueued()
       refreshUsage().catch(() => {})
       refreshAcct().catch(() => {})
-      if (state.sessions.some(s => SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000)) auth.outAt = Date.now()
+      for (const s of found) if (SIGNED_OUT.test(s.last) && Date.now() - s.since < 180000) authOf(configOf(s)).outAt = Date.now()
       showAuth()
     } catch (error) {
       if (!state.isDemo) {
@@ -11624,7 +12038,7 @@ const stopDemo = async () => {
   tag.onclick = null
   if (state.ops) {
     state.mode = 'live'
-    state.sessions = state.liveSessions ?? []
+    state.sessions = inSpace(state.liveSessions ?? [])
     drawUsage()
     drawAcct()
     drawClaudeUpdate()

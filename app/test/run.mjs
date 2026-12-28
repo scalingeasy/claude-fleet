@@ -474,7 +474,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { mover: 'b8b8b8b8-8888-4888-8888-888888888888', lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -1580,6 +1580,97 @@ const live = async () => {
       check('live: Sign out asks first, then signs Claude Code out, and the top bar says so', asked && Boolean(out) && logged().some(r => r.event === 'auth-logout'), JSON.stringify({ asked, out, chip: await chip() }))
       fs.writeFileSync(loginFile, JSON.stringify({ email: 'sam@example.com', plan: 'max' }))
       await page.keyboard.press('Escape').catch(() => {})
+      await page.click('#acct-again').catch(() => {})
+      await sleep(1500)
+
+      // Two tabs, two accounts: the second has a settings folder of its own, with its own sign-in, sessions and usage.
+      // What is started and written in a tab goes to that account, and nothing of one shows in the other.
+      const personal = path.join(home, '.claude-personal')
+      const hadSettings = fs.readFileSync(settingsFile, 'utf8')
+      fs.writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(hadSettings), permissions: { allow: ['Bash(ls:*)'], additionalDirectories: ['/work-only'] }, env: { ...(JSON.parse(hadSettings).env ?? {}), WORK_KEY: 'x' } }))
+      const signedOutFirst = process.platform === 'linux'
+      const signInPersonal = () => { fs.mkdirSync(personal, { recursive: true }); fs.writeFileSync(path.join(personal, 'stand-in-login.json'), JSON.stringify({ email: 'sam@home.example', plan: 'pro' })) }
+      // on a Mac the sign-in opens a real Terminal window, so there the folder is signed in beforehand
+      if (!signedOutFirst) signInPersonal()
+      if (await page.locator('#acct-pop').isHidden()) await page.click('#acct-btn')
+      await page.click('#acct-two')
+      await page.click('#space-save')
+      const tabsNow = () => page.evaluate(() => [...document.querySelectorAll('#spaces .space-tab')].map(b => `${b.textContent.trim()}${b.classList.contains('on') ? '*' : ''}`).join(' '))
+      const cardsNow = () => page.evaluate(() => [...document.querySelectorAll('.cardwrap .card-proj')].map(e => e.textContent.trim()))
+      const made = await until(async () => ((await tabsNow()) === 'Work Personal*' && (await cardsNow()).length === 0 ? 'ok' : null), 15000)
+      let toldOut = 'ok'
+      if (signedOutFirst) {
+        toldOut = await until(async () => (/CLAUDE_CONFIG_DIR='.*\.claude-personal' claude auth login/.test(await text('#acct-out')) && /Personal is not signed in/.test(await text('#src-note')) ? 'ok' : null), 8000)
+        signInPersonal()
+      }
+      const inAs = await until(async () => (/Personal is signed in as sam@home\.example/.test(await text('#acct-out')) ? 'ok' : null), 20000)
+      const ownUsage = await until(async () => { const t = await page.locator('#usage-btn').getAttribute('title'); return /9%.*17%/.test(t) ? t : null }, 25000)
+      check('live: Work and Personal tabs: the second is empty, signs in by itself and shows its own usage', Boolean(made) && Boolean(toldOut) && Boolean(inAs) && Boolean(ownUsage),
+        JSON.stringify({ made, toldOut, inAs, tabs: await tabsNow(), out: await text('#acct-out'), usage: await page.locator('#usage-btn').getAttribute('title') }))
+      const itsSettings = readJson(path.join(personal, 'settings.json'))
+      check('live: nothing of the first account goes along but what Claude may do without asking', JSON.stringify(itsSettings?.permissions) === JSON.stringify({ allow: ['Bash(ls:*)'] }) && itsSettings.env === undefined && !/WORK_KEY|work-only|sk-ant/.test(JSON.stringify(itsSettings)) && (fs.statSync(personal).mode & 0o777) === 0o700, JSON.stringify(itsSettings))
+      await page.keyboard.press('Escape')
+      if (await page.locator('#acct-pop').isVisible()) await page.click('#acct-btn')
+      const gardenDir = path.join(home, 'home', 'garden')
+      fs.mkdirSync(gardenDir, { recursive: true })
+      await page.click('[data-tool="new"]')
+      await sleep(600)
+      const offered = await page.evaluate(() => [...document.querySelectorAll('#new-where button')].filter(b => !b.hidden).map(b => b.dataset.where).join(' '))
+      const titled = await text('#tool-h')
+      await page.locator('#new-where [data-where="fleet"]').click()
+      await page.fill('#new-folder', gardenDir)
+      await page.fill('#new-task', 'Plan the garden beds')
+      await page.click('#new-go')
+      const itsCard = await until(async () => { const c = await cardsNow(); return c.length === 1 && /garden/i.test(c[0]) ? 'ok' : null }, 30000)
+      const went = logged().find(r => r.event === 'message' && r.text === 'Plan the garden beds')
+      check('live: a session started in the Personal tab runs as that account; VS Code is not offered there', Boolean(itsCard) && went?.config === personal && offered === 'fleet terminal' && titled === 'Start a session in Personal', JSON.stringify({ itsCard, config: went?.config, offered, titled, cards: await cardsNow() }))
+      const askedAs = await until(() => logged().find(r => r.event === 'ask' && r.isSummary && r.config === personal) ?? null, 40000)
+      check('live: its summary is written through its own account', Boolean(askedAs), JSON.stringify(logged().filter(r => r.event === 'ask').slice(-3).map(r => r.config)))
+      await page.fill('#prompt', 'a private draft')
+      await page.click('[data-space=""]')
+      await sleep(1200)
+      const workView = { tabs: await tabsNow(), cards: await cardsNow(), box: await page.inputValue('#prompt'), usage: await page.locator('#usage-btn').getAttribute('title') }
+      check('live: the Work tab shows none of it, not even what was being written', workView.tabs === 'Work* Personal' && workView.cards.length > 1 && !workView.cards.some(c => /garden/i.test(c)) && workView.box === '' && /41%/.test(workView.usage), JSON.stringify(workView))
+      await page.click('[data-space="personal"]')
+      await sleep(900)
+      const draftBack = await page.inputValue('#prompt')
+      await page.fill('#prompt', '')
+      await page.locator('.cardwrap .card').first().click()
+      await ready()
+      await send('TAKES-A-WHILE water the beds')
+      await page.click('[data-space=""]')
+      const dotted = await until(async () => ((await page.locator('[data-space="personal"] .space-dot').count()) === 1 ? 'ok' : null), 10000)
+      const answeredThere = await until(() => { const dirs = path.join(personal, 'projects', slug(gardenDir)); return fs.readdirSync(dirs).some(f => fs.readFileSync(path.join(dirs, f), 'utf8').includes('Stand-in reply to: TAKES-A-WHILE water')) ? 'ok' : null }, 25000)
+      check('live: the other tab works on while it is out of sight, and says so with a dot', draftBack === 'a private draft' && Boolean(dotted) && Boolean(answeredThere), JSON.stringify({ draftBack, dotted, answeredThere }))
+      // a chat that is not open anywhere goes to the other account
+      transcript('mover', 'Sort the family photos', 'Sorted by year.', 'photos')
+      const moverFile = path.join(home, '.claude', 'projects', slug(path.join(home, 'work', 'photos')), `${ID.mover}.jsonl`)
+      await page.evaluate(([id, file]) => { const had = JSON.parse(localStorage.getItem('fleet-remembered') ?? '[]'); localStorage.setItem('fleet-remembered', JSON.stringify([...had, [id, file]])); localStorage.setItem('fleet-multi-kept', JSON.stringify([...JSON.parse(localStorage.getItem('fleet-multi-kept') ?? '[]'), id])) }, [ID.mover, moverFile])
+      await page.reload()
+      const mover = page.locator('.cardwrap', { hasText: 'Sort the family photos' })
+      await mover.first().waitFor({ timeout: 30000 }).catch(() => {})
+      await openTalk(mover.first())
+      await until(async () => (!(await page.locator('#m-move').isDisabled()) ? 'ok' : null), 20000)
+      await page.click('#m-move')
+      const movedFile = moverFile.replace(`${path.sep}.claude${path.sep}`, `${path.sep}.claude-personal${path.sep}`)
+      const movedOver = await until(async () => (!fs.existsSync(moverFile) && fs.existsSync(movedFile) && !(await cardsNow()).some(c => /family photos/i.test(c)) ? 'ok' : null), 12000)
+      await page.click('[data-space="personal"]')
+      const isThere = await until(async () => ((await cardsNow()).some(c => /family photos/i.test(c)) ? 'ok' : null), 15000)
+      await mover.first().locator('.card').click()
+      await ready()
+      await send('and by place')
+      const wentOn = await until(() => logged().find(r => r.event === 'message' && r.text === 'and by place') ?? null, 15000)
+      check('live: a closed chat moves to the other tab and carries on there', Boolean(movedOver) && Boolean(isThere) && wentOn?.config === personal && wentOn.isResume === true, JSON.stringify({ movedOver, isThere, wentOn, note: await text('#bar-note') }))
+      await ready()
+      await page.click('#acct-btn')
+      await page.locator('[data-drop-tab]').click()
+      await page.locator('[data-drop-tab]').click()
+      const oneAgain = await until(async () => ((await page.locator('#spaces').isHidden()) && (await cardsNow()).length > 1 && !(await cardsNow()).some(c => /garden|family photos/i.test(c)) ? 'ok' : null), 12000)
+      await sleep(7000)
+      check('live: removing the tab takes its chats off the screen and leaves them on the computer', Boolean(oneAgain) && fs.existsSync(movedFile) && !(await cardsNow()).some(c => /garden|family photos/i.test(c)), JSON.stringify({ oneAgain, cards: await cardsNow() }))
+      fs.writeFileSync(settingsFile, hadSettings)
+      await page.keyboard.press('Escape').catch(() => {})
+      if (await page.locator('#acct-pop').isVisible()) await page.click('#acct-btn')
     }
     if (madeKeychain.length > 0 && kcFile.length > 0) spawnSync('security', ['delete-keychain', kcFile[0]], kenv)
 

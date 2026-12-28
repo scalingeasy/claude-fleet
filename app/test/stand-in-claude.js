@@ -115,7 +115,7 @@ if (!args.includes('stream-json')) {
   process.stdin.on('end', () => {
     const isSummary = asked.includes('Write a summary')
     const text = !isSummary ? '{}' : `${asked.includes('NAME-ME') ? 'Name: "Spring sale banner plan."\n' : ''}Goal: A stand-in goal.\nDone: A stand-in account of progress.\nNext: Nothing waits.`
-    log({ event: 'ask', args, isSummary, quiet: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC ?? '' })
+    log({ event: 'ask', config: process.env.CLAUDE_CONFIG_DIR ?? '', args, isSummary, quiet: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC ?? '' })
     // asked for JSON, it answers as Claude Code does: the text, and what the run used
     if (args[args.indexOf('--output-format') + 1] === 'json') {
       console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text, usage: { input_tokens: 1200, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 80 }, modelUsage: { 'claude-sonnet-5-5': { inputTokens: 1200, outputTokens: 80 } } }))
@@ -384,8 +384,14 @@ process.stdin.on('data', chunk => {
         log({ event: 'usage', config: process.env.CLAUDE_CONFIG_DIR ?? '', code: code.slice(-4) })
         const soon = ms => new Date(Date.now() + ms).toISOString()
         const session = { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 1, total_lines_added: 0, total_lines_removed: 0, model_usage: {} }
-        const response = /signed-out$/.test(process.env.CLAUDE_CONFIG_DIR ?? '')
+        const isOther = /claude-personal$/.test(process.env.CLAUDE_CONFIG_DIR ?? '')
+        const response = /signed-out$/.test(process.env.CLAUDE_CONFIG_DIR ?? '') || (isOther && !fs.existsSync(loginFile))
           ? { session, subscription_type: null, rate_limits_available: false, rate_limits: null, behaviors: null }
+          // the folder of a second tab, signed in to an account of its own
+          : isOther ? { session, subscription_type: 'pro', rate_limits_available: true, behaviors: null, rate_limits: {
+            five_hour: { utilization: 9, resets_at: soon(3600000) },
+            seven_day: { utilization: 17, resets_at: soon(2 * 86400000) },
+          } }
           : code ? { session, subscription_type: 'pro', rate_limits_available: true, behaviors: null, rate_limits: {
             five_hour: { utilization: code.endsWith('work') ? 12 : 66, resets_at: soon(3600000) },
             seven_day: { utilization: code.endsWith('work') ? 30 : 80, resets_at: soon(2 * 86400000) },

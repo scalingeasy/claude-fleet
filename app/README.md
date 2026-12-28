@@ -144,6 +144,19 @@ Claude Code updates itself only while it is used in a terminal, and VS Code brin
 
 With no Claude Code installed on its own, Fleet uses the copy inside VS Code.
 
+## Work and Personal tabs
+
+Two accounts, both signed in and working at the same time. Click the account at the top right, then **Work and Personal tabs**. Name the two (Work is the account in use now), press Make the tabs and sign in, and sign in with the other account in the browser. The tabs then stand at the top left.
+
+- Each tab shows only its own account's sessions, usage, summaries and brief. What you start or write in a tab goes to that account. A half-written message stays with its tab.
+- The tab you are not looking at works on. A dot on it says something is working there; a brighter one, that something needs you. Alerts and permission requests from both still reach you, with the tab's name.
+- Sessions already here stay in the first tab. To move one, open it once it is closed everywhere else, and press **Move to Personal** beside Tab.
+- VS Code uses the first tab's account, so the second tab starts sessions in Fleet or in a terminal.
+- The second tab starts with your permission rules and nothing else of the first: not its hooks, plugins, keys or MCP servers. **Use the same instructions and skills in both** links your CLAUDE.md, rules, skills, agents and commands to it.
+- Its × in the panel removes the tab. The chats and the sign-in stay, and a new tab of the same name brings them back.
+
+How: the second account has a settings folder of its own, such as `~/.claude-personal`, and Claude Code runs with `CLAUDE_CONFIG_DIR` set to it. This is the way Claude Code's documentation gives for two accounts at once; the sign-in is kept in the Mac's Keychain, apart from the first. `~/.claude/fleet/spaces.json` holds the names. If your browser is signed in to claude.ai as the first account, it offers that one: Fleet says so when both tabs end up on the same account.
+
 ## Accounts
 
 The chip at the top, next to the plan meter, says which Claude account sessions use: your Claude Code sign-in (by the start of its email), or a saved account by its name. Click it for the panel.
