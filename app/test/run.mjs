@@ -916,6 +916,7 @@ const live = async () => {
     await sleep(7000)
     const gateRuns = () => spawnSync('pgrep', ['-f', `gate.sh --run ${home}`], { encoding: 'utf8' }).stdout.trim() !== ''
     check('live: a gate shows on its card by step, and runs on when what watched it is closed', Boolean(gateShown) && gateRuns() && (await slowText()).includes('Gate: step 2 of 2'), await slowText())
+    check('live: the background stands still while a gate runs', await page.evaluate(() => globalThis.fleetRest.isStill === true))
     check('live: its card then says running, not done', /\brunning\b/.test(await slowText()) && !/\bdone\b/.test(await slowText()), await slowText())
     await openTalk(slowCard)
     await until(async () => ((await page.locator('#stop').isVisible()) ? 'ok' : null), 8000)
@@ -923,6 +924,32 @@ const live = async () => {
     await until(async () => (/Click Stop again/.test(await text('#bar-note')) ? 'ok' : null), 5000)
     await page.click('#stop')
     const gateStopped = await until(async () => (!gateRuns() && !(await slowText()).includes('Gate:') ? 'ok' : null), 20000)
+    // how it went, and what took the time, stays on the session
+    const quickSteps = path.join(home, 'quick-steps.txt')
+    fs.writeFileSync(quickSteps, '# Lint\necho fine\n# Browser tests\nsleep 6; exit 3\n')
+    spawnSync('bash', [gateSh, quickSteps], { cwd: slowDir, env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: ID.slow }, timeout: 60000 })
+    if (await page.locator('#sheet').isHidden()) await openTalk(slowCard)
+    const lastGate = await until(async () => { const t = (await page.locator('#m-gate-row').isVisible()) ? await text('#m-gate') : ''; return /^Failed after .* ago\. Failed: Browser tests\. Longest: Browser tests/.test(t) ? t : null }, 20000)
+    check('live: a session says how its last gate went and what took the longest', Boolean(lastGate), await page.evaluate(() => document.getElementById('m-gate').textContent))
+    // The same piece of work, run by this test and by a session in Fleet, in turns: neither is slower.
+    fs.writeFileSync(path.join(path.dirname(logFile), 'work.js'), `const c = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), t = process.hrtime.bigint()
+let b = Buffer.alloc(1 << 20, 1); for (let i = 0; i < 900; i += 1) b = Buffer.concat([c.createHash('sha512').update(b).digest(), b.subarray(64)])
+let n = 0; for (let i = 0; i < 6e8; i += 1) n = (n + i * 7) % 1000003
+const d = fs.mkdtempSync(path.join(os.tmpdir(), 'work-')); for (let i = 0; i < 1500; i += 1) { fs.writeFileSync(path.join(d, String(i)), b.subarray(0, 20000)); fs.readFileSync(path.join(d, String(i))) } fs.rmSync(d, { recursive: true })
+console.log(Number(process.hrtime.bigint() - t) / 1e6 + (n < 0 ? 1 : 0))`)
+    const outside = []
+    const inside = []
+    for (let i = 0; i < 3; i += 1) {
+      outside.push(Number(spawnSync(process.execPath, [path.join(path.dirname(logFile), 'work.js')], { encoding: 'utf8' }).stdout))
+      await ready()
+      const before = logged().filter(r => r.event === 'timed').length
+      await send(`TIMED-WORK ${i}`)
+      const made = await until(() => logged().filter(r => r.event === 'timed')[before] ?? null, 60000)
+      if (made) inside.push(made.ms)
+    }
+    const middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
+    console.log(`NOTE  the same work outside Fleet ${outside.map(Math.round).join(', ')} ms, in a session in Fleet ${inside.map(Math.round).join(', ')} ms`)
+    check('live: a command runs as fast in Fleet as outside it', inside.length === 3 && middle(inside) < middle(outside) * 1.35, JSON.stringify({ outside, inside }))
     check('live: Stop, twice, stops the gate itself', Boolean(gateStopped), `${await text('#bar-note')} | ${await slowText()}`)
     if (spawnSync('curl', ['-sS', '-m', '8', '-o', '/dev/null', 'https://api.anthropic.com/']).status === 0) {
       await ready()
@@ -1909,7 +1936,7 @@ const gatesGoOn = async () => {
     fs.writeFileSync(slow, 'last=$(date +%s); for i in 1 2 3 4 5 6; do sleep 1; n=$(date +%s); [ $((n - last)) -gt 20 ] && { echo "Test timeout"; exit 1; }; last=$n; done; echo fine\n')
     const at = place('asleep', `# Slow tests\nbash '${slow}'\necho two\n`)
     const run = at.go(); await atStep(at, 1); await sleep(2000)
-    const all = [Number(at.read('pid')), -Number(at.read('child'))]
+    const all = [Number(at.read('pid')), -Number(at.read('watcher')), -Number(at.read('child'))]
     for (const pid of all) process.kill(pid, 'SIGSTOP')
     await sleep(34000)
     for (const pid of all) process.kill(pid, 'SIGCONT')
@@ -1929,9 +1956,34 @@ const gatesGoOn = async () => {
     const failed = await inTime(bad.go(), 20000)
     check('gate: a step that really fails ends it, with its last lines', failed.code === 1 && /GATE FAILED: 1 of 3 steps failed, 1 not run/.test(failed.out) && failed.out.includes('expected 3, got 4'), JSON.stringify({ code: failed.code, out: failed.out.slice(-500) }))
   }
+  // Steps side by side: together they take as long as the longest; one that clashes with its neighbour runs again alone.
+  const together = async () => {
+    const lock = path.join(dir, 'lock')
+    const at = place('together', `# Lint\nsleep 4\n# Types\nwith: sleep 4\n# Unit\nwith: sleep 0.5; mkdir '${lock}' && sleep 2 && rmdir '${lock}'\n# Clash\nwith: sleep 1; mkdir '${lock}' && sleep 1 && rmdir '${lock}'\n# Build\necho built\n`)
+    process.env.FLEET_GATE_AT_ONCE = '4'
+    const startedAt = Date.now()
+    const run = await inTime(at.go(), 40000)
+    const took = Date.now() - startedAt
+    check('gate: steps that may run at the same time do, and one that clashes runs again alone', run.code === 0 && took < 12000 && /It failed next to other steps. Running this step again: Clash/.test(run.out) && /GATE PASSED: all 5 steps/.test(run.out), JSON.stringify({ code: run.code, took, out: run.out.slice(-700) }))
+    delete process.env.FLEET_GATE_AT_ONCE
+  }
+  // What the runner adds to each step, on a project of 3,000 files with 40 MB that git does not follow
+  const quick = async () => {
+    const at = place('quick', Array.from({ length: 12 }, (_, i) => `# Step ${i}\ntrue ${i}`).join('\n'))
+    for (let i = 0; i < 3000; i += 1) { const d = path.join(at.cwd, 'src', `m${i % 60}`); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `f${i}.ts`), `export const v${i} = ${i}\n`.repeat(40)) }
+    spawnSync('sh', ['-c', 'git add -A && git -c user.name=t -c user.email=t@t commit -qm b'], { cwd: at.cwd })
+    for (let i = 0; i < 40; i += 1) fs.writeFileSync(path.join(at.cwd, `shot${i}.png`), Buffer.alloc(1000000, i))
+    const startedAt = Date.now()
+    const run = await inTime(at.go(), 60000)
+    const each = Math.round((Date.now() - startedAt) / 12)
+    console.log(`NOTE  the gate runner adds ${each} ms to a step`)
+    check('gate: the runner adds less than a second to a step', run.code === 0 && each < 1000, `${each} ms`)
+  }
   // sleep first and by itself: the others would see a connection that comes and goes
   await Promise.all([first(), asleep()])
   await offline()
+  await together()
+  await quick()
   // The Mac's lid: the words the app hands to the Mac's own password window, and the keeper that switches the setting.
   // Only on a build machine, which is thrown away; the password window itself cannot be tried by a machine.
   if (process.platform === 'darwin' && process.env.CI) {

@@ -183,9 +183,11 @@ Settings → On this computer → Long gates carry on. It puts one rule file in 
 - runs on its own: closing the session, its editor or Fleet does not stop it, and running the same command again shows how it goes, or its result;
 - keeps each step that passed, for 12 hours and only for exactly the same code (the content of the whole git working folder and its .env files), so a gate that was cut short, by a restart of the computer for example, carries on from the step it was at, and after a fix every step runs again;
 - runs a step again by itself when it failed and the computer slept or the connection went in the middle of it, waits for the internet first when there is none, and ends a step left hanging after a sleep;
-- keeps a Mac from going to sleep by itself while it runs.
+- keeps a Mac from going to sleep by itself while it runs;
+- runs checks that only read the code, such as lint, types and unit tests, at the same time (lines that start with `with:`, up to four together and never more than half the processors). One that fails beside others is run once more by itself before it counts as failed;
+- ends and repeats a step that has done nothing at all for 20 minutes.
 
-Its card shows the step it is on. Stop, pressed twice, stops it. With this on, a session running in Fleet whose Claude Code gave up because the connection was gone is told to carry on once it is back (six times an hour at most); one running in VS Code or a terminal has to be told by you. What a gate said is in `~/.claude/fleet/gates`, deleted after a week. Not on Windows yet.
+Its card shows the step it is on and, once its steps have run before, about how long is left. Afterwards the session's panel says how the last gate went and which steps took the longest. The runner itself adds a fraction of a second to a step. While a gate runs, Fleet's moving background stands still. Stop, pressed twice, stops it. With this on, a session running in Fleet whose Claude Code gave up because the connection was gone is told to carry on once it is back (six times an hour at most); one running in VS Code or a terminal has to be told by you. What a gate said is in `~/.claude/fleet/gates`, deleted after a week. Not on Windows yet.
 
 ## Resting
 

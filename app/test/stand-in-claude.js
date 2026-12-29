@@ -8,6 +8,7 @@
 // its own when the command ends, as Claude Code does; ended before that, it stops the command, as Claude Code does,
 // LONG-COMMAND with a number waits on a command for that many seconds, unless asked to move it to the background,
 // TWO-STEPS works through two steps that cannot be moved,
+// TIMED-WORK runs a fixed piece of work as a command and notes how long it took,
 // LOSE-NET ends the turn the way Claude Code does when it gives up on a connection that is gone,
 // FAIL-TURN ends the turn the way Claude Code does when it cannot find the conversation, LIMIT-HIT the way it does
 // when the Fable allowance is used up (unless the turn runs on Opus).
@@ -261,6 +262,12 @@ const take = (got, text) => {
     const limit = "You've hit your Fable limit · resets Dec 12 at 8am (Africa/Cairo). Switch to another model to continue."
     add({ type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: limit }] } })
     result({ is_error: true, result: limit })
+    return
+  }
+  if (text.includes('TIMED-WORK')) {
+    const done = require('node:child_process').spawnSync(process.execPath, [path.join(path.dirname(process.env.FLEET_TEST_LOG), 'work.js')], { encoding: 'utf8' })
+    log({ event: 'timed', ms: Number(done.stdout) })
+    finish(text)
     return
   }
   if (text.includes('LOSE-NET')) {
