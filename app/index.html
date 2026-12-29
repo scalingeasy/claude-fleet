@@ -351,9 +351,7 @@ button, textarea { font: inherit; color: inherit; }
 /* resting: Fleet is not the window in front, or nobody has touched it for a while. What runs for ever holds still,
    so the screen can stop drawing; it all goes on the moment you come back */
 :root.resting .hero-float, :root.resting .work .dot, :root.resting .typing i, :root.resting .run-dot { animation-play-state: paused; }
-:root.calm .hero-float, :root.calm .typing i { animation-play-state: paused; }
-:root.calm .work .dot, :root.calm .run-dot { animation-timing-function: steps(2, jump-none); animation-duration: 2s; }
-:root.calm .work .dot::after, :root.calm .busy .card::after { animation: none; }
+:root.calm :is(.hero-float, .typing i, .work .dot, .run-dot, .work .dot::after, .busy .card::after), :root.calm .work .dot::after, :root.calm .busy .card::after { animation: none; }
 :root.resting .work .dot::after, :root.resting .busy .card::after { animation-play-state: paused; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
 .card-top { display: flex; align-items: baseline; gap: 10px; }
@@ -1878,7 +1876,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.88'
+const APP_VERSION = '0.3.89'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -6441,7 +6439,7 @@ const startFlow = () => {
 // from saving power, even when nobody is looking at it. Cards still change as sessions do, and everything moves
 // again the moment you touch the mouse or the keyboard, or come back to the window.
 // While a gate, a test, a build or any longer command of a session runs, the background, the light on the cards and the
-// waves stand still even in front of you, and a working dot only blinks. On a computer whose processors are all busy,
+// waves stand still even in front of you, and so do the dots. On a computer whose processors are all busy,
 // drawing them made the work itself up to 40% slower (test/speed.mjs, on one without a graphics chip).
 const rest = { isOn: false, isStill: false, isAsked: false, busyAt: 0, touchedAt: Date.now(), blurAt: 0 }
 const restAfter = () => { try { return Number(localStorage.getItem('fleet-rest-ms')) || 90000 } catch { return 90000 } }
