@@ -474,7 +474,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { lines: 'b9b9b9b9-8888-4888-8888-888888888889', mover: 'b8b8b8b8-8888-4888-8888-888888888888', lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { bare: 'babababa-8888-4888-8888-88888888888a', lines: 'b9b9b9b9-8888-4888-8888-888888888889', mover: 'b8b8b8b8-8888-4888-8888-888888888888', lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -866,7 +866,7 @@ const live = async () => {
     fs.writeFileSync(linesFile, [
       { parentUuid: null, type: 'user', message: { role: 'user', content: 'Check the marks' }, uuid: 'l-u1' },
       { parentUuid: 'l-u1', type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_lines', name: 'Bash', input: { command: longCommand, description: 'Plant bugs and see which tests catch them' } }] }, uuid: 'l-a1' },
-    ].map(row => JSON.stringify({ isSidechain: false, cwd: longDir, sessionId: ID.lines, ...row, timestamp: new Date().toISOString() })).join('\n') + '\n')
+    ].map(row => JSON.stringify({ parentUuid: row.parentUuid, isSidechain: false, cwd: longDir, sessionId: ID.lines, ...row, timestamp: new Date().toISOString() })).join('\n') + '\n')
     fs.writeFileSync(path.join(home, '.claude', 'sessions', `${linesProc.pid}.json`), JSON.stringify({ pid: linesProc.pid, sessionId: ID.lines, cwd: longDir, status: 'busy', startedAt: Date.now() - 3600000, statusUpdatedAt: Date.now(), entrypoint: 'cli' }))
     await openTalk(page.locator('.cardwrap', { hasText: 'Check the marks' }))
     const linesShown = await until(async () => { const t = await text('#m-bg'); return t.includes('Plant bugs and see which tests catch them') ? t : null }, 25000)
@@ -1815,6 +1815,12 @@ console.log(Number(process.hrtime.bigint() - t) / 1e6 + (n < 0 ? 1 : 0))`)
       { type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'end_turn', content: [{ type: 'text', text: 'The outline is filled in.' }] } },
     ].map((row, i) => JSON.stringify({ parentUuid: i === 0 ? null : `n-${i - 1}`, isSidechain: false, cwd: nudgeDir, sessionId: ID.nudge, ...row, uuid: `n-${i}`, timestamp: new Date().toISOString() })).join('\n') + '\n')
     register('nudge', idle(nudgeDir), 'cli', 'letters')
+    // a session with nothing in it that can be read comes first: it is passed over, and the others still get a summary
+    const bareDir = transcript('bare', 'Nothing here can be read', 'Nor here.', 'bare-app')
+    fs.writeFileSync(path.join(home, '.claude', 'projects', slug(bareDir), `${ID.bare}.jsonl`), `${JSON.stringify({ type: 'file-history-snapshot', messageId: 'b-1', snapshot: {} })}\n`)
+    register('bare', idle(bareDir), 'cli', 'bare-app')
+    await page.locator('.cardwrap', { hasText: 'bare-app' }).first().waitFor({ timeout: 30000 })
+    await sleep(6000)
     transcript('named', 'NAME-ME sort out the banner', 'Sorted.', 'banners')
     register('named', idle(path.join(home, 'work', 'banners')), 'cli', 'banners')
     const nameOn = async project => page.locator('.cardwrap', { hasText: project }).locator('.card-proj').first().innerText().catch(() => '')

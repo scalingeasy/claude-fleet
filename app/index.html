@@ -1877,7 +1877,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.91'
+const APP_VERSION = '0.3.92'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -7423,11 +7423,13 @@ const summarise = async () => {
       kept.unshift(said[i].slice(0, room))
       room -= said[i].length
     }
-    if (kept.length === 0) throw new Error('nothing to read')
+    // a session with nothing said in it that can be read is passed over until it grows: the others still get theirs
+    const passOver = () => { summaries.set(s.id, { goal: '', done: '', next: '', name: '', by: '', ...summaries.get(s.id), size: s.size }) }
+    if (kept.length === 0) { passOver(); return }
     const reply = await askClaude(`${SUMMARY_ASK}\n\n<session project="${String(s.project).replace(/[<>"]/g, ' ')}">\n${kept.join('\n').replace(/<\/?session/gi, ' ')}\n</session>`, 'summary', {}, configOf(s))
     const line = name => oneLine(new RegExp(`^\\s*${name}:\\s*(.+)$`, 'mi').exec(reply.text)?.[1] ?? '', 240)
     const lines = { goal: line('Goal'), done: line('Done'), next: line('Next') }
-    if (lines.goal === '' && lines.done === '') throw new Error('no summary came back')
+    if (lines.goal === '' && lines.done === '') { passOver(); summing.pausedUntil = Date.now() + 60000; return }
     const name = line('Name').replace(/^["'“”]+|["'“”.]+$/g, '').slice(0, 64)
     summaries.set(s.id, { size: s.size, ...lines, name, by: /^claude-/.test(reply.model ?? '') ? reply.model : '' })
     keepAiName(s.id, name)
