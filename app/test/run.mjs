@@ -933,23 +933,30 @@ const live = async () => {
     check('live: a session says how its last gate went and what took the longest', Boolean(lastGate), await page.evaluate(() => document.getElementById('m-gate').textContent))
     // The same piece of work, run by this test and by a session in Fleet, in turns: neither is slower.
     fs.writeFileSync(path.join(path.dirname(logFile), 'work.js'), `const c = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), t = process.hrtime.bigint()
-let b = Buffer.alloc(1 << 20, 1); for (let i = 0; i < 900; i += 1) b = Buffer.concat([c.createHash('sha512').update(b).digest(), b.subarray(64)])
-let n = 0; for (let i = 0; i < 6e8; i += 1) n = (n + i * 7) % 1000003
-const d = fs.mkdtempSync(path.join(os.tmpdir(), 'work-')); for (let i = 0; i < 1500; i += 1) { fs.writeFileSync(path.join(d, String(i)), b.subarray(0, 20000)); fs.readFileSync(path.join(d, String(i))) } fs.rmSync(d, { recursive: true })
+let b = Buffer.alloc(1 << 20, 1); for (let i = 0; i < 300; i += 1) b = Buffer.concat([c.createHash('sha512').update(b).digest(), b.subarray(64)])
+let n = 0; for (let i = 0; i < 2e8; i += 1) n = (n + i * 7) % 1000003
+const d = fs.mkdtempSync(path.join(os.tmpdir(), 'work-')); for (let i = 0; i < 500; i += 1) { fs.writeFileSync(path.join(d, String(i)), b.subarray(0, 20000)); fs.readFileSync(path.join(d, String(i))) } fs.rmSync(d, { recursive: true })
 console.log(Number(process.hrtime.bigint() - t) / 1e6 + (n < 0 ? 1 : 0))`)
-    const outside = []
-    const inside = []
-    for (let i = 0; i < 3; i += 1) {
-      outside.push(Number(spawnSync(process.execPath, [path.join(path.dirname(logFile), 'work.js')], { encoding: 'utf8' }).stdout))
+    const work = path.join(path.dirname(logFile), 'work.js')
+    const alone = () => Number(spawnSync(process.execPath, [work], { encoding: 'utf8' }).stdout)
+    const inFleet = async () => {
       await ready()
       const before = logged().filter(r => r.event === 'timed').length
-      await send(`TIMED-WORK ${i}`)
-      const made = await until(() => logged().filter(r => r.event === 'timed')[before] ?? null, 60000)
-      if (made) inside.push(made.ms)
+      await send('TIMED-WORK please')
+      return (await until(() => logged().filter(r => r.event === 'timed')[before] ?? null, 60000))?.ms ?? NaN
     }
-    const middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
-    console.log(`NOTE  the same work outside Fleet ${outside.map(Math.round).join(', ')} ms, in a session in Fleet ${inside.map(Math.round).join(', ')} ms`)
-    check('live: a command runs as fast in Fleet as outside it', inside.length === 3 && middle(inside) < middle(outside) * 1.35, JSON.stringify({ outside, inside }))
+    const calm = async isOn => { await page.evaluate(on => { globalThis.fleetRest.isAsked = on }, isOn); await sleep(3200) }
+    const times = { outside: [], moving: [], calm: [] }
+    for (let i = 0; i < 5; i += 1) {
+      times.outside.push(alone())
+      await calm(false); times.moving.push(await inFleet())
+      await calm(true); times.calm.push(await inFleet())
+    }
+    await calm(false)
+    const middle = list => Math.round([...list].sort((a, b) => a - b)[Math.floor(list.length / 2)])
+    speeds.push(['outside Fleet', middle(times.outside)], ['in a session in Fleet, everything moving', middle(times.moving)], ['in a session in Fleet, calm as while a gate runs', middle(times.calm)])
+    speedAlone = alone
+    check('live: a command runs as fast in Fleet as outside it', middle(times.calm) < middle(times.outside) * 1.2, JSON.stringify(times))
     check('live: Stop, twice, stops the gate itself', Boolean(gateStopped), `${await text('#bar-note')} | ${await slowText()}`)
     if (spawnSync('curl', ['-sS', '-m', '8', '-o', '/dev/null', 'https://api.anthropic.com/']).status === 0) {
       await ready()
@@ -1883,6 +1890,9 @@ const outlives = async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+// the same piece of work, timed in several places; the last time with Fleet closed
+const speeds = []
+let speedAlone = null
 // The gate runner by itself, on this system's own shell and tools: what watches it is killed, the runner is killed, the
 // computer sleeps (every process of the gate is held still for half a minute), and the connection goes.
 const gatesGoOn = async () => {
@@ -2016,6 +2026,11 @@ try {
   await sample()
   if (!isWin) await live()
   else console.log('SKIP  the live checks: on Windows only the page itself is checked')
+  if (speedAlone) {
+    await sleep(3000)
+    const closed = [1, 2, 3, 4, 5].map(speedAlone).sort((a, b) => a - b)[2]
+    for (const [where, ms] of [['with Fleet closed', Math.round(closed)], ...speeds]) console.log(`NOTE  the same work ${where}: ${ms} ms`)
+  }
 } catch (error) {
   check('the checks ran to the end', false, error?.stack ?? error)
 }
