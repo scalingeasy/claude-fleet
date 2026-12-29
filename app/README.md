@@ -195,7 +195,7 @@ When Fleet is not the window in front (for 5 seconds), or nobody has touched it 
 
 While minimized, Fleet still reads your sessions every 30 seconds at most (a minute when it has been minimized a while), so waiting messages are sent and alerts go out, without drawing anything.
 
-Memory: only the six conversations read most lately are kept (a long one takes a few MB, and each card's summary reads one); a session started here gives back its Claude Code process (a few hundred MB) after 10 idle minutes (never while it has work running in the background), and its next message runs it again as a turn from here; the background's canvas is not kept while nothing moves on it.
+Memory: only the six conversations read most lately are kept (a long one takes a few MB, and each card's summary reads one); a session started here gives back its Claude Code process (a few hundred MB) after 3 idle minutes (never while it has work running in the background), and its next message runs it again as a turn from here; the background's canvas is not kept while nothing moves on it.
 
 ## Speed
 

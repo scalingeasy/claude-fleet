@@ -91,6 +91,7 @@ try {
     console.log(`${name} ${JSON.stringify(isWhat)}: percent of one processor ${JSON.stringify(Object.fromEntries(Object.keys(after).map(k => [k, Math.round((after[k] - (before[k] ?? 0)) / 30 * 1000) / 10]).filter(([, v]) => v > 0.2)))}`)
     console.log(`  still moving: ${JSON.stringify(await page.evaluate(() => { const m = {}; for (const a of document.getAnimations()) { if (a.playState !== 'running') continue; const e = a.effect?.target; const k = `${a.animationName ?? a.transitionProperty ?? 'script'} .${e?.className?.baseVal ?? e?.className ?? ''}${a.effect?.pseudoElement ?? ''}`; m[k] = (m[k] ?? 0) + 1 } return m }))}`)
     console.log(`  commands in 30 s: ${Object.entries(ran).sort((a, b) => b[1][1] - a[1][1]).slice(0, 12).map(([what, [n, ms]]) => `${n}x ${what} (${Math.round(ms / n)} ms)`).join('; ')}`)
+    console.log(`  memory: ${JSON.stringify(await page.evaluate(() => globalThis.fleetMemory()))}`)
     await time(`Fleet ${name}`)
   }
   await browser.close()

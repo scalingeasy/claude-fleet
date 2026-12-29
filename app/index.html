@@ -1670,6 +1670,7 @@ body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabb
           <p class="hint" id="lid-hint" hidden>With lid closed too, a Mac goes on working after you close it, until the sessions are done or its battery is down to 15%, and then sleeps. It asks for your Mac's password once. Leave it on a table, never in a bag: it gets warm.</p>
           <span class="result" id="awake-out" aria-live="polite"></span>
           <div class="row" id="lid-forget-row" hidden><button class="btn quiet" type="button" id="lid-forget">Take back the lid permission</button></div>
+          <div class="row claude-row" id="mem-row" hidden><span id="mem-says"></span><button class="btn quiet" type="button" id="mem-again">Look again</button></div>
           <div class="row claude-row"><span id="claude-says">Claude Code</span><button class="btn quiet" type="button" id="claude-check">Check for an update</button></div>
           <label class="check" for="claude-auto"><input type="checkbox" id="claude-auto"> Keep Claude Code up to date by itself, while no session is working</label>
           <label class="check" for="ai-sum"><input type="checkbox" id="ai-sum"> Let Claude write each card's summary. It reads the recent part of that conversation through your Claude Code account</label>
@@ -1876,7 +1877,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.90'
+const APP_VERSION = '0.3.91'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -2405,7 +2406,7 @@ const makeLive = async desktop => {
     if (Date.now() - family.at < 5000) return family.map
     family.pending ??= run('ps', ['-axo', 'pid=,ppid=,etime=,args=']).then(out => {
       family.at = Date.now()
-      family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), secs: secsOf(m[3]), args: m[4] }]))
+      family.map = new Map((out ?? '').split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => [Number(m[1]), { ppid: Number(m[2]), secs: secsOf(m[3]), args: platform === 'darwin' ? m[4].replace(/\\0(?:11|12|15)/g, ' ') : m[4] }]))
       family.kids = new Map()
       for (const [child, info] of family.map) {
         const list = family.kids.get(info.ppid)
@@ -3577,6 +3578,31 @@ Whenever you run a project's gate, or any set of checks that takes more than a f
     await run(isWin ? 'curl.exe' : 'curl', ['-sS', '-m', '8', '-o', isWin ? 'NUL' : '/dev/null', 'https://api.anthropic.com/'], { ms: 12000, onExit: c => { code = c } })
     return code === 0
   }
+  // What takes the memory, in MB: Fleet itself, the Claude Codes it runs, and what those are running, such as a gate's
+  // tests, which a list of apps may well count as Fleet's. On a Mac as Activity Monitor counts it (top), else as ps does.
+  const memoryNow = async () => {
+    if (isWin) return null
+    pagePid ||= String((await run('sh', ['-c', 'echo $PPID'])) ?? '').trim()
+    family.at = 0
+    const [procs, listed] = await Promise.all([parentsOf(), platform === 'darwin' ? run('top', ['-l', '1', '-n', '5000', '-stats', 'pid,mem'], { ms: 15000 }) : run('ps', ['-axo', 'pid=,rss='])])
+    const size = new Map()
+    for (const line of (listed ?? '').split('\n')) {
+      const m = /^\s*(\d+)\*?\s+(\d+(?:\.\d+)?)([BKMG]?)[+-]?\s*$/.exec(line)
+      if (m) size.set(Number(m[1]), Number(m[2]) * ({ B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 }[m[3]] ?? 1 / 1024))
+    }
+    if (size.size === 0) return null
+    const under = pid => { const all = []; const next = [pid]; while (next.length > 0) { const at = next.pop(); for (const child of family.kids.get(at) ?? []) { all.push(child); next.push(child) } } return all }
+    const sum = pids => Math.round([...new Set(pids)].reduce((total, pid) => total + (size.get(pid) ?? 0), 0))
+    // the app's own first process: the last one up from the page that is still the same app
+    let main = Number(pagePid)
+    const program = args => /^(.*?(?:\.app\/Contents|\/electron|\/claude-fleet)\b)/i.exec(args ?? '')?.[1] ?? ''
+    for (let up = procs.get(main)?.ppid; up > 1 && program(procs.get(up)?.args) !== '' && program(procs.get(up)?.args) === program(procs.get(main)?.args); up = procs.get(up)?.ppid) main = up
+    const sessions = held().map(h => h.pid).filter(pid => pid > 0 && size.has(pid))
+    const work = [...new Set([...sessions.flatMap(under), ...gates.live.flatMap(g => { const pid = [...procs].find(([, p]) => p.args.includes(`--run ${g.dir}`))?.[0]; return pid ? [pid, ...under(pid)] : [] })])].filter(pid => !sessions.includes(pid))
+    const apart = new Set([...sessions, ...work])
+    const own = [main, ...under(main)].filter(pid => !apart.has(pid))
+    return { fleet: sum(own), claude: sum(sessions), sessions: sessions.length, work: sum(work), isWhole: main !== Number(pagePid) || own.length > 1 }
+  }
   // Keep awake. While a session works, the computer does not go to sleep by itself: on a Mac `caffeinate -i` (with -d
   // the screen stays on too), on Linux `systemd-inhibit --what=idle` (holding off sleep itself needs more rights). It waits on this page's own process, so it ends with the
   // app even if the app is closed the hard way. It is stopped as soon as no session works.
@@ -4354,7 +4380,7 @@ done
     return { ok: true, id, first, text: 'Started. It shows here in a few seconds.' }
   }
   const isOwned = id => owned.has(id) && !owned.get(id).stream.isClosed
-  // A session started here keeps its Claude Code process only while it is in use: once it has been idle for 10
+  // A session started here keeps its Claude Code process only while it is in use: once it has been idle for 3
   // minutes the process is closed (each one holds a few hundred MB). Its next message runs it again as a turn from
   // here, as for any other session, so nothing is lost. One with work still running in the background, such as a
   // project's gates, is not idle: it stays until that has ended and Claude has taken it up.
@@ -4374,7 +4400,7 @@ done
       }
       staleOwned.delete(id)
       own.stream.close()
-    }, staleOwned.has(id) ? 0 : 600000))
+    }, staleOwned.has(id) ? 0 : 180000))
   }
   // After a switch of account each of these closes as soon as it is idle, so its next message runs again, under the
   // account now in use. One at work finishes its turn first.
@@ -5810,7 +5836,7 @@ done
     lines.push(`Listed in this app: ${(await scan()).length} sessions`)
     return lines
   }
-  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, takeBack, beatLive, stop, stopWork, cutIn, atWork, held, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, keepAwake, gates, isOnline,
+  return { scan, thread, ops: { settings, saveHook, saveDaily, postTo, postSlack, startSession, sendTo, sendLive, takeBack, beatLive, stop, stopWork, cutIn, atWork, held, end, isOwned, ownedSay, isRunningHere, sayInto, modes, perf, leanAsk, spendSince, saveHandoff, recordPath: pathOf, typeInto, askHere, editorOf, startInEditor, startInTerminal, signIn, shellRun, commandsFor, usage, doctor, saveAttachment, openAttach, pins: () => pins, savePins, pause, memoryNow, keepAwake, gates, isOnline,
     models: { ask: models, ofFolder: folderModel, forget: () => modelLists.clear() },
     claude: { now: claudeNow, update: updateClaude, inTerminal: updateInTerminal },
     accounts: { now: accountsNow, add: addAccount, remove: removeAccount, use: useAccount, usage: accountUsage, getCode, signOut, renew: renewOwned, browsers: browsersHere, forget: forgetAccount, login: loginInfo }, spaces } }
@@ -7685,9 +7711,16 @@ const workOf = s => {
     let proc = t.command ? take(cmds.findIndex(c => c.cmd !== '' && sameCommand(c.cmd, t.command))) : null
     // a command Claude waits on whose words could not be read from its shell: the shell Claude Code runs it in
     if (!proc && t.kind === 'command' && !t.isBackground) proc = take(cmds.findIndex(c => c.kind === 'tool' && c.cmd === ''))
+    // Its command is not known here (started so long ago that the part of the conversation read no longer holds it), or
+    // is written differently in the list of processes: the shell that started at the same moment.
+    if (!proc && t.kind === 'command' && !t.isGate && t.at > 0) {
+      const apart = c => (c.kind === 'tool' ? Math.abs(now - c.secs * 1000 - t.at) : Infinity)
+      const near = cmds.reduce((best, c, i) => (apart(c) < (best < 0 ? Infinity : apart(cmds[best])) ? i : best), -1)
+      if (near >= 0 && apart(cmds[near]) <= (t.command ? 8000 : 90000)) proc = take(near)
+    }
     // a command Claude is waiting on counts only while it is really running
     if (t.kind === 'command' && !t.isBackground && !proc) continue
-    items.push({ kind: t.kind, title: t.what || t.command || 'a task', detail: t.what ? t.command : '', isCode: !t.what, since: proc ? now - proc.secs * 1000 : t.at || now, isBg: t.isBackground, rank: !t.isBackground ? 0 : t.isMoved ? 1 : 2 })
+    items.push({ kind: t.kind, title: t.what || t.command || proc?.cmd || 'a task', detail: t.what ? t.command || (proc?.cmd ?? '') : '', isCode: !t.what, since: proc ? now - proc.secs * 1000 : t.at || now, isBg: t.isBackground, rank: !t.isBackground ? 0 : t.isMoved ? 1 : 2 })
   }
   for (const c of cmds) {
     if (c.cmd === '') continue
@@ -9250,8 +9283,17 @@ $('sum-model').addEventListener('change', e => {
   writePref('fleet-summary-model', e.target.value)
   summing.pausedUntil = 0
 })
+const sizeWords = mb => (mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`)
+const drawMemory = async () => {
+  const got = await state.ops?.memoryNow?.().catch(() => null)
+  $('mem-row').hidden = !got
+  if (!got) return
+  $('mem-says').textContent = `Memory now: Fleet itself ${sizeWords(got.fleet)}${got.sessions > 0 ? `, Claude Code for ${got.sessions} session${got.sessions === 1 ? '' : 's'} it runs ${sizeWords(got.claude)}` : ''}${got.work > 0 ? `, and the commands and gates those run ${sizeWords(got.work)}` : ''}`
+}
+$('mem-again').addEventListener('click', async () => { $('mem-again').disabled = true; await drawMemory(); $('mem-again').disabled = false })
 const prepareSlack = async () => {
   const isLive = state.mode === 'live'
+  if (isLive && !state.isDemo) drawMemory()
   $('slack-set').disabled = $('computer-set').disabled = !isLive
   $('slack-hint').textContent = isLive
     ? 'These are the same settings the Fleet plugin uses, kept in ~/.claude/fleet on this computer.'
@@ -11909,6 +11951,7 @@ $('acct-logout-go').addEventListener('click', async () => {
 const scans = []
 globalThis.fleetScans = scans
 globalThis.fleetHeld = () => state.ops?.held?.() ?? []
+globalThis.fleetMemory = () => state.ops?.memoryNow?.()
 const startLive = async desktop => {
   const { scan, thread, ops } = await makeLive(desktop)
   state.readThread = thread

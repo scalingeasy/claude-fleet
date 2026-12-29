@@ -474,7 +474,7 @@ const sample = async () => {
 }
 
 // ---------------------------------------------------------------- 3. the real app, made-up home
-const ID = { mover: 'b8b8b8b8-8888-4888-8888-888888888888', lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
+const ID = { lines: 'b9b9b9b9-8888-4888-8888-888888888889', mover: 'b8b8b8b8-8888-4888-8888-888888888888', lost: 'b7b7b7b7-8888-4888-8888-888888888887', slow: 'b5b5b5b5-8888-4888-8888-888888888885', cut: 'b6b6b6b6-8888-4888-8888-888888888886', handA: 'd8d8d8d8-aaaa-4aaa-8aaa-aaaaaaaaaaa8', spendA: 'd6d6d6d6-aaaa-4aaa-8aaa-aaaaaaaaaaa6', spendB: 'd7d7d7d7-aaaa-4aaa-8aaa-aaaaaaaaaaa7', busy: 'd5d5d5d5-aaaa-4aaa-8aaa-aaaaaaaaaaa5', other: 'd4d4d4d4-aaaa-4aaa-8aaa-aaaaaaaaaaa4', pics: 'd3d3d3d3-aaaa-4aaa-8aaa-aaaaaaaaaaa3', nudge: 'd1d1d1d1-aaaa-4aaa-8aaa-aaaaaaaaaaa1', named: 'd2d2d2d2-aaaa-4aaa-8aaa-aaaaaaaaaaa2', many1: 'c1c1c1c1-9999-4999-8999-999999999991', many2: 'c2c2c2c2-9999-4999-8999-999999999992', many3: 'c3c3c3c3-9999-4999-8999-999999999993', job: 'b1b1b1b1-8888-4888-8888-888888888881', gate: 'b4b4b4b4-8888-4888-8888-888888888884', bgs: 'b2b2b2b2-8888-4888-8888-888888888882', vsterm: 'b3b3b3b3-8888-4888-8888-888888888883', fresh: 'a0a0a0a0-7777-4777-8777-777777777777', web1: 'f1f1f1f1-6666-4666-8666-666666666661', web2: 'f2f2f2f2-6666-4666-8666-666666666662', web3: 'f3f3f3f3-6666-4666-8666-666666666663', nested: 'eeeeeeee-5555-4555-8555-555555555555', shop: 'aaaaaaaa-1111-4111-8111-111111111111', blog: 'bbbbbbbb-2222-4222-8222-222222222222', docs: 'cccccccc-3333-4333-8333-333333333333', api: 'dddddddd-4444-4444-8444-444444444444' }
 const live = async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-home-')))
   const logFile = path.join(home, 'stand-in.log')
@@ -854,6 +854,30 @@ const live = async () => {
     const gatesGone = await until(async () => (await gateCard.count()) === 1 && !(await gateLine.isVisible()), 30000)
     check('live: the hook goes when it ends, and the gates when Claude Code says they ended', Boolean(hookGone) && Boolean(gatesGone), await gateText())
 
+    // A command of several lines, in a folder with a long name: a Mac lists it with \012 for each line break. It is one
+    // thing running, by the name Claude gave it.
+    const longDir = path.join(home, 'work', `lines-app-${'long-name-'.repeat(6)}end`)
+    fs.mkdirSync(longDir, { recursive: true })
+    const longCommand = `cd ${longDir}\ncat > /tmp/lines.py <<E\nnpm run check:all`
+    const linesFile = path.join(home, '.claude', 'projects', slug(longDir), `${ID.lines}.jsonl`)
+    fs.mkdirSync(path.dirname(linesFile), { recursive: true })
+    const linesProc = spawn('bash', ['-c', `( exec -a "bash -c source ${snapshot} && eval '${longCommand}' && pwd -P >| /tmp/claude-lines-cwd" sleep 908 ) & exec -a sleep sleep 900`], { cwd: longDir, detached: true, stdio: 'ignore' })
+    kids.push(linesProc)
+    fs.writeFileSync(linesFile, [
+      { parentUuid: null, type: 'user', message: { role: 'user', content: 'Check the marks' }, uuid: 'l-u1' },
+      { parentUuid: 'l-u1', type: 'assistant', message: { role: 'assistant', model: 'stand-in', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_lines', name: 'Bash', input: { command: longCommand, description: 'Plant bugs and see which tests catch them' } }] }, uuid: 'l-a1' },
+    ].map(row => JSON.stringify({ isSidechain: false, cwd: longDir, sessionId: ID.lines, ...row, timestamp: new Date().toISOString() })).join('\n') + '\n')
+    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${linesProc.pid}.json`), JSON.stringify({ pid: linesProc.pid, sessionId: ID.lines, cwd: longDir, status: 'busy', startedAt: Date.now() - 3600000, statusUpdatedAt: Date.now(), entrypoint: 'cli' }))
+    await openTalk(page.locator('.cardwrap', { hasText: 'Check the marks' }))
+    const linesShown = await until(async () => { const t = await text('#m-bg'); return t.includes('Plant bugs and see which tests catch them') ? t : null }, 25000)
+    await sleep(6000)
+    check('live: a command of several lines is one thing running, by its name', Boolean(linesShown) && (await page.locator('#m-bg .run-item').count()) === 1 && !(await text('#m-bg')).includes('012'), await text('#m-bg'))
+    await page.keyboard.press('Escape')
+    spawnSync('pkill', ['-f', 'claude-lines-cwd'])
+    try { process.kill(-linesProc.pid) } catch { /* gone */ }
+    fs.rmSync(path.join(home, '.claude', 'sessions', `${linesProc.pid}.json`), { force: true })
+    await sleep(700)
+
     {
     // gates left running when a turn sent from here ends. The Claude Code that runs them stays until they have ended and
     // it has taken them up: closing it at the reply, as this app used to, stopped them 12 seconds later.
@@ -887,6 +911,13 @@ const live = async () => {
     await ready()
     await send('BACKGROUND-GATE 300 once more')
     await until(async () => (slowRuns() && /Still running in the background/.test(await text('#bar-note')) && (await page.locator('#stop').isVisible()) ? 'ok' : null), 20000)
+    // so much is said while they run that the part of the conversation read no longer holds how they were started
+    fs.appendFileSync(slowFile, Array.from({ length: 400 }, (_, i) => `${JSON.stringify({ parentUuid: null, isSidechain: false, cwd: slowDir, sessionId: ID.slow, type: 'user', isMeta: true, message: { role: 'user', content: `<note>${'Much was written meanwhile. '.repeat(400)}</note>` }, uuid: `pad-${i}`, timestamp: new Date().toISOString() })}\n`).join(''))
+    await sleep(7000)
+    check('live: gates started long ago are still one thing running', (await page.locator('#m-bg .run-item').count()) === 1 && /Run the slow gates/.test(await text('#m-bg')), await text('#m-bg'))
+    const memory = await page.evaluate(() => globalThis.fleetMemory())
+    console.log(`NOTE  memory ${JSON.stringify(memory)}`)
+    check('live: it can say what takes the memory: itself, the sessions it runs, and what those run', memory?.isWhole === true && memory.fleet > 100 && memory.fleet < 3000 && memory.sessions >= 1 && memory.claude > 5, JSON.stringify(memory))
     await page.click('#stop')
     const askedTwice = await until(async () => (/Run the slow gates is still running in slow-app\. Click Stop again/.test(await text('#bar-note')) ? 'ok' : null), 5000)
     const ranOn = slowRuns()
