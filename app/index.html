@@ -1878,7 +1878,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.87'
+const APP_VERSION = '0.3.88'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -6440,13 +6440,17 @@ const startFlow = () => {
 // stays where it is, and sessions are read every 9 seconds instead of 3. A window that keeps drawing keeps the Mac
 // from saving power, even when nobody is looking at it. Cards still change as sessions do, and everything moves
 // again the moment you touch the mouse or the keyboard, or come back to the window.
-// While a project's gate or another background command runs, the background, the light on the cards and the waves stand
-// still even in front of you, and a working dot only blinks: drawing them takes part of the computer from the work.
-const rest = { isOn: false, isStill: false, isAsked: false, touchedAt: Date.now(), blurAt: 0 }
+// While a gate, a test, a build or any longer command of a session runs, the background, the light on the cards and the
+// waves stand still even in front of you, and a working dot only blinks. On a computer whose processors are all busy,
+// drawing them made the work itself up to 40% slower (test/speed.mjs, on one without a graphics chip).
+const rest = { isOn: false, isStill: false, isAsked: false, busyAt: 0, touchedAt: Date.now(), blurAt: 0 }
 const restAfter = () => { try { return Number(localStorage.getItem('fleet-rest-ms')) || 90000 } catch { return 90000 } }
 const checkRest = () => {
   const isAway = document.hidden || (!document.hasFocus() && Date.now() - rest.blurAt >= 5000) || Date.now() - rest.touchedAt >= restAfter()
-  const isStill = isAway || rest.isAsked || (!state.isDemo && ((state.ops?.gates?.live ?? []).length > 0 || (state.liveSessions ?? []).some(s => s.tone === 'shell')))
+  // a gate, something in the background, or a command of Claude's that has run for 8 seconds: a test, a build
+  if (!state.isDemo && ((state.ops?.gates?.live ?? []).length > 0 || (state.liveSessions ?? []).some(s => s.tone === 'shell' || (s.running ?? []).some(c => c.secs >= 8)))) rest.busyAt = Date.now()
+  // held a little longer, so it does not start and stop between one command and the next
+  const isStill = isAway || rest.isAsked || Date.now() - rest.busyAt < 30000
   if (isStill !== rest.isStill) {
     rest.isStill = isStill
     document.documentElement.classList.toggle('calm', isStill)

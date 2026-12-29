@@ -46,6 +46,25 @@ jobs:
       - if: runner.os != 'Linux'
         run: node test/run.mjs
 
+  # How much of a Mac Fleet takes while it is open (app/test/speed.mjs). It only says numbers, so it runs when asked for:
+  # by hand, or with [speed] in the commit message.
+  speed:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[speed]')
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: node test/speed.mjs
+
   build:
     needs: test
     strategy:
