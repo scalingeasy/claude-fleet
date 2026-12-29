@@ -916,7 +916,8 @@ const live = async () => {
     await sleep(7000)
     const gateRuns = () => spawnSync('pgrep', ['-f', `gate.sh --run ${home}`], { encoding: 'utf8' }).stdout.trim() !== ''
     check('live: a gate shows on its card by step, and runs on when what watched it is closed', Boolean(gateShown) && gateRuns() && (await slowText()).includes('Gate: step 2 of 2'), await slowText())
-    check('live: the background stands still while a gate runs', await page.evaluate(() => globalThis.fleetRest.isStill === true))
+    const moving = await until(async () => { const left = await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && (a.effect?.getTiming().iterations === Infinity || a.effect?.getTiming().duration > 3000)).length); return left === 0 ? 'none' : null }, 15000)
+    check('live: nothing moves on its own in the window while a gate runs', moving === 'none' && await page.evaluate(() => globalThis.fleetRest.isStill === true), JSON.stringify(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').map(a => `${a.animationName ?? 'script'} ${a.effect?.target?.className ?? ''}`))))
     check('live: its card then says running, not done', /\brunning\b/.test(await slowText()) && !/\bdone\b/.test(await slowText()), await slowText())
     await openTalk(slowCard)
     await until(async () => ((await page.locator('#stop').isVisible()) ? 'ok' : null), 8000)

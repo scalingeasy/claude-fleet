@@ -1876,7 +1876,7 @@ window.addEventListener('unhandledrejection', e => noteProblem('crash', e.reason
 const TAIL_BYTES = 131072
 const THREAD_BYTES = 1048576
 const QUIET_MS = 1200000
-const APP_VERSION = '0.3.89'
+const APP_VERSION = '0.3.90'
 // The oldest main.js and preload.js this page works with. Raise it when the page needs something new from them.
 const NEEDS_SHELL = 1
 const RECENT_MIN = 120
@@ -6413,7 +6413,7 @@ $('side-toggle').addEventListener('click', () => {
 try { $('side').classList.toggle('shut', localStorage.getItem('fleet-side') === 'shut') } catch { /* stays open */ }
 
 // The summary moves on by itself; it waits while you point at a card or write.
-const isHeld = () => hovered !== '' || state.open !== '' || state.tool !== '' || document.activeElement === promptBox || rest.isOn
+const isHeld = () => hovered !== '' || state.open !== '' || state.tool !== '' || document.activeElement === promptBox || rest.isStill
 const syncFlow = () => {
   if (!flow || flow.playState === 'finished') return
   if (isHeld()) flow.pause()
@@ -6453,6 +6453,8 @@ const checkRest = () => {
     rest.isStill = isStill
     document.documentElement.classList.toggle('calm', isStill)
     restSky(isStill)
+    // the bar that times the session shown on top stands still too: drawing it alone kept the whole window drawing
+    syncFlow()
   }
   if (isAway === rest.isOn) return
   rest.isOn = isAway
